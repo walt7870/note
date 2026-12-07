@@ -80,6 +80,15 @@ code { font-family: var(--mono); }
 .is-match .match-tag { display: inline-flex; }
 .pkg.is-match { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
+.qr-box { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+.qr-img { flex: none; line-height: 0; }
+.qr-img .qr { display: block; border-radius: var(--r-m); box-shadow: 0 0 0 1px var(--line); }
+.qr-box figcaption { display: flex; flex-direction: column; gap: 4px; color: var(--text-3); font-size: var(--fs-s); line-height: 1.5; }
+.qr-box b { color: var(--text); font-weight: 600; font-size: var(--fs-m); }
+/* 手机上（窄屏，或脚本识别为安卓）不需要扫码 */
+@media (max-width: 719px) { .qr-box { display: none; } }
+.is-android .qr-box { display: none; }
+
 .spec { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 14px; font-size: var(--fs-s); }
 .spec dt { color: var(--text-3); }
 .spec dd { margin: 0; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
@@ -233,6 +242,7 @@ footer { margin-top: 32px; color: var(--text-3); font-size: var(--fs-xs); }
   var inApp = /MicroMessenger|\bQQ\/|Lark|Feishu|DingTalk|Weibo|AlipayClient|aweme|NewsArticle/i.test(ua);
   var platform = /Android/i.test(ua) && !/OpenHarmony/i.test(ua) ? 'android' : /Windows NT/i.test(ua) ? 'windows' : 'web';
   if (inApp) document.getElementById('inapp').hidden = false;
+  if (platform === 'android') doc.classList.add('is-android');
   var main = document.getElementById('main');
 
   function enhance() {
@@ -279,7 +289,9 @@ footer { margin-top: 32px; color: var(--text-3); font-size: var(--fs-xs); }
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (m) {
         if (m && m.version && m.released_at !== main.getAttribute('data-released-at')) {
-          main.innerHTML = renderMain(m);
+          // 二维码由生成时画好，重新渲染时沿用页面里现有的那一段
+          var qrEl = main.querySelector('.qr-img');
+          main.innerHTML = renderMain(m, qrEl ? qrEl.innerHTML : '');
           main.setAttribute('data-released-at', m.released_at || '');
           enhance();
         }

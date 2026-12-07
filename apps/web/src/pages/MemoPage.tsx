@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, CloudOff, PenLine, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, Link2, PenLine, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { api, ApiError, errorMessage, NetworkError } from '../api/client';
-import type { NewNote } from '../api/types';
+import type { NewNote, Note } from '../api/types';
 import { NoteRow } from '../components/NoteRow';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
 import { TagInput } from '../components/TagInput';
@@ -10,12 +10,17 @@ import { relTime, uuid } from '../lib/format';
 import { enqueue, flush, remove, retry, useOutbox } from '../lib/outbox';
 import { useNoteList } from '../lib/useNoteList';
 import { deviceName } from '../lib/bridge';
+import { findLink, LinkSaveError, saveLink } from '../lib/links';
+import { href } from '../lib/router';
 
 export function MemoPage() {
   const [text, setText] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ tone: 'ok' | 'queued' | 'error'; text: string } | null>(null);
+  const [result, setResult] = useState<{ tone: 'ok' | 'queued' | 'error'; text: string; note?: Note } | null>(null);
+  // 「存为链接收藏」：同一段文本重试时沿用 client_id 和已创建的笔记，不会重复创建
+  const [linkTry, setLinkTry] = useState<{ text: string; client_id: string; created: Note | null } | null>(null);
+  const link = findLink(text);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const outbox = useOutbox();
   const recent = useNoteList({ kind: 'memo', limit: 20 });
@@ -67,6 +72,38 @@ export function MemoPage() {
     }
   };
 
+  /** 速记框里有链接时，可以改存为链接收藏（POST /share，补全标题和封面）。需要联网，失败时保留输入。 */
+  const saveAsLink = async () => {
+    const body = text.trim();
+    if (!body || !link || saving) return;
+    const attempt = linkTry && linkTry.text === body ? linkTry : { text: body, client_id: uuid(), created: null };
+    setLinkTry(attempt);
+    setSaving(true);
+    setResult(null);
+    try {
+      const note = await saveLink({ text: body, client_id: attempt.client_id, tags }, attempt.created);
+      setText('');
+      setLinkTry(null);
+      setResult({ tone: 'ok', text: '已存为链接收藏，正在获取标题和封面', note });
+      bumpNotes();
+    } catch (e) {
+      const err = e instanceof LinkSaveError ? e : null;
+      if (err?.created) setLinkTry({ ...attempt, created: err.created });
+      const cause = err ? err.reason : e;
+      const offline = cause instanceof NetworkError;
+      setResult({
+        tone: 'error',
+        text: err?.created
+          ? `链接已保存，但标签没写上：${errorMessage(cause)}。可以再点一次「存为链接收藏」补上。`
+          : offline
+            ? '暂时连不上服务器，链接收藏需要联网。内容仍在输入框里，可以稍后再存，或按「保存」先存为速记。'
+            : `存为链接收藏失败：${errorMessage(cause)}。内容仍在输入框里。`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const pending = outbox.items;
 
   return (
@@ -106,6 +143,17 @@ export function MemoPage() {
             </button>
           </div>
         </div>
+        {link && (
+          <div className="memo-link" role="status">
+            <Link2 size={15} aria-hidden />
+            <span className="memo-link-text">
+              内容里有链接。存为链接收藏，会自动获取标题、摘要和封面。
+            </span>
+            <button className="btn btn-small" onClick={() => void saveAsLink()} disabled={saving}>
+              存为链接收藏
+            </button>
+          </div>
+        )}
         <p className="hint memo-hint">
           <kbd className="kbd">回车</kbd> 保存，<kbd className="kbd">Shift</kbd> + <kbd className="kbd">回车</kbd> 换行。标签会保留给下一条。
         </p>
@@ -114,6 +162,11 @@ export function MemoPage() {
             <p className={`memo-result memo-${result.tone}`} role={result.tone === 'error' ? 'alert' : undefined}>
               {result.tone === 'ok' ? <Check size={15} aria-hidden /> : result.tone === 'queued' ? <CloudOff size={15} aria-hidden /> : <AlertCircle size={15} aria-hidden />}
               {result.text}
+              {result.note && (
+                <a className="link-btn" href={href(`/note/${result.note.id}`)}>
+                  查看
+                </a>
+              )}
             </p>
           )}
         </div>

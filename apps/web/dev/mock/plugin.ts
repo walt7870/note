@@ -5,7 +5,11 @@
 //   POST /api/v1/__mock/classify?on=1|0   切换分类服务（默认关闭，返回 501）
 //   POST /api/v1/__mock/bump/:id          模拟别处修改笔记（version+1），用于测试 409 冲突
 //   POST /api/v1/__mock/reset             恢复种子数据（含清空站点与个人主题）
+//   PUT  /api/v1/notes/:id/source          【待服务端实现】填写或修改来源链接，约定见下方实现处的注释
+//   GET  /download/manifest.json           发布页清单：读仓库根 dist-release/manifest.json（本机发布过才有），
+//                                          没有时 404，「设置 → 客户端」显示读取失败的退回状态
 // 主题接口按 API.md「主题模板（v1）」实现，校验用 packages/theme 的 validateTheme（规则与服务端一致）。
+import { existsSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { seed, type MockDb, type MockNote } from './seed.ts';
@@ -296,6 +300,31 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
   }
 
+  // 【待服务端实现】PUT /notes/:id/source  {url} → 200 Note
+  // - url：去掉首尾空白，只接受 http(s)，≤ 4096 字符，否则 400 invalid_url
+  // - 同时覆盖 original_url 和 url（补全优先抓 original_url）；app 按 /share 的域名表重新识别（含原来是 import 的条目）
+  // - 清掉旧 meta，enrich_status 置 pending 并调度补全（不论 app）；没有来源的笔记新建一条来源
+  // - version + 1、updated_at 更新；不要求带 version（同 /enrich、/move），客户端按「服务器只改了来源」合并
+  if ((m = path.match(/^\/notes\/([^/]+)\/source$/)) && method === 'PUT') {
+    const n = db.notes.find((x) => x.id === m![1]);
+    if (!n || n.status === 'trash') return fail(res, 404, 'not_found', 'not found');
+    const raw = typeof json().url === 'string' ? (json().url as string).trim() : '';
+    let ok = false;
+    try {
+      ok = raw.length <= 4096 && /^https?:$/.test(new URL(raw).protocol);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return fail(res, 400, 'invalid_url', 'url 必须是 http(s) 链接');
+    const app = detectApp(raw);
+    n.source = { app, url: raw, original_url: raw, raw_payload: n.source?.raw_payload ?? null, meta: null, enrich_status: 'pending', device: n.source?.device ?? null };
+    n.source_app = app;
+    n.source_url = raw;
+    touch(n);
+    scheduleEnrich(n);
+    return send(res, 200, n);
+  }
+
   if ((m = path.match(/^\/notes\/([^/]+)\/(move|usage|enrich|classify)$/)) && method === 'POST') {
     const n = db.notes.find((x) => x.id === m![1]);
     if (!n) return fail(res, 404, 'not_found', 'not found');
@@ -409,6 +438,12 @@ export function mockApi(): Plugin {
     name: 'note-mock-api',
     apply: 'serve',
     configureServer(server) {
+      server.middlewares.use('/download/manifest.json', (_req, res) => {
+        const file = new URL('../../../../dist-release/manifest.json', import.meta.url);
+        if (!existsSync(file)) return fail(res, 404, 'not_found', 'dist-release/manifest.json 不存在');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+        res.end(readFileSync(file));
+      });
       server.middlewares.use('/api/v1', (req, res) => {
         handle(req, res).catch((e) => {
           console.error('[mock]', e);

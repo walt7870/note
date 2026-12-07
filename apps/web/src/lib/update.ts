@@ -1,11 +1,10 @@
 // 原生壳（Capacitor 安卓、Tauri 桌面）启动时检查发布页 manifest.json，有新版本就提示。
 // 浏览器里的 Web 版总是最新的，不检查。任何失败（断网、跨域、格式不对）都静默放弃，不打扰用户。
-// manifest 结构见 apps/download/README.md。
+// manifest 结构见 apps/download/README.md。「设置 → 客户端」也用这里的 fetchManifest 读版本和安装包信息（浏览器里同样会读）。
 import { App } from '@capacitor/app';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 export const DOWNLOAD_PAGE = 'https://www.niuwancheng.cn/note/download/';
-const MANIFEST_URL = DOWNLOAD_PAGE + 'manifest.json';
 const DISMISS_PREFIX = 'note.updateDismissed.';
 
 export type ShellKind = 'android' | 'tauri';
@@ -26,38 +25,83 @@ export function shellKind(): ShellKind | null {
   return null;
 }
 
+/** 是否运行在原生壳里（安卓、iOS、鸿蒙壳或任意平台的 Tauri 桌面壳）。 */
+export function inShell(): boolean {
+  return Capacitor.isNativePlatform() || !!tauri();
+}
+
 /** 当前壳的版本号；拿不到时返回 null（例如 Tauri 未授予 app 版本权限）。 */
-async function currentVersion(kind: ShellKind): Promise<string | null> {
+export async function currentVersion(kind: ShellKind): Promise<string | null> {
   if (kind === 'android') return (await App.getInfo()).version;
   // 等价于 @tauri-apps/api/app 的 getVersion()，不引入依赖；需要 Tauri 端开启 core:app:allow-version
   const v = await tauri()!.invoke('plugin:app|version');
   return typeof v === 'string' ? v : null;
 }
 
-interface Manifest {
+export interface ManifestPackage {
+  file?: string;
+  display_name?: string;
+  bytes?: number;
+  sha256?: string;
+  min_android?: string;
+  min_os?: string;
+  signed?: boolean;
+}
+export interface Manifest {
   version?: string;
+  released_at?: string;
   notes?: string[];
-  apk?: { file?: string };
-  windows?: { file?: string };
+  web_url?: string;
+  apk?: ManifestPackage;
+  windows?: ManifestPackage;
 }
 
-async function fetchManifest(kind: ShellKind): Promise<Manifest> {
-  const url = `${MANIFEST_URL}?t=${Date.now()}`;
-  if (kind === 'android') {
-    // 壳内页面来源为 https://localhost，用原生 HTTP 发请求，不依赖服务端为下载目录放行 CORS
+/**
+ * 读取发布页 manifest.json。
+ * 安卓壳用原生 HTTP（壳内页面来源为 https://localhost，不依赖服务端为下载目录放行 CORS）；
+ * 其他原生壳用线上地址（服务端对 manifest.json 放行了 CORS）；浏览器里用同站相对路径。
+ */
+export async function fetchManifest(): Promise<Manifest> {
+  const url = `${downloadHref()}manifest.json?t=${Date.now()}`;
+  let data: unknown;
+  if (shellKind() === 'android') {
     const res = await CapacitorHttp.get({ url, responseType: 'json', connectTimeout: 8000, readTimeout: 8000 });
     if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
-    return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+    data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  } else {
+    const ctl = new AbortController();
+    const timer = window.setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
-  const ctl = new AbortController();
-  const timer = window.setTimeout(() => ctl.abort(), 8000);
-  try {
-    const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } finally {
-    window.clearTimeout(timer);
-  }
+  // dev 服务等 SPA 回退会把未知路径返回成 HTML，JSON 解析失败就走到 catch；这里再挡掉结构不对的
+  if (!data || typeof data !== 'object' || typeof (data as Manifest).version !== 'string') throw new Error('manifest 格式不对');
+  return data as Manifest;
+}
+
+/** 只允许同目录下的普通文件名（与发布页 render.mjs 的 safeFile 一致），防止 manifest 被篡改后指向别处。 */
+export function safeFile(f: unknown): string {
+  return typeof f === 'string' && /^[A-Za-z0-9._-]+$/.test(f) ? f : '';
+}
+
+/** 安装包下载地址；文件名不合规时返回空串。 */
+export function packageHref(pkg: ManifestPackage | undefined): string {
+  const f = safeFile(pkg?.file);
+  return f ? downloadHref() + f : '';
+}
+
+export type DevicePlatform = 'android' | 'windows' | 'apple' | 'other';
+/** 按 UA 判断当前设备，规则与发布页一致；iPadOS 的 Safari 报 Macintosh，同样归到 apple。鸿蒙 NEXT 不能装 APK。 */
+export function devicePlatform(ua = navigator.userAgent): DevicePlatform {
+  if (/Android/i.test(ua) && !/OpenHarmony/i.test(ua)) return 'android';
+  if (/Windows NT/i.test(ua)) return 'windows';
+  if (/iPhone|iPad|iPod|Macintosh|Mac OS X/i.test(ua)) return 'apple';
+  return 'other';
 }
 
 /** 按数字逐段比较 1.2.10 > 1.2.9；忽略 -beta 之类后缀。 */
@@ -87,7 +131,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   try {
     const current = await currentVersion(kind);
     if (!current) return null;
-    const m = await fetchManifest(kind);
+    const m = await fetchManifest();
     const latest = typeof m.version === 'string' ? m.version : '';
     // 只在 manifest 里真有本平台安装包时提示，避免把用户带到没有下载按钮的页面
     const hasPackage = kind === 'android' ? !!m.apk?.file : !!m.windows?.file;
@@ -98,6 +142,28 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   } catch (e) {
     console.info('检查更新失败，跳过', e);
     return null;
+  }
+}
+
+export type ManualCheck =
+  | { status: 'newer'; current: string; latest: string }
+  | { status: 'latest'; current: string; latest: string }
+  | { status: 'failed' };
+
+/** 「检查更新」按钮用：区分有新版、已是最新和检查失败，不看「这个版本不再提示」的记录。 */
+export async function checkNow(): Promise<ManualCheck> {
+  const kind = shellKind();
+  if (!kind) return { status: 'failed' };
+  try {
+    const current = await currentVersion(kind);
+    const m = await fetchManifest();
+    const latest = m.version ?? '';
+    const hasPackage = kind === 'android' ? !!safeFile(m.apk?.file) : !!safeFile(m.windows?.file);
+    if (!current || !latest) return { status: 'failed' };
+    return hasPackage && isNewer(latest, current) ? { status: 'newer', current, latest } : { status: 'latest', current, latest };
+  } catch (e) {
+    console.info('检查更新失败', e);
+    return { status: 'failed' };
   }
 }
 
@@ -112,18 +178,17 @@ export function dismissUpdate(version: string) {
  * Tauri：优先走 opener 插件（需要前端权限 opener:allow-open-url）；没有权限时做一次顶层跳转，
  * 由 apps/desktop 的导航拦截（open_external）交给系统浏览器，当前页面不会离开。
  */
-export async function openDownloadPage(kind: ShellKind): Promise<boolean> {
-  if (kind !== 'tauri') return false;
+export async function openDownloadPage(kind: ShellKind | null, url = DOWNLOAD_PAGE): Promise<boolean> {
+  if (kind !== 'tauri' && !(kind === null && tauri())) return false;
   try {
-    await tauri()!.invoke('plugin:opener|open_url', { url: DOWNLOAD_PAGE });
+    await tauri()!.invoke('plugin:opener|open_url', { url });
   } catch {
-    window.location.assign(DOWNLOAD_PAGE);
+    window.location.assign(url);
   }
   return true;
 }
 
 /** 发布页地址：浏览器里用同站相对路径（/note/download/），原生壳里用线上地址。 */
 export function downloadHref(): string {
-  const inShell = Capacitor.isNativePlatform() || !!tauri();
-  return inShell ? DOWNLOAD_PAGE : './download/';
+  return inShell() ? DOWNLOAD_PAGE : './download/';
 }

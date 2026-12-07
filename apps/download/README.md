@@ -5,7 +5,7 @@
 | 文件 | 作用 |
 |---|---|
 | `template.html` | 页面骨架：页面样式（只引用主题变量）、常见安装问题、内联脚本。占位符 `{{THEME_CSS}}`、`{{THEME_COLOR_LIGHT}}`、`{{THEME_COLOR_DARK}}`、`{{FAVICON}}`、`{{MAIN}}`、`{{RELEASED_AT}}`、`{{RENDER_FN}}` |
-| `render.mjs` | `renderMain(manifest)`：把 manifest 渲染成 `<main>` 内容。生成时由 Node 调用，同一个函数也原样内联进页面 |
+| `render.mjs` | `renderMain(manifest, qrSvg)`：把 manifest 渲染成 `<main>` 内容。生成时由 Node 调用，同一个函数也原样内联进页面 |
 | `build.mjs` | `node apps/download/build.mjs <manifest.json> <index.html>`，由 `scripts/release-clients.sh` 调用 |
 
 ## 主题
@@ -13,12 +13,14 @@
 - `build.mjs` 把 crisp 主题的 CSS 变量整段内联进 `index.html`（浅色、`prefers-color-scheme` 深色、`data-theme` 手动切换三段），页面仍是单文件、无外部请求。主题 CSS 优先用 `packages/theme/src` 现场生成（Node ≥ 22.18 能直接运行 `.ts`），失败时读 `packages/theme/dist/theme-crisp.css`；两者都没有就报错，提示先在 `packages/theme` 里 `npm run build`。`dist/` 在 `.gitignore` 里，新检出的仓库没有它。
 - `theme-color` 和 favicon 的颜色由 `build.mjs` 从 `packages/theme/presets/crisp.json` 读出。
 - 页面样式只定义尺寸（`--tap: 44px`、`--page`），不写颜色字面量。`build.mjs` 会检查 `template.html` 和 `render.mjs` 里用到的每个 `var(--x)` 都已定义，并拒绝出现预期外的外部地址。
+- 安卓卡片上有本页地址（`https://www.niuwancheng.cn/note/download/`）的二维码，标注「用手机扫码下载」。`build.mjs` 生成时用 `qrcode-generator` 画成内联 SVG 传给 `renderMain`，页面仍无 JS 依赖、无外部请求。二维码固定白底黑码、带 4 格静区（不跟随主题，深色下也能扫），是页面里唯一的颜色字面量。宽度小于 720px 或脚本识别为安卓时隐藏。浏览器里按新 manifest 重新渲染时，脚本从现有 DOM 取出同一段 SVG 传回去。
+- `apps/download` 没有自己的依赖：`build.mjs` 通过 `createRequire` 借用 `apps/web/node_modules` 里的 `qrcode-generator`，找不到时报错并提示先 `(cd apps/web && npm ci)`。`scripts/release-clients.sh` 先构建 Web，满足这个前提。
 - 图标是 Lucide（与 Web 端 `lucide-react` 同一套），以内联 SVG 写在 `render.mjs` 里。
 
 ## 页面行为
 
 - **不依赖 JS**：版本、下载链接、大小、最低系统、SHA-256、签名证书指纹、更新说明和上一版本，生成时都已写进 `index.html`。
-- **卡片**：Android、Windows、网页版各一张，含文件名、大小、系统要求、下载按钮、SHA-256 和安装步骤；Android 另有可展开的「签名证书指纹」。卡片下方是次要链接「GitHub Releases」（`https://github.com/walt7870/note/releases`，注明需要仓库访问权限）。
+- **卡片**：Android、Windows、网页版各一张，含文件名、大小、系统要求、下载按钮、SHA-256 和安装步骤（Android 在电脑上另有扫码下载的二维码）；Android 另有可展开的「签名证书指纹」。卡片下方是次要链接「GitHub Releases」（`https://github.com/walt7870/note/releases`，注明需要仓库访问权限）。
 - **Windows 签名**：按 manifest 的 `windows.signed`。`false` 时标题旁显示「未签名」标记，第一步写明 SmartScreen 会拦、点「更多信息 → 仍要运行」；`true` 时都不显示，只写「运行安装程序，按提示完成安装」；字段缺失（旧 manifest）时不显示标记，只给一句「如果出现……」的条件式提示。上一版本的 Windows 包同样按它自己的 `signed` 显示标记。
 - **有 JS 时**：
   - 按 UA 把对应平台的卡片挪到第一位，描边改为强调色并标「适合这台设备」，只保留它的主按钮。Android → 安卓卡片；Windows → Windows 卡片（没有 Windows 包时用网页版）；其他平台（包括 iOS、Mac、鸿蒙 NEXT）→ 网页版。
@@ -72,7 +74,7 @@
 
 `file` 只能是 `[A-Za-z0-9._-]`，页面会忽略不符合的值。
 
-应用内更新提示（`apps/web/src/lib/update.ts`）读的就是这个文件，只用到 `version`、`notes`、`apk.file` 和 `windows.file`。
+应用内更新提示和「设置 → 客户端」（`apps/web/src/lib/update.ts`、`src/pages/settings/ClientsSection.tsx`）读的就是这个文件，用到 `version`、`released_at`、`notes`、`web_url`，以及 `apk`、`windows` 的 `file`、`display_name`、`bytes`、`sha256`、`min_android`/`min_os`、`signed`。
 
 ## 发布
 

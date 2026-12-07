@@ -92,6 +92,12 @@ export function seed(): MockDb {
     n({ id: 'F_DATA', title: '数据', kind: 'folder', status: 'filed', space_id: 'SPACE_TECH', sort_order: 1 }, 1200),
     n({ id: 'D_FTS', title: 'FTS5 中文检索方案', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F_DATA', sort_order: 0, body_md: '用 Intl.Segmenter 预分词后写入 FTS5。', tags: ['topic:search'] }, 1300),
     n({ id: 'D_ROOT', title: '收藏来的小红书：推理优化合集', kind: 'clip', status: 'filed', space_id: 'SPACE_TECH', sort_order: 2, source_app: 'xhs', source_url: 'http://xhslink.com/a/Zz', body_md: '推理优化合集 http://xhslink.com/a/Zz' }, 1400),
+    // 旧的小红书清单导入条目（import_xhs）：没有链接，来源只有清单原文那一行，未补全
+    n({
+      id: 'D_XHS_LEGACY', title: '长上下文推理的显存账怎么算', kind: 'clip', status: 'filed', space_id: 'SPACE_TECH', sort_order: 3, source_app: 'xhs', tags: ['xhs:推理'],
+      body_md: '来自小红书收藏清单，原链接待补。\n\n- 专辑：推理\n- 清单编号：131',
+      source: { app: 'xhs', url: null, original_url: null, raw_payload: '- 长上下文推理的显存账怎么算 <!--131-->', enrich_status: 'none', meta: null, device: null },
+    }, 1450),
     n({ id: 'D_BLOG', title: '写一篇：个人笔记系统的设计取舍', kind: 'doc', status: 'filed', space_id: 'SPACE_BLOG', body_md: '## 提纲\n\n- 为什么不用 git 做主存储\n- 离线队列', visibility: 'blog-candidate', tags: ['blog:ai'] }, 70),
     n({ id: 'N_ARCH', title: '已经看过的一条旧收藏', status: 'archived', source_app: 'web', source_url: 'https://example.com/old', body_md: 'https://example.com/old' }, 5000),
   ];

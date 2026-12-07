@@ -3,8 +3,10 @@
 // 也被原样内联进页面，浏览器读到更新的 manifest.json 时再渲染一次。
 // 所以函数体必须自包含：不能引用外部变量、不能用 Node API。
 // 样式只用主题变量（packages/theme 的 crisp 预设），这里不写颜色。
+// 第二个参数 qr 是本页地址的二维码 SVG（由 build.mjs 在生成时用 qrcode-generator 画好，固定白底黑码）；
+// 浏览器里重新渲染时，页面脚本从现有 DOM 里取出同一段 SVG 传回来。
 
-export function renderMain(m) {
+export function renderMain(m, qr) {
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -83,6 +85,11 @@ export function renderMain(m) {
       '<section class="pkg" data-platform="android" aria-labelledby="pkg-android">' +
         '<div class="pkg-h">' + ic('smartphone') + '<h2 id="pkg-android">Android</h2>' + match + '</div>' +
         spec([['文件', m.apk.file, 'file'], ['大小', size(m.apk.bytes), 'num'], ['系统', 'Android ' + (m.apk.min_android || '8.0') + ' 及以上，手机和平板']]) +
+        // 电脑上访问时显示；窄屏和安卓手机上由样式隐藏
+        (qr && /^<svg[\s>]/.test(qr)
+          ? '<figure class="qr-box"><div class="qr-img">' + qr + '</div>' +
+            '<figcaption><b>用手机扫码下载</b><span>手机扫码打开本页，按提示下载安卓安装包</span></figcaption></figure>'
+          : '') +
         pkgLink(m.apk, '下载 Android 安装包', 'primary') +
         hashBox('SHA-256', m.apk.sha256, ' Android 安装包') +
         steps([

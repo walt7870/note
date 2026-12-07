@@ -1,9 +1,10 @@
-import { BookOpen, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, ChevronRight, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
 import { Menu } from '../components/Menu';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
 import { refreshSpaces, useData } from '../lib/data';
-import { href } from '../lib/router';
+import { href, navigate } from '../lib/router';
 import { displayName, initialOf, useUser } from '../lib/settings';
+import { inShell } from '../lib/update';
 import { useSpaceActions } from './spaceActions';
 
 /** 知识库总览：手机和平板竖屏的「知识库」入口，也放标签和设置入口。 */
@@ -15,11 +16,21 @@ export function SpacesPage() {
     <div className="single-page">
       <div className="page-wrap">
         <PaneHeader title="知识库" sub={spaces ? `${spaces.length} 个知识库` : undefined}>
-          <a className="icon-btn show-compact" href="#/settings/account" aria-label={user ? `账号与设置：${displayName(user)}` : '账号与设置'} title="账号与设置">
-            <span className="avatar" aria-hidden>
-              {initialOf(user)}
-            </span>
-          </a>
+          <Menu
+            className="show-compact avatar-menu"
+            label={user ? `账号与设置：${displayName(user)}` : '账号与设置'}
+            trigger={
+              <span className="avatar" aria-hidden>
+                {initialOf(user)}
+              </span>
+            }
+            items={[
+              { label: '账号与设置', icon: <Settings size={16} />, run: () => navigate('/settings/account') },
+              inShell()
+                ? { label: '检查更新', icon: <ArrowUpCircle size={16} />, run: () => navigate('/settings/clients') }
+                : { label: '下载客户端', icon: <Smartphone size={16} />, run: () => navigate('/settings/clients') },
+            ]}
+          />
           <button className="btn btn-primary" onClick={actions.create}>
             <Plus size={15} aria-hidden />
             新建知识库

@@ -737,6 +737,12 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
                   setNote((o) => (o.source ? { ...o, source: { ...o.source, enrich_status: 'pending' } } : o));
                   setPollTick((t) => t + 1);
                 }}
+                onSourceSaved={(cur) => {
+                  // 只改了来源：先换上新来源，再按版本号合并（正文、标题、标签沿用本页的合并规则），然后轮询补全结果
+                  setNote((o) => ({ ...o, source: cur.source, source_app: cur.source_app, source_url: cur.source_url }));
+                  if (cur.version > versionRef.current) merge(cur);
+                  setPollTick((t) => t + 1);
+                }}
               />
             )}
 

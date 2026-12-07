@@ -6,6 +6,7 @@
 // 页面保持单文件、无外部请求。优先用主题源码现场生成（Node ≥ 22.18 可直接运行 .ts），
 // 不行时读 packages/theme/dist/theme-crisp.css（在 packages/theme 里 npm run build 生成）。
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { renderMain } from './render.mjs';
 
@@ -35,6 +36,40 @@ async function themeCss() {
   }
 }
 
+// 安卓卡片上的二维码（内容为本页地址），生成时画成内联 SVG，页面不需要 JS 也不请求外部服务。
+// apps/download 没有自己的依赖，借用 apps/web 的 qrcode-generator（发布脚本会先在 apps/web 执行 npm ci）。
+const PAGE_URL = 'https://www.niuwancheng.cn/note/download/';
+function qrSvg(text) {
+  let qrcode;
+  try {
+    qrcode = createRequire(new URL('../web/package.json', import.meta.url))('qrcode-generator');
+  } catch (e) {
+    throw new Error(`找不到 qrcode-generator（${e.message}）。请先执行 (cd apps/web && npm ci)`);
+  }
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  const quiet = 4; // QR 规范要求的静区
+  let d = '';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!q.isDark(r, c)) continue;
+      let len = 1;
+      while (c + len < n && q.isDark(r, c + len)) len++;
+      d += `M${c + quiet} ${r + quiet}h${len}v1h-${len}z`;
+      c += len - 1;
+    }
+  }
+  const s = n + quiet * 2;
+  // 二维码固定白底黑码（不跟随主题），深色模式下也能扫；这是页面里唯一的颜色字面量
+  return (
+    `<svg class="qr" viewBox="0 0 ${s} ${s}" width="132" height="132" shape-rendering="crispEdges" role="img" aria-label="本页地址的二维码：${text}">` +
+    `<rect width="${s}" height="${s}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`
+  );
+}
+const qr = qrSvg(PAGE_URL);
+
 const css = await themeCss();
 const escAttr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const hex = (s) => {
@@ -56,7 +91,7 @@ const fill = {
   '{{THEME_COLOR_LIGHT}}': hex(preset.colors.light.bg),
   '{{THEME_COLOR_DARK}}': hex(preset.colors.dark.bg),
   '{{FAVICON}}': escAttr(favicon),
-  '{{MAIN}}': renderMain(m),
+  '{{MAIN}}': renderMain(m, qr),
   '{{RELEASED_AT}}': escAttr(m.released_at),
   // 内联同一个渲染函数（toString 只含 function 本身，不含 export）
   '{{RENDER_FN}}': renderMain.toString(),

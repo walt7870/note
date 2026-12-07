@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, ListFilter, Pencil, Plus, Trash2, X,
+  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, Link2, ListFilter, Pencil, Plus, Trash2, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { Kind, TreeNode } from '../api/types';
+import { AddLinkDialog } from '../components/AddLinkDialog';
 import { ConfirmDialog, PromptDialog } from '../components/Dialog';
 import { Menu } from '../components/Menu';
 import { MoveDialog } from '../components/MoveDialog';
@@ -60,6 +61,7 @@ export function SpacePage({ route }: { route: Route }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem('note.expanded') ?? '[]')));
   const [creating, setCreating] = useState<{ kind: Kind; parent: string | null } | null>(null);
   const [renaming, setRenaming] = useState<TreeNode | null>(null);
+  const [addingLink, setAddingLink] = useState<{ parent: TreeNode | null } | null>(null);
   const [moving, setMoving] = useState<TreeNode | null>(null);
   const [deleting, setDeleting] = useState<TreeNode | null>(null);
   const [busy, setBusy] = useState(false);
@@ -317,6 +319,7 @@ export function SpacePage({ route }: { route: Route }) {
                   items={[
                     isFolder && { label: '新建文档', icon: <FilePlus2 size={16} />, run: () => setCreating({ kind: 'doc', parent: n.id }) },
                     isFolder && { label: '新建子目录', icon: <FolderPlus size={16} />, run: () => setCreating({ kind: 'folder', parent: n.id }) },
+                    isFolder && { label: '添加链接', icon: <Link2 size={16} />, run: () => setAddingLink({ parent: n }) },
                     { label: '重命名', icon: <Pencil size={16} />, run: () => setRenaming(n) },
                     { label: '上移', icon: <ArrowUp size={16} />, disabled: i === 0 || !!q, run: () => shift(n, -1) },
                     { label: '下移', icon: <ArrowDown size={16} />, disabled: i === nodes.length - 1 || !!q, run: () => shift(n, 1) },
@@ -377,6 +380,10 @@ export function SpacePage({ route }: { route: Route }) {
             <FolderPlus size={15} aria-hidden />
             新建目录
           </button>
+          <button className="btn" onClick={() => setAddingLink({ parent: null })} title="粘贴网页或 App 分享的链接，存进这个知识库">
+            <Link2 size={15} aria-hidden />
+            添加链接
+          </button>
         </div>
         {!!tree?.length && (
           <label className="filter-input">
@@ -417,10 +424,14 @@ export function SpacePage({ route }: { route: Route }) {
             onRetry={() => void load()}
             loading={!tree && !error}
             empty={
-              <EmptyState icon={<FileText size={26} />} title="这个知识库还是空的" desc="新建一篇文档，或从收件箱把内容归入这里。">
+              <EmptyState icon={<FileText size={26} />} title="这个知识库还是空的" desc="新建一篇文档、添加一个链接，或从收件箱把内容归入这里。">
                 <button className="btn btn-primary" onClick={() => setCreating({ kind: 'doc', parent: null })}>
                   <FilePlus2 size={15} aria-hidden />
                   新建文档
+                </button>
+                <button className="btn" onClick={() => setAddingLink({ parent: null })}>
+                  <Link2 size={15} aria-hidden />
+                  添加链接
                 </button>
               </EmptyState>
             }
@@ -442,6 +453,21 @@ export function SpacePage({ route }: { route: Route }) {
         error={dlgError}
         onClose={closeDlg}
         onSubmit={(v) => void create(v)}
+      />
+      <AddLinkDialog
+        open={!!addingLink}
+        where={[space?.name ?? '知识库', addingLink?.parent?.title].filter(Boolean).join(' / ')}
+        loc={{ space_id: spaceId, parent_id: addingLink?.parent?.id ?? null }}
+        onClose={() => setAddingLink(null)}
+        onSaved={(note) => {
+          const parent = addingLink?.parent?.id;
+          setAddingLink(null);
+          if (parent) setExpanded((s) => new Set([...s, parent]));
+          bumpNotes();
+          void load(true);
+          toast({ text: '已添加链接，正在获取标题和封面' });
+          navigate(`/space/${spaceId}/${note.id}`);
+        }}
       />
       <PromptDialog
         open={!!renaming}

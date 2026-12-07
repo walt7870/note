@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  AlertCircle, Check, Copy, Download, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Sun, TriangleAlert, UserRound, X,
+  AlertCircle, Check, Copy, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, TriangleAlert, UserRound, X,
 } from 'lucide-react';
 import {
   checkContrast, contrastWarnings, explain, MODE_LABEL, parseTheme, PRESET_NOTES, PRESET_ORDER, PRESETS, resolveTheme, serializeTheme, themeVars,
@@ -17,7 +17,10 @@ import { useToast } from '../components/Toast';
 import type { Route } from '../lib/router';
 import { getBaseUrl, isAdmin } from '../lib/settings';
 import { setColorMode, setPersonalTheme, setSiteTheme, useTheme, type ColorModePref } from '../lib/theme';
-import { downloadHref } from '../lib/update';
+import { inShell } from '../lib/update';
+
+// 「客户端」分区带二维码库，单独分包，打开这个分区时才加载
+const ClientsSection = lazy(() => import('./settings/ClientsSection').then((m) => ({ default: m.ClientsSection })));
 
 const PERSONAL_ID = 'personal';
 const PERSONAL_NAME = '我的偏好';
@@ -52,12 +55,13 @@ function tidy(t: Theme): Theme {
 }
 const same = (a: Theme | null, b: Theme | null) => JSON.stringify(a && tidy(a)) === JSON.stringify(b && tidy(b));
 
-type Tab = 'account' | 'appearance' | 'tokens' | 'admin' | 'about';
+type Tab = 'account' | 'appearance' | 'tokens' | 'admin' | 'clients' | 'about';
 const TABS: { key: Tab; label: string; icon: ReactNode; admin?: boolean }[] = [
   { key: 'account', label: '账号', icon: <UserRound size={16} aria-hidden /> },
   { key: 'appearance', label: '外观', icon: <Palette size={16} aria-hidden /> },
   { key: 'tokens', label: 'API 令牌', icon: <KeyRound size={16} aria-hidden /> },
   { key: 'admin', label: '管理', icon: <ShieldCheck size={16} aria-hidden />, admin: true },
+  { key: 'clients', label: '客户端', icon: <Smartphone size={16} aria-hidden /> },
   { key: 'about', label: '关于', icon: <Info size={16} aria-hidden /> },
 ];
 
@@ -89,6 +93,18 @@ export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () =
             {tab === 'appearance' && <AppearanceSection />}
             {tab === 'tokens' && <TokensSection />}
             {tab === 'admin' && admin && <AdminSection />}
+            {tab === 'clients' && (
+              <Suspense
+                fallback={
+                  <div className="client-loading" aria-busy="true" aria-label="正在加载">
+                    <span className="skeleton skeleton-line" style={{ width: '40%' }} />
+                    <span className="skeleton skeleton-line short" />
+                  </div>
+                }
+              >
+                <ClientsSection />
+              </Suspense>
+            )}
             {tab === 'about' && <AboutSection />}
           </div>
         </div>
@@ -793,10 +809,10 @@ function AboutSection() {
             <CopyButton text={base} className="icon-btn icon-btn-sm" label="" copiedLabel="" />
           </div>
         </Row>
-        <Row label="客户端" hint="安卓和 Windows 客户端，支持从其他应用直接分享。">
-          <a className="btn" href={downloadHref()} target="_blank" rel="noopener noreferrer">
-            <Download size={15} aria-hidden />
-            下载客户端
+        <Row label="客户端" hint={inShell() ? '查看当前客户端版本、检查更新。' : '安卓手机与平板、Windows，以及 iPhone、iPad、Mac 的用法。'}>
+          <a className="btn" href="#/settings/clients">
+            <Smartphone size={15} aria-hidden />
+            {inShell() ? '检查更新' : '下载客户端'}
           </a>
         </Row>
       </div>

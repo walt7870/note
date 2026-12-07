@@ -196,6 +196,8 @@ export const api = {
   moveNote: (id: string, body: { space_id: string | null; parent_id: string | null; sort_order?: number }) =>
     send<Note>('POST', `/notes/${encodeURIComponent(id)}/move`, body),
   enrich: (id: string) => send<unknown>('POST', `/notes/${encodeURIComponent(id)}/enrich`),
+  /** 填写或修改来源链接，服务端随后异步补全。接口约定见 dev/mock/plugin.ts（服务端待实现）。 */
+  setSource: (id: string, url: string) => send<Note>('PUT', `/notes/${encodeURIComponent(id)}/source`, { url }),
   classify: (id: string) => send<{ suggestions: ClassifySuggestion[] }>('POST', `/notes/${encodeURIComponent(id)}/classify`),
 
   listSpaces: () => get<Space[]>('/spaces'),

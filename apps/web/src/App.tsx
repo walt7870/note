@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2 } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -21,6 +21,7 @@ import { SharePage } from './pages/SharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TagPage } from './pages/TagPage';
+import { inShell } from './lib/update';
 import { useSpaceActions } from './pages/spaceActions';
 
 const isPhone = () => window.matchMedia('(max-width: 699px)').matches;
@@ -323,10 +324,23 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
 
       <div className="side-foot">
         <SyncBadge />
+        <ClientLink active={section === 'settings' && route.parts[1] === 'clients'} />
         <UserFoot active={section === 'settings'} />
       </div>
       {actions.dialogs}
     </nav>
+  );
+}
+
+/** 侧栏底部的客户端入口：浏览器里是「下载客户端」，原生壳里改成「检查更新」。都进「设置 → 客户端」。 */
+function ClientLink({ active }: { active: boolean }) {
+  const shell = inShell();
+  const label = shell ? '检查更新' : '下载客户端';
+  return (
+    <a className={`nav side-client ${active ? 'is-on' : ''}`} href="#/settings/clients" title={shell ? label : '下载客户端：安卓、Windows，以及 iPhone、Mac 的用法'} aria-current={active ? 'page' : undefined}>
+      {shell ? <ArrowUpCircle size={16} aria-hidden /> : <Smartphone size={16} aria-hidden />}
+      <span className="side-label">{label}</span>
+    </a>
   );
 }
 
