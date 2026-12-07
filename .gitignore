@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.data/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+apps/mobile/android/app/build/
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+*.apk
+*.keystore
+*.jks
