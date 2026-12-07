@@ -33,7 +33,10 @@ npm run build        # 类型检查 + 生产构建，产物在 dist/
 
 ```bash
 # 在 apps/server 用临时端口和临时数据目录启动 Rust 服务端（见 apps/server/README.md）
-PORT=18977 NOTE_DATA_DIR=$(mktemp -d) NOTE_PASSWORD_HASH='…' WEB_DIST=$PWD/../web/dist cargo run --release -- serve
+export NOTE_DATA_DIR=$(mktemp -d)
+PORT=18977 NOTE_MAIL_LOG=1 WEB_DIST=$PWD/../web/dist cargo run --release -- serve
+# 另开终端建管理员（密码从标准输入读，命令行建的账号直接算已验证）
+NOTE_DATA_DIR=… cargo run --release -- user create --email admin@note.test --admin
 # 方式一：直接访问服务端托管的构建产物 http://127.0.0.1:18977/note/
 # 方式二：dev 服务代理到真实接口（不挂 mock）
 NOTE_API_PROXY=http://127.0.0.1:18977/note/api/v1 npm run dev

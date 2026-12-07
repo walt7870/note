@@ -1,6 +1,6 @@
 # 笔记程序规划（暂名 note）
 
-日期：2026-12-06。状态：规划稿，未开始实现。
+日期：2026-12-06。状态：已实现并上线（0.2.0）。本文保留规划时的思路；§9 决策记录和 §10 结构以实际为准，与实现不一致处以 `docs/API.md`、各目录 README 为准。
 
 ## 1. 要解决的问题
 
@@ -15,7 +15,7 @@
 ### 2.1 数据以服务端 SQLite 为准，另导出 Markdown 镜像
 
 - **主存储**：部署在博客所用的服务器上（`dep.sh` 中示例主机为 `jd`，nginx 由博客部署使用，具体见第 9 节第 2 项）的一个轻量服务，使用 SQLite，全文检索用 FTS5，中文按 `Intl.Segmenter` 或 jieba 预分词后再写入索引（博客的 Pagefind 也是这么处理的）。
-- **为什么不用 Markdown + git 做主存储**：手机分享会频繁、并发地写入，用 git 同步会冲突，在手机上跑 git 也麻烦。服务器资源有限，Node 服务加 SQLite 常驻内存大约几十 MB，不需要另装数据库。
+- **为什么不用 Markdown + git 做主存储**：手机分享会频繁、并发地写入，用 git 同步会冲突，在手机上跑 git 也麻烦。服务器资源有限，服务端加 SQLite 常驻内存很小（实现为 Rust 单二进制，空闲约 3 MB；规划时按 Node 估算为几十 MB），不需要另装数据库。
 - **Markdown 镜像**：服务端定时（或按需）把笔记导出成 `知识库/文档.md` 加 front matter，放进一个**私有** git 仓库。镜像只读，agent 也可以直接 `grep`。改笔记只能走 API。
 - **备份**：P0 起每天用 `sqlite3 .backup` 生成库文件快照，连同附件同步到另一台机器；Markdown 镜像（P3）作为第二份可读备份。
 - **离线**：客户端本地维护一个待发送队列（IndexedDB 或 SQLite），网络恢复后上传。冲突按 `updated_at` 加版本号检测；检测到冲突时保留两个版本，交给人选，不静默覆盖。
@@ -151,4 +151,4 @@ API 令牌放在 `~/.config/note/config.json`（权限 600，也可用环境变�
 | `apps/web` | React + Vite + TipTap，基础路径 `/note/`，同时作为安卓壳的资源 |
 | `apps/mobile` | Capacitor 安卓壳和 `ShareReceiver` 原生插件 |
 | `packages/agent` | 接口客户端、`note` CLI、`note-mcp` |
-| `deploy` | 容器、openresty、备份脚本 |
+| `deploy` | systemd 单元、openresty、部署与备份脚本 |

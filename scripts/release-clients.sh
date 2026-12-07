@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 客户端发布：构建 Web → 同步安卓壳 → 签名 APK → （可选）Windows 安装包 → 校验 → 生成发布页 → （可选）上传。
 #
-# 用法：scripts/release-clients.sh [--upload] [--skip-build] [--build-windows]
+# 用法：scripts/release-clients.sh [--upload] [--skip-build] [--build-windows] [--github]
 #   --upload         上传到服务器公开目录并原子切换（默认只生成本地 dist-release/）
 #   --skip-build     不重新构建，直接用上次构建出的 APK（仍会完整校验）；用于只重新上传
 #   --github         上传后在 GitHub 建同版本 release（标签 v<version>，附安装包与 SHA256SUMS；需 --upload 与 gh 登录）
@@ -33,7 +33,7 @@ for a in "$@"; do
     --skip-build) SKIP_BUILD=1 ;;
     --build-windows) BUILD_WIN=1 ;;
     --github) GITHUB=1 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR>1 && /^#/{sub(/^# ?/,"");print;next} NR>1{exit}' "$0"; exit 0 ;;
     *) echo "未知参数：$a" >&2; exit 2 ;;
   esac
 done

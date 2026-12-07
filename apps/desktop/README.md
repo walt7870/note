@@ -51,7 +51,7 @@
 | 字段 | 安装包 / note.exe |
 |---|---|
 | 产品名（ProductName、「应用」列表 DisplayName） | `笔记`（不带版本号） |
-| 版本（FileVersion / ProductVersion / DisplayVersion） | `0.1.0`（安装包 `VIProductVersion 0.1.0.0`） |
+| 版本（FileVersion / ProductVersion / DisplayVersion） | 取 `release.json` 的版本；下表实测值为 0.1.0 构建：`0.1.0`（安装包 `VIProductVersion 0.1.0.0`） |
 | 发布者（CompanyName、卸载项 Publisher） | `niuwancheng.cn`（`bundle.publisher`） |
 | 版权 | `© 2026 niuwancheng.cn` |
 | 文件描述 | `笔记` |

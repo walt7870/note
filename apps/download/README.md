@@ -80,6 +80,7 @@
 scripts/release-clients.sh            # 构建并生成 dist-release/（不上传）
 scripts/release-clients.sh --upload   # 再上传到服务器并切换
 scripts/release-clients.sh --upload --skip-build   # 不重新构建，只上传上次的产物
+scripts/release-clients.sh --upload --skip-build --github   # 上传并在 GitHub 建同版本 release（标签 v<version>）
 scripts/release-clients.sh --build-windows          # 先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 包（默认只纳入已有产物）
 ```
 
@@ -113,6 +114,6 @@ node apps/download/build.mjs dist-release/manifest.json dist-release/index.html
 - 不对外提供以 `.` 开头的路径（上传用的 `.staging-*` 目录）。
 - 页面使用内联 `<style>`（主题变量与页面样式两段）和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
 
-截至 2026-12-06，`apps/server/src/downloads.rs` 已满足以上各条：301 补斜杠、no-cache、`files` 数组查 `display_name`、Range、拒绝隐藏文件，HTML 也没有 CSP。**还缺一条**：`manifest.json` 要加 `Access-Control-Allow-Origin: *`。Windows 桌面端的页面来源是 `https://tauri.localhost`，没有这个头就读不到 manifest，也就不会提示更新。安卓壳用原生 HTTP，不受影响。
+截至 2026-12-06，`apps/server/src/downloads.rs` 已满足以上各条：301 补斜杠、no-cache、`files` 数组查 `display_name`、Range、拒绝隐藏文件，HTML 也没有 CSP。`manifest.json` 带 `Access-Control-Allow-Origin: *`（已实现，见 `tests/downloads.rs`）：Windows 桌面端的页面来源是 `https://tauri.localhost`，缺这个头就读不到 manifest，也就不会提示更新。安卓壳用原生 HTTP，不受影响。
 
 上传脚本以 root（或 `REMOTE_SUDO=sudo`）执行时，会把文件属主设为 `note:note`，与 `deploy/README.md` 一致。

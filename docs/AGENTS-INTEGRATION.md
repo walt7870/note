@@ -189,5 +189,4 @@ npm test        # node --test "test/*.test.js"：模拟 HTTP 服务 + CLI + MCP�
 ## 9. 待核实
 
 - Codex 的 `config.toml` 片段只是参考，以 `codex mcp add` 实际写入的内容为准。
-- PLAN.md 第 6 节写的凭证位置是 `~/.config/note/credentials`，实现时按任务要求改成了 `~/.config/note/config.json`。PLAN 中的这一处待统一。
 - 测试在 Node 26.9 和 Node 22.18.0（通过 `npx node@22.18.0` 临时运行）上都已通过。

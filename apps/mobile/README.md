@@ -120,7 +120,7 @@ if (Capacitor.isPluginAvailable('ShareReceiver')) {
 前提和注意：
 - **apps/web 必须依赖 `@capacitor/core`（9.x）**，用它的 `registerPlugin` / `convertFileSrc` / `isPluginAvailable`。原生桥只注入了最基础的 `window.Capacitor`，没有 `registerPlugin`（占位页一开始就因此报 `registerPlugin is not a function`）。
 - **接口地址要写绝对地址** `https://www.niuwancheng.cn/note/api/v1`：壳里页面来源是 `https://localhost`，相对路径会打到壳内置的静态资源服务器。认证用 `Authorization: Bearer`（不靠 Cookie），服务端 CORS 已按 docs/API.md 放行 `https://localhost`。壳只允许 HTTPS，本地开发的 `http://127.0.0.1:18940` 在壳里访问不了，联调用线上地址或 HTTPS 隧道。
-- 页面不是用户点击触发的跳转（比如收到分享后自动 `location.hash = '#/share'`）时，在模拟器 WebView 113 上实测不会留下可后退的历史记录，返回键会直接退出应用；接入真实路由后需要复测。如果希望在分享页按返回键回到首页，Web 层需要在分享页里自己处理（例如在分享页提供「完成/取消」按钮，返回到 `#/` 时用 `replace`）。
+- 页面不是用户点击触发的跳转（比如收到分享后自动 `location.hash = '#/share'`）时，在模拟器 WebView 113 上实测（壳层探针，早于 Web 接入）不会留下可后退的历史记录，返回键会直接退出应用；Web 层现已改为 push 跳转、返回键可回上一页（见 `apps/web/README.md`），真机上仍待复测。如果希望在分享页按返回键回到首页，Web 层需要在分享页里自己处理（例如在分享页提供「完成/取消」按钮，返回到 `#/` 时用 `replace`）。
 - 一次可能取到多条待处理分享（冷启动前连续分享了几次），分享页要能处理数组。
 
 ### 其他壳行为
