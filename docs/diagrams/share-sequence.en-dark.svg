@@ -3,105 +3,105 @@
         <title id="share-sequence-en-dark-title">Sharing from another app into the inbox</title>
         <desc id="share-sequence-en-dark-desc">Sequence diagram: another app shares through Android to the ShareReceiver plugin, which copies images to cache and either queues the share on cold start or pushes an event when running; the web share page then posts to /share and uploads attachments, and the server files it in the inbox and enriches the source asynchronously behind an SSRF guard.</desc>
         <defs>
-      <style>#share-sequence-en-dark-root { --color-paper:   #2d3142;
-      --color-ink:     #f5f5f5;
-      --color-muted:   #bfc0c0;
-      --color-accent:  #f08a59;
+      <style>#share-sequence-en-dark-root { --color-paper:   #1b1d21;
+      --color-ink:     #e8eaed;
+      --color-muted:   #b0b5bd;
+      --color-accent:  #3cc0a5;
       --font-sans:     -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
       --font-serif:    Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif;
       --font-mono:     ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace; }
       #share-sequence-en-dark-root { font-family: var(--font-sans); color: var(--color-ink); }
       #share-sequence-en-dark-root .diagram-container { width: 100%; overflow-x: auto; }
       #share-sequence-en-dark-root .diagram-container { overflow-x: visible; }</style>
-          <marker id="share-sequence-en-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
-          <marker id="share-sequence-en-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
-          <marker id="share-sequence-en-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6a95d8"/></marker>
-          <marker id="share-sequence-en-dark-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#bfc0c0" stroke-width="1.2"/></marker>
+          <marker id="share-sequence-en-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#9298a1"/></marker>
+          <marker id="share-sequence-en-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3cc0a5"/></marker>
+          <marker id="share-sequence-en-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#e8eaed"/></marker>
+          <marker id="share-sequence-en-dark-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#9298a1" stroke-width="1.2"/></marker>
         </defs>
 
-        <rect width="100%" height="100%" fill="#2d3142"/>
-        <line x1="112" y1="96" x2="112" y2="768" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="296" y1="96" x2="296" y2="768" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="480" y1="96" x2="480" y2="768" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="664" y1="96" x2="664" y2="768" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="848" y1="96" x2="848" y2="768" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
-        <rect x="432" y="288" width="280" height="208" rx="4" fill="#f5f5f5" fill-opacity="0.025" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1"/>
-        <rect x="432" y="288" width="40" height="16" rx="2" fill="#2d3142" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1"/>
-        <text x="452" y="299.5" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.12em">ALT</text>
-        <line x1="440" y1="416" x2="704" y2="416" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="496" y="324" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" letter-spacing="0.04em">[cold start: queued]</text>
-        <text x="496" y="440" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" letter-spacing="0.04em">[running: listener set]</text>
-        <rect x="476" y="188" width="8" height="292" fill="#f5f5f5" fill-opacity="0.07" stroke="#bfc0c0" stroke-width="0.8"/>
-        <rect x="660" y="352" width="8" height="336" fill="#f5f5f5" fill-opacity="0.07" stroke="#bfc0c0" stroke-width="0.8"/>
-        <rect x="844" y="596" width="8" height="156" fill="#f5f5f5" fill-opacity="0.07" stroke="#bfc0c0" stroke-width="0.8"/>
-        <path d="M 112,144 L 292,144" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 296,192 L 476,192" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 484,224 L 512,224 Q 520,224 520,232 L 520,248 Q 520,256 512,256 L 488,256" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 660,360 L 488,360" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 484,392 L 656,392" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 484,472 L 656,472" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
-        <path d="M 668,528 L 696,528 Q 704,528 704,536 L 704,552 Q 704,560 696,560 L 672,560" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <path d="M 668,600 L 840,600" fill="none" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
-        <path d="M 844,640 L 672,640" fill="none" stroke="#f08a59" stroke-width="1.4" marker-end="url(#share-sequence-en-dark-arrow-accent)"/>
-        <path d="M 668,680 L 840,680" fill="none" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
-        <path d="M 844,712 L 816,712 Q 808,712 808,720 L 808,736 Q 808,744 816,744 L 840,744" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
-        <rect x="184.0" y="125.0" width="40" height="12" rx="2" fill="#2d3142"/>
-        <text x="204" y="134.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">SHARE</text>
-        <rect x="352.0" y="173.0" width="72" height="12" rx="2" fill="#2d3142"/>
-        <text x="388" y="182.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">ACTION_SEND</text>
-        <rect x="528.0" y="234.0" width="84" height="12" rx="2" fill="#2d3142"/>
-        <text x="570.0" y="243.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">COPY TO CACHE</text>
-        <rect x="534.0" y="341.0" width="76" height="12" rx="2" fill="#2d3142"/>
-        <text x="572" y="350.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">getPending()</text>
-        <rect x="546.0" y="373.0" width="52" height="12" rx="2" fill="#2d3142"/>
-        <text x="572" y="382.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">items[]</text>
-        <rect x="530.0" y="453.0" width="84" height="12" rx="2" fill="#2d3142"/>
-        <text x="572" y="462.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">shareReceived</text>
-        <rect x="712.0" y="538.0" width="76" height="12" rx="2" fill="#2d3142"/>
-        <text x="750.0" y="547.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">OPEN #/share</text>
-        <rect x="720.0" y="581.0" width="72" height="12" rx="2" fill="#2d3142"/>
-        <text x="756" y="590.0" fill="#6a95d8" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">POST /share</text>
-        <rect x="720.0" y="621.0" width="72" height="12" rx="2" fill="#2d3142"/>
-        <text x="756" y="630.0" fill="#f08a59" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">201 · INBOX</text>
-        <rect x="712.0" y="661.0" width="88" height="12" rx="2" fill="#2d3142"/>
-        <text x="756" y="670.0" fill="#6a95d8" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">+ /attachments</text>
-        <rect x="724.0" y="722.0" width="76" height="12" rx="2" fill="#2d3142"/>
-        <text x="762.0" y="731.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">ASYNC ENRICH</text>
-        <rect x="40" y="40" width="144" height="56" rx="6" fill="#2d3142"/>
-        <rect x="40" y="40" width="144" height="56" rx="6" fill="#f5f5f5" fill-opacity="0.03" stroke="#f5f5f5" stroke-opacity="0.4" stroke-width="1"/>
-        <text x="112.0" y="62" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Other apps</text>
-        <text x="112.0" y="78" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">WeChat · XHS · Bili</text>
-        <rect x="224" y="40" width="144" height="56" rx="6" fill="#2d3142"/>
-        <rect x="224" y="40" width="144" height="56" rx="6" fill="#f5f5f5" fill-opacity="0.03" stroke="#f5f5f5" stroke-opacity="0.4" stroke-width="1"/>
-        <text x="296.0" y="62" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Android</text>
-        <text x="296.0" y="78" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">system share sheet</text>
-        <rect x="408" y="40" width="144" height="56" rx="6" fill="#2d3142"/>
-        <rect x="408" y="40" width="144" height="56" rx="6" fill="#f08a59" fill-opacity="0.1" stroke="#f08a59" stroke-width="1"/>
-        <text x="480.0" y="62" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">ShareReceiver</text>
-        <text x="480.0" y="78" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">native plugin</text>
-        <rect x="592" y="40" width="144" height="56" rx="6" fill="#2d3142"/>
-        <rect x="592" y="40" width="144" height="56" rx="6" fill="#bfc0c0" fill-opacity="0.1" stroke="#a3acbd" stroke-width="1"/>
-        <text x="664.0" y="62" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Web share page</text>
-        <text x="664.0" y="78" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">#/share</text>
-        <rect x="776" y="40" width="144" height="56" rx="6" fill="#2d3142"/>
-        <rect x="776" y="40" width="144" height="56" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-opacity="0.7" stroke-width="1"/>
-        <text x="848.0" y="62" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note-server</text>
-        <text x="848.0" y="78" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/note/api/v1</text>
-        <text x="920" y="800" fill="#f5f5f5" font-size="14" font-family="Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif" font-style="italic" text-anchor="end">enrich checks the target first: no private or loopback hosts (SSRF guard)</text>
-        <path d="M 836 786 Q 828 768 824 748" fill="none" stroke="#f5f5f5" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4,3"/>
-        <circle cx="824" cy="746" r="2" fill="#f5f5f5"/>
-        <line x1="40" y1="824" x2="920" y2="824" stroke="#f5f5f5" stroke-opacity="0.12" stroke-width="0.8"/>
-        <text x="40" y="850" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" letter-spacing="0.18em">LEGEND</text>
-        <line x1="102.4" y1="846" x2="128.4" y2="846" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
-        <text x="136.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">HTTPS call</text>
-        <line x1="220.4" y1="846" x2="246.4" y2="846" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <text x="254.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">In-app call</text>
-        <line x1="344.4" y1="846" x2="370.4" y2="846" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow)"/>
-        <text x="378.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Return</text>
-        <line x1="438.4" y1="846" x2="464.4" y2="846" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
-        <text x="472.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Async event</text>
-        <line x1="562.4" y1="846" x2="588.4" y2="846" stroke="#f08a59" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-accent)"/>
-        <text x="596.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Saved to inbox</text>
-        <rect x="704.4" y="840" width="16" height="12" rx="2" fill="#f08a59" fill-opacity="0.1" stroke="#f08a59" stroke-width="1"/>
-        <text x="726.4" y="850" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Focal: plugin</text>
+        <rect width="100%" height="100%" fill="#1b1d21"/>
+        <line x1="112" y1="96" x2="112" y2="768" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="296" y1="96" x2="296" y2="768" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="480" y1="96" x2="480" y2="768" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="664" y1="96" x2="664" y2="768" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="848" y1="96" x2="848" y2="768" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="3,3"/>
+        <rect x="432" y="288" width="280" height="208" rx="4" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1"/>
+        <rect x="432" y="288" width="44" height="20" rx="2" fill="#1b1d21" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1"/>
+        <text x="454" y="302" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">ALT</text>
+        <line x1="440" y1="416" x2="704" y2="416" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="496" y="324" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace">[cold start: queued]</text>
+        <text x="496" y="440" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace">[running: listener set]</text>
+        <rect x="476" y="188" width="8" height="292" fill="#e8eaed" fill-opacity="0.07" stroke="#b0b5bd" stroke-width="0.8"/>
+        <rect x="660" y="352" width="8" height="336" fill="#e8eaed" fill-opacity="0.07" stroke="#b0b5bd" stroke-width="0.8"/>
+        <rect x="844" y="596" width="8" height="156" fill="#e8eaed" fill-opacity="0.07" stroke="#b0b5bd" stroke-width="0.8"/>
+        <path d="M 112,144 L 292,144" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 296,192 L 476,192" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 484,224 L 512,224 Q 520,224 520,232 L 520,248 Q 520,256 512,256 L 488,256" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 660,360 L 488,360" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 484,392 L 656,392" fill="none" stroke="#9298a1" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 484,472 L 656,472" fill="none" stroke="#9298a1" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
+        <path d="M 668,528 L 696,528 Q 704,528 704,536 L 704,552 Q 704,560 696,560 L 672,560" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <path d="M 668,600 L 840,600" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
+        <path d="M 844,640 L 672,640" fill="none" stroke="#3cc0a5" stroke-width="1.6" marker-end="url(#share-sequence-en-dark-arrow-accent)"/>
+        <path d="M 668,680 L 840,680" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
+        <path d="M 844,712 L 816,712 Q 808,712 808,720 L 808,736 Q 808,744 816,744 L 840,744" fill="none" stroke="#9298a1" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
+        <rect x="180.0" y="121.0" width="48" height="16" rx="2" fill="#1b1d21"/>
+        <text x="204" y="133.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">SHARE</text>
+        <rect x="344.0" y="169.0" width="88" height="16" rx="2" fill="#1b1d21"/>
+        <text x="388" y="181.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">ACTION_SEND</text>
+        <rect x="528.0" y="232.0" width="104" height="16" rx="2" fill="#1b1d21"/>
+        <text x="580.0" y="244.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">COPY TO CACHE</text>
+        <rect x="524.0" y="337.0" width="96" height="16" rx="2" fill="#1b1d21"/>
+        <text x="572" y="349.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">getPending()</text>
+        <rect x="542.0" y="369.0" width="60" height="16" rx="2" fill="#1b1d21"/>
+        <text x="572" y="381.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">items[]</text>
+        <rect x="520.0" y="449.0" width="104" height="16" rx="2" fill="#1b1d21"/>
+        <text x="572" y="461.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">shareReceived</text>
+        <rect x="712.0" y="536.0" width="96" height="16" rx="2" fill="#1b1d21"/>
+        <text x="760.0" y="548.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">OPEN #/share</text>
+        <rect x="712.0" y="577.0" width="88" height="16" rx="2" fill="#1b1d21"/>
+        <text x="756" y="589.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">POST /share</text>
+        <rect x="712.0" y="617.0" width="88" height="16" rx="2" fill="#1b1d21"/>
+        <text x="756" y="629.0" fill="#6fd8c1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">201 · INBOX</text>
+        <rect x="700.0" y="657.0" width="112" height="16" rx="2" fill="#1b1d21"/>
+        <text x="756" y="669.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">+ /attachments</text>
+        <rect x="704.0" y="720.0" width="96" height="16" rx="2" fill="#1b1d21"/>
+        <text x="752.0" y="732.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">ASYNC ENRICH</text>
+        <rect x="40" y="40" width="144" height="56" rx="6" fill="#1b1d21"/>
+        <rect x="40" y="40" width="144" height="56" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <text x="112.0" y="62" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Other apps</text>
+        <text x="112.0" y="79" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">WeChat, XHS, Bili</text>
+        <rect x="224" y="40" width="144" height="56" rx="6" fill="#1b1d21"/>
+        <rect x="224" y="40" width="144" height="56" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <text x="296.0" y="62" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Android</text>
+        <text x="296.0" y="79" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">system share sheet</text>
+        <rect x="408" y="40" width="144" height="56" rx="6" fill="#1b1d21"/>
+        <rect x="408" y="40" width="144" height="56" rx="6" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <text x="480.0" y="62" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">ShareReceiver</text>
+        <text x="480.0" y="79" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">native plugin</text>
+        <rect x="592" y="40" width="144" height="56" rx="6" fill="#1b1d21"/>
+        <rect x="592" y="40" width="144" height="56" rx="6" fill="#b0b5bd" fill-opacity="0.1" stroke="#9298a1" stroke-width="1"/>
+        <text x="664.0" y="62" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Web share page</text>
+        <text x="664.0" y="79" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">#/share</text>
+        <rect x="776" y="40" width="144" height="56" rx="6" fill="#1b1d21"/>
+        <rect x="776" y="40" width="144" height="56" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <text x="848.0" y="62" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note-server</text>
+        <text x="848.0" y="79" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/note/api/v1</text>
+        <text x="920" y="800" fill="#e8eaed" font-size="14" font-family="Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif" font-style="italic" text-anchor="end">enrich checks the target first: no private or loopback hosts (SSRF guard)</text>
+        <path d="M 836 786 Q 828 768 824 748" fill="none" stroke="#e8eaed" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="824" cy="746" r="2" fill="#e8eaed"/>
+        <line x1="40" y1="824" x2="920" y2="824" stroke="#e8eaed" stroke-opacity="0.12" stroke-width="0.8"/>
+        <text x="40" y="850" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" letter-spacing="0.08em">LEGEND</text>
+        <line x1="110.2" y1="846" x2="136.2" y2="846" stroke="#e8eaed" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-link)"/>
+        <text x="144.2" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">HTTPS call</text>
+        <line x1="234.2" y1="846" x2="260.2" y2="846" stroke="#9298a1" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <text x="268.2" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">In-app call</text>
+        <line x1="364.79999999999995" y1="846" x2="390.79999999999995" y2="846" stroke="#9298a1" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow)"/>
+        <text x="398.79999999999995" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Return</text>
+        <line x1="462.4" y1="846" x2="488.4" y2="846" stroke="#9298a1" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#share-sequence-en-dark-arrow-open)"/>
+        <text x="496.4" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Async event</text>
+        <line x1="593.0" y1="846" x2="619.0" y2="846" stroke="#3cc0a5" stroke-width="1.2" marker-end="url(#share-sequence-en-dark-arrow-accent)"/>
+        <text x="627.0" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Saved to inbox</text>
+        <rect x="743.4" y="840" width="16" height="12" rx="2" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <text x="765.4" y="850" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Focal: plugin</text>
       </svg>

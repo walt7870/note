@@ -1,20 +1,29 @@
 # apps/download：客户端发布页
 
-公开地址 `https://www.niuwancheng.cn/note/download/`，由服务端从服务器 `/var/lib/note/downloads/` 直接提供，不需要登录。页面是纯 HTML/CSS 和少量原生 JS，不引框架，不加统计和第三方资源。
+公开地址 `https://www.niuwancheng.cn/note/download/`，由服务端从服务器 `/var/lib/note/downloads/` 直接提供，不需要登录。页面是纯 HTML/CSS 和少量原生 JS，不引框架，不加统计和第三方资源。样式按「A 清爽」样稿（`docs/design/a-crisp/download.html`）还原，颜色、字体、圆角全部来自主题包 `packages/theme` 的默认预设 crisp。
 
 | 文件 | 作用 |
 |---|---|
-| `template.html` | 页面骨架：样式、常见安装问题、内联脚本。占位符 `{{MAIN}}`、`{{RELEASED_AT}}`、`{{RENDER_FN}}` |
+| `template.html` | 页面骨架：页面样式（只引用主题变量）、常见安装问题、内联脚本。占位符 `{{THEME_CSS}}`、`{{THEME_COLOR_LIGHT}}`、`{{THEME_COLOR_DARK}}`、`{{FAVICON}}`、`{{MAIN}}`、`{{RELEASED_AT}}`、`{{RENDER_FN}}` |
 | `render.mjs` | `renderMain(manifest)`：把 manifest 渲染成 `<main>` 内容。生成时由 Node 调用，同一个函数也原样内联进页面 |
 | `build.mjs` | `node apps/download/build.mjs <manifest.json> <index.html>`，由 `scripts/release-clients.sh` 调用 |
 
+## 主题
+
+- `build.mjs` 把 crisp 主题的 CSS 变量整段内联进 `index.html`（浅色、`prefers-color-scheme` 深色、`data-theme` 手动切换三段），页面仍是单文件、无外部请求。主题 CSS 优先用 `packages/theme/src` 现场生成（Node ≥ 22.18 能直接运行 `.ts`），失败时读 `packages/theme/dist/theme-crisp.css`；两者都没有就报错，提示先在 `packages/theme` 里 `npm run build`。`dist/` 在 `.gitignore` 里，新检出的仓库没有它。
+- `theme-color` 和 favicon 的颜色由 `build.mjs` 从 `packages/theme/presets/crisp.json` 读出。
+- 页面样式只定义尺寸（`--tap: 44px`、`--page`），不写颜色字面量。`build.mjs` 会检查 `template.html` 和 `render.mjs` 里用到的每个 `var(--x)` 都已定义，并拒绝出现预期外的外部地址。
+- 图标是 Lucide（与 Web 端 `lucide-react` 同一套），以内联 SVG 写在 `render.mjs` 里。
+
 ## 页面行为
 
-- **不依赖 JS**：版本、下载链接、大小、最低系统、SHA-256、更新说明和上一版本，生成时都已写进 `index.html`。
+- **不依赖 JS**：版本、下载链接、大小、最低系统、SHA-256、签名证书指纹、更新说明和上一版本，生成时都已写进 `index.html`。
+- **卡片**：Android、Windows、网页版各一张，含文件名、大小、系统要求、下载按钮、SHA-256 和安装步骤；Android 另有可展开的「签名证书指纹」。卡片下方是次要链接「GitHub Releases」（`https://github.com/walt7870/note/releases`，注明需要仓库访问权限）。
+- **Windows 签名**：按 manifest 的 `windows.signed`。`false` 时标题旁显示「未签名」标记，第一步写明 SmartScreen 会拦、点「更多信息 → 仍要运行」；`true` 时都不显示，只写「运行安装程序，按提示完成安装」；字段缺失（旧 manifest）时不显示标记，只给一句「如果出现……」的条件式提示。上一版本的 Windows 包同样按它自己的 `signed` 显示标记。
 - **有 JS 时**：
-  - 按 UA 把对应平台的卡片挪到第一位，标「适合这台设备」，只保留它的主按钮。Android → 安卓卡片；Windows → Windows 卡片（没有 Windows 包时用网页版）；其他平台（包括 iOS、Mac、鸿蒙 NEXT）→ 网页版。
+  - 按 UA 把对应平台的卡片挪到第一位，描边改为强调色并标「适合这台设备」，只保留它的主按钮。Android → 安卓卡片；Windows → Windows 卡片（没有 Windows 包时用网页版）；其他平台（包括 iOS、Mac、鸿蒙 NEXT）→ 网页版。
   - 微信、QQ、飞书、钉钉、微博、支付宝、抖音、头条的内置浏览器会在顶部提示「右上角 … → 在浏览器中打开」。
-  - 校验值旁边有「复制」按钮，不支持剪贴板时改为选中文本。
+  - 校验值右上角有「复制」按钮（无 JS 时隐藏），不支持剪贴板时改为选中文本。
   - 用 `fetch('manifest.json')` 读一次 manifest，`released_at` 和页面里的不一致时重新渲染。这样发布切换的一瞬间，页面也以 manifest 为准。
   - 地址没有结尾斜杠（`/note/download`）时补上，因为下载链接都是相对路径。
 - 浅色和深色跟随系统；390、820、1440 宽度下都没有横向滚动，64 位哈希会自动换行。
@@ -43,6 +52,7 @@
   },
   "windows": {                              // 没有 Windows 包时整个字段不出现，页面也不显示 Windows 卡片
     "file": "note-0.1.0-x64-setup.exe",
+    "signed": true,                         // false：页面显示「未签名」和 SmartScreen 说明
     "display_name": "笔记-0.1.0-Windows-x64-安装程序.exe",
     "bytes": 0, "sha256": "…",
     "min_os": "Windows 10/11 64 位",
@@ -101,7 +111,7 @@ node apps/download/build.mjs dist-release/manifest.json dist-release/index.html
 - `index.html`、`manifest.json` 设为 `Cache-Control: no-cache`；安装包文件名带版本号，可以长缓存。
 - 安装包带 `Content-Disposition: attachment; filename="<file>"; filename*=UTF-8''<display_name 的百分号编码>`，`display_name` 从 manifest 的 `files` 数组里取；支持 Range。
 - 不对外提供以 `.` 开头的路径（上传用的 `.staging-*` 目录）。
-- 页面使用内联 `<style>` 和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
+- 页面使用内联 `<style>`（主题变量与页面样式两段）和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
 
 截至 2026-12-06，`apps/server/src/downloads.rs` 已满足以上各条：301 补斜杠、no-cache、`files` 数组查 `display_name`、Range、拒绝隐藏文件，HTML 也没有 CSP。**还缺一条**：`manifest.json` 要加 `Access-Control-Allow-Origin: *`。Windows 桌面端的页面来源是 `https://tauri.localhost`，没有这个头就读不到 manifest，也就不会提示更新。安卓壳用原生 HTTP，不受影响。
 

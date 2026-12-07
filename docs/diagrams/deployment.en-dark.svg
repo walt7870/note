@@ -1,122 +1,138 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="624" viewBox="0 0 960 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="deployment-en-dark-title deployment-en-dark-desc" id="deployment-en-dark-root">
         <title id="deployment-en-dark-title">Static Rust binary, systemd and openresty</title>
-        <desc id="deployment-en-dark-desc">Deployment diagram: the Mac builds the web app and cross-compiles a static musl binary with cargo zigbuild, uploads it to /opt/note/releases/&lt;ts&gt; and switches the current link; the systemd note service listens on 127.0.0.1:18940 behind openresty on 443 at /note/, with data in /var/lib/note and a daily cron backup kept for 14 days.</desc>
+        <desc id="deployment-en-dark-desc">Deployment diagram: the Mac builds the web app and cross-compiles a static musl binary with cargo zigbuild, uploads it to /opt/note/releases/&lt;ts&gt; and switches the current link; the systemd note service listens on 127.0.0.1:18940 behind openresty on 443 at /note/ and sends verification mail through the local PMail SMTP server; data lives in /var/lib/note, whose downloads directory holds the download page and installers, which can also go to GitHub Releases; a daily cron backup is kept 14 days.</desc>
         <defs>
-      <style>#deployment-en-dark-root { --color-paper:   #2d3142;
-      --color-ink:     #f5f5f5;
-      --color-muted:   #bfc0c0;
-      --color-accent:  #f08a59;
+      <style>#deployment-en-dark-root { --color-paper:   #1b1d21;
+      --color-ink:     #e8eaed;
+      --color-muted:   #b0b5bd;
+      --color-accent:  #3cc0a5;
       --font-sans:     -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
       --font-serif:    Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif;
       --font-mono:     ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace; }
       #deployment-en-dark-root { font-family: var(--font-sans); color: var(--color-ink); }
       #deployment-en-dark-root .diagram-container { width: 100%; overflow-x: auto; }
       #deployment-en-dark-root .diagram-container { overflow-x: visible; }</style>
-          <marker id="deployment-en-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bfc0c0"/></marker>
-          <marker id="deployment-en-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#f08a59"/></marker>
-          <marker id="deployment-en-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6a95d8"/></marker>
-          <marker id="deployment-en-dark-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#bfc0c0" stroke-width="1.2"/></marker>
+          <marker id="deployment-en-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#9298a1"/></marker>
+          <marker id="deployment-en-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3cc0a5"/></marker>
+          <marker id="deployment-en-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#e8eaed"/></marker>
+          <marker id="deployment-en-dark-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#9298a1" stroke-width="1.2"/></marker>
         </defs>
 
-        <rect width="100%" height="100%" fill="#2d3142"/>
-        <rect x="40" y="152" width="200" height="196" rx="8" fill="#f5f5f5" fill-opacity="0.025" stroke="#f5f5f5" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
-        <rect x="52" y="156" width="92" height="12" rx="2" fill="#2d3142"/>
-        <text x="98.0" y="165" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.14em">LOCAL · MACOS</text>
-        <rect x="280" y="32" width="640" height="512" rx="8" fill="#f5f5f5" fill-opacity="0.025" stroke="#f5f5f5" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
-        <rect x="292" y="36" width="80" height="12" rx="2" fill="#2d3142"/>
-        <text x="332.0" y="45" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.14em">SERVER · JD</text>
-        <path d="M 224,104 L 304,104" fill="none" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow-link)"/>
-        <path d="M 480,104 L 608,104 Q 616,104 616,112 L 616,192" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
-        <path d="M 224,248 L 528,248" fill="none" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow-link)"/>
-        <path d="M 704,248 L 744,248" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
-        <path d="M 480,432 L 568,432 Q 576,432 576,424 L 576,324" fill="none" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
-        <path d="M 480,476 L 816,476 Q 824,476 824,468 L 824,356" fill="none" stroke="#bfc0c0" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#deployment-en-dark-arrow)"/>
-        <rect x="230.0" y="85.0" width="68" height="12" rx="2" fill="#2d3142"/>
-        <text x="264" y="94.0" fill="#6a95d8" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS :443</text>
-        <rect x="512.0" y="85.0" width="72" height="12" rx="2" fill="#2d3142"/>
-        <text x="548" y="94.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">HTTP :18940</text>
-        <rect x="340.0" y="229.0" width="88" height="12" rx="2" fill="#2d3142"/>
-        <text x="384" y="238.0" fill="#6a95d8" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">UPLOAD RELEASE</text>
-        <rect x="500.0" y="413.0" width="56" height="12" rx="2" fill="#2d3142"/>
-        <text x="528" y="422.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">ENV FILE</text>
-        <rect x="662.0" y="457.0" width="76" height="12" rx="2" fill="#2d3142"/>
-        <text x="700" y="466.0" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.06em">DAILY BACKUP</text>
-        <rect x="56" y="72" width="168" height="64" rx="6" fill="#2d3142"/>
-        <rect x="56" y="72" width="168" height="64" rx="6" fill="#f5f5f5" fill-opacity="0.03" stroke="#f5f5f5" stroke-opacity="0.4" stroke-width="1"/>
-        <text x="140.0" y="108" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Clients</text>
-        <text x="140.0" y="124" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">browser · Android</text>
-        <rect x="56" y="192" width="168" height="132" rx="6" fill="#2d3142"/>
-        <rect x="56" y="192" width="168" height="132" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-opacity="0.7" stroke-width="1"/>
-        <rect x="64" y="200" width="36" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="0.8"/>
-        <text x="82.0" y="209" fill="#a3acbd" font-size="7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.08em">MACOS</text>
-        <text x="140.0" y="228" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Local build</text>
-        <text x="140.0" y="244" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">deploy.sh · zigbuild</text>
-        <rect x="64" y="256" width="152" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="72" y="272" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">web/dist</text>
-        <text x="208" y="272" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">vite</text>
-        <rect x="64" y="288" width="152" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="72" y="304" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note-server</text>
-        <text x="208" y="304" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">musl</text>
-        <rect x="304" y="72" width="176" height="64" rx="6" fill="#2d3142"/>
-        <rect x="304" y="72" width="176" height="64" rx="6" fill="#f5f5f5" fill-opacity="0.03" stroke="#f5f5f5" stroke-opacity="0.4" stroke-width="1"/>
-        <rect x="312" y="80" width="24" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="0.8"/>
-        <text x="324.0" y="89" fill="#a3acbd" font-size="7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.08em">443</text>
-        <text x="392.0" y="108" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">openresty</text>
-        <text x="392.0" y="124" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">:443 · location /note/</text>
-        <rect x="528" y="192" width="176" height="132" rx="6" fill="#2d3142"/>
-        <rect x="528" y="192" width="176" height="132" rx="6" fill="#f08a59" fill-opacity="0.1" stroke="#f08a59" stroke-width="1"/>
-        <rect x="536" y="200" width="44" height="12" rx="2" fill="none" stroke="#f08a59" stroke-opacity="0.5" stroke-width="0.8"/>
-        <text x="558.0" y="209" fill="#f08a59" font-size="7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.08em">SYSTEMD</text>
-        <text x="616.0" y="228" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note service</text>
-        <text x="616.0" y="244" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">systemd · /opt/note</text>
-        <rect x="536" y="256" width="160" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="544" y="272" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">current</text>
-        <text x="688" y="272" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">→ releases/&lt;ts&gt;</text>
-        <rect x="536" y="288" width="160" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="544" y="304" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">listen</text>
-        <text x="688" y="304" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">127.0.0.1:18940</text>
-        <rect x="744" y="192" width="160" height="164" rx="6" fill="#2d3142"/>
-        <rect x="744" y="192" width="160" height="164" rx="6" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="1"/>
-        <rect x="752" y="200" width="20" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="0.8"/>
-        <text x="762.0" y="209" fill="#a3acbd" font-size="7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <text x="824.0" y="228" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Data</text>
-        <text x="824.0" y="244" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/var/lib/note</text>
-        <rect x="752" y="256" width="144" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="760" y="272" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note.db</text>
-        <text x="888" y="272" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">SQLite</text>
-        <rect x="752" y="288" width="144" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="760" y="304" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">attachments/</text>
-        <text x="888" y="304" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">sha256</text>
-        <rect x="752" y="320" width="144" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="760" y="336" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">backups/</text>
-        <text x="888" y="336" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">14 days</text>
-        <rect x="304" y="388" width="176" height="132" rx="6" fill="#2d3142"/>
-        <rect x="304" y="388" width="176" height="132" rx="6" fill="#393e53" stroke="#f5f5f5" stroke-opacity="0.7" stroke-width="1"/>
-        <rect x="312" y="396" width="28" height="12" rx="2" fill="none" stroke="#f5f5f5" stroke-opacity="0.25" stroke-width="0.8"/>
-        <text x="326.0" y="405" fill="#a3acbd" font-size="7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.08em">CRON</text>
-        <text x="392.0" y="424" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Config · cron</text>
-        <text x="392.0" y="440" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/etc/note · /etc/cron.d</text>
-        <rect x="312" y="452" width="160" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="320" y="468" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note.env</text>
-        <text x="464" y="468" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">600</text>
-        <rect x="312" y="484" width="160" height="24" rx="4" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="0.8"/>
-        <text x="320" y="500" fill="#f5f5f5" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note-backup</text>
-        <text x="464" y="500" fill="#bfc0c0" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">03:30</text>
-        <line x1="40" y1="568" x2="920" y2="568" stroke="#f5f5f5" stroke-opacity="0.12" stroke-width="0.8"/>
-        <text x="40" y="594" fill="#bfc0c0" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" letter-spacing="0.18em">LEGEND</text>
-        <rect x="102.4" y="584" width="16" height="12" rx="2" fill="#f08a59" fill-opacity="0.1" stroke="#f08a59" stroke-width="1"/>
-        <text x="124.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Focal: service</text>
-        <rect x="232.39999999999998" y="584" width="16" height="12" rx="2" fill="#393e53" stroke="#f5f5f5" stroke-opacity="0.7" stroke-width="1"/>
-        <text x="254.39999999999998" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Host · config</text>
-        <rect x="356.4" y="584" width="16" height="12" rx="2" fill="#f5f5f5" fill-opacity="0.05" stroke="#bfc0c0" stroke-width="1"/>
-        <text x="378.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Data</text>
-        <rect x="426.4" y="584" width="16" height="12" rx="2" fill="#f5f5f5" fill-opacity="0.03" stroke="#f5f5f5" stroke-opacity="0.4" stroke-width="1"/>
-        <text x="448.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Edge</text>
-        <line x1="496.4" y1="590" x2="522.4" y2="590" stroke="#6a95d8" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow-link)"/>
-        <text x="530.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Cross-zone</text>
-        <line x1="614.4" y1="590" x2="640.4" y2="590" stroke="#bfc0c0" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
-        <text x="648.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">On host</text>
-        <line x1="714.4" y1="590" x2="740.4" y2="590" stroke="#bfc0c0" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#deployment-en-dark-arrow)"/>
-        <text x="748.4" y="594" fill="#bfc0c0" font-size="10" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Scheduled</text>
+        <rect width="100%" height="100%" fill="#1b1d21"/>
+        <rect x="40" y="152" width="200" height="228" rx="8" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="52" y="156" width="112" height="16" rx="2" fill="#1b1d21"/>
+        <text x="108.0" y="168" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">LOCAL · MACOS</text>
+        <rect x="280" y="32" width="640" height="512" rx="8" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="292" y="36" width="96" height="16" rx="2" fill="#1b1d21"/>
+        <text x="340.0" y="48" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">SERVER · JD</text>
+        <path d="M 216,104 L 304,104" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#deployment-en-dark-arrow-link)"/>
+        <path d="M 480,104 L 608,104 Q 616,104 616,112 L 616,192" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
+        <path d="M 224,232 L 528,232" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#deployment-en-dark-arrow-link)"/>
+        <path d="M 224,332 L 736,332" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#deployment-en-dark-arrow-link)"/>
+        <path d="M 140,356 L 140,420" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#deployment-en-dark-arrow-link)"/>
+        <path d="M 704,248 L 736,248" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
+        <path d="M 680,192 L 680,112 Q 680,104 688,104 L 736,104" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
+        <path d="M 480,476 L 812,476 Q 820,476 820,468 L 820,388" fill="none" stroke="#9298a1" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#deployment-en-dark-arrow)"/>
+        <rect x="218.0" y="81.0" width="84" height="16" rx="2" fill="#1b1d21"/>
+        <text x="260" y="93.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">HTTPS :443</text>
+        <rect x="504.0" y="81.0" width="88" height="16" rx="2" fill="#1b1d21"/>
+        <text x="548" y="93.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">HTTP :18940</text>
+        <rect x="688.0" y="144.0" width="76" height="16" rx="2" fill="#1b1d21"/>
+        <text x="726.0" y="156.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">SMTP :587</text>
+        <rect x="320.0" y="209.0" width="112" height="16" rx="2" fill="#1b1d21"/>
+        <text x="376" y="221.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">UPLOAD RELEASE</text>
+        <rect x="564.0" y="309.0" width="112" height="16" rx="2" fill="#1b1d21"/>
+        <text x="620" y="321.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">UPLOAD CLIENTS</text>
+        <rect x="148.0" y="384.0" width="84" height="16" rx="2" fill="#1b1d21"/>
+        <text x="190.0" y="396.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">gh release</text>
+        <rect x="604.0" y="453.0" width="96" height="16" rx="2" fill="#1b1d21"/>
+        <text x="652" y="465.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">DAILY BACKUP</text>
+        <rect x="56" y="72" width="160" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="72" width="160" height="64" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <text x="136.0" y="110" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Clients</text>
+        <text x="136.0" y="127" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">web · Android · PC</text>
+        <rect x="56" y="192" width="168" height="164" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="192" width="168" height="164" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <rect x="62" y="198" width="48" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="86.0" y="210" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">MACOS</text>
+        <text x="140.0" y="230" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Local build</text>
+        <text x="140.0" y="247" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">deploy · release</text>
+        <rect x="64" y="256" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="72" y="272" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">web/dist</text>
+        <text x="208" y="272" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">vite</text>
+        <rect x="64" y="288" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="72" y="304" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note-server</text>
+        <text x="208" y="304" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">musl</text>
+        <rect x="64" y="320" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="72" y="336" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">clients</text>
+        <text x="208" y="336" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">apk · exe</text>
+        <rect x="56" y="420" width="168" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="420" width="168" height="64" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <text x="140.0" y="458" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">GitHub Releases</text>
+        <text x="140.0" y="475" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">installers · private</text>
+        <rect x="304" y="72" width="176" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="304" y="72" width="176" height="64" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <rect x="310" y="78" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="326.0" y="90" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">443</text>
+        <text x="392.0" y="110" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">openresty</text>
+        <text x="392.0" y="127" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">:443 · /note/</text>
+        <rect x="736" y="72" width="168" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="736" y="72" width="168" height="64" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <rect x="742" y="78" width="40" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="762.0" y="90" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">SMTP</text>
+        <text x="820.0" y="110" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">PMail</text>
+        <text x="820.0" y="127" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">local SMTP · mail</text>
+        <rect x="528" y="192" width="176" height="100" rx="6" fill="#1b1d21"/>
+        <rect x="528" y="192" width="176" height="100" rx="6" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <rect x="534" y="198" width="60" height="16" rx="2" fill="none" stroke="#3cc0a5" stroke-opacity="0.5" stroke-width="0.8"/>
+        <text x="564.0" y="210" fill="#6fd8c1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">SYSTEMD</text>
+        <text x="616.0" y="230" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note service</text>
+        <text x="616.0" y="247" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/opt/note/current</text>
+        <rect x="536" y="256" width="160" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="544" y="272" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">bind</text>
+        <text x="688" y="272" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">127.0.0.1:18940</text>
+        <rect x="736" y="192" width="168" height="196" rx="6" fill="#1b1d21"/>
+        <rect x="736" y="192" width="168" height="196" rx="6" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <rect x="742" y="198" width="24" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="754.0" y="210" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">DB</text>
+        <text x="820.0" y="230" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Data</text>
+        <text x="820.0" y="247" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/var/lib/note</text>
+        <rect x="744" y="256" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="752" y="272" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note.db</text>
+        <text x="888" y="272" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">SQLite</text>
+        <rect x="744" y="288" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="752" y="304" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">attachments/</text>
+        <text x="888" y="304" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">sha256</text>
+        <rect x="744" y="320" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="752" y="336" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">downloads/</text>
+        <text x="888" y="336" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">page</text>
+        <rect x="744" y="352" width="152" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="752" y="368" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">backups/</text>
+        <text x="888" y="368" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">14 days</text>
+        <rect x="304" y="420" width="176" height="100" rx="6" fill="#1b1d21"/>
+        <rect x="304" y="420" width="176" height="100" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <rect x="310" y="426" width="40" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="330.0" y="438" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">CRON</text>
+        <text x="392.0" y="458" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Config · cron</text>
+        <text x="392.0" y="475" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">/etc/note · cron.d</text>
+        <rect x="312" y="484" width="160" height="24" rx="4" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="0.8"/>
+        <text x="320" y="500" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">note-backup</text>
+        <text x="464" y="500" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="end">03:30</text>
+        <line x1="40" y1="568" x2="920" y2="568" stroke="#e8eaed" stroke-opacity="0.12" stroke-width="0.8"/>
+        <text x="40" y="594" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" letter-spacing="0.08em">LEGEND</text>
+        <rect x="110.2" y="584" width="16" height="12" rx="2" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <text x="132.2" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Focal: service</text>
+        <rect x="248.59999999999997" y="584" width="16" height="12" rx="2" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <text x="270.59999999999997" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Host · service</text>
+        <rect x="386.99999999999994" y="584" width="16" height="12" rx="2" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <text x="408.99999999999994" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Data</text>
+        <rect x="459.3999999999999" y="584" width="16" height="12" rx="2" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
+        <text x="481.3999999999999" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Edge</text>
+        <line x1="531.8" y1="590" x2="557.8" y2="590" stroke="#e8eaed" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow-link)"/>
+        <text x="565.8" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Cross-zone</text>
+        <line x1="655.8" y1="590" x2="681.8" y2="590" stroke="#9298a1" stroke-width="1.2" marker-end="url(#deployment-en-dark-arrow)"/>
+        <text x="689.8" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">On host</text>
+        <line x1="760.0" y1="590" x2="786.0" y2="590" stroke="#9298a1" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#deployment-en-dark-arrow)"/>
+        <text x="794.0" y="594" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Scheduled</text>
       </svg>

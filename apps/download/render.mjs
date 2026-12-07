@@ -2,6 +2,7 @@
 // 同一个函数既在生成时由 Node 调用（写进 index.html，无 JS 也能看到下载链接），
 // 也被原样内联进页面，浏览器读到更新的 manifest.json 时再渲染一次。
 // 所以函数体必须自包含：不能引用外部变量、不能用 Node API。
+// 样式只用主题变量（packages/theme 的 crisp 预设），这里不写颜色。
 
 export function renderMain(m) {
   function esc(s) {
@@ -20,62 +21,105 @@ export function renderMain(m) {
     // 只允许同目录下的普通文件名，防止 manifest 被篡改后指向别处
     return /^[A-Za-z0-9._-]+$/.test(f || '') ? f : '';
   }
-  function hashRow(label, value) {
+  // Lucide 图标（ISC），与 Web 端 lucide-react 同一套，内联避免外部请求
+  var ICONS = {
+    download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    smartphone: '<rect x="6" y="2" width="12" height="20" rx="2" ry="2"/><path d="M12 18h.01"/>',
+    monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+    link: '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/>',
+    ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+  };
+  function ic(name, s) {
+    s = s || 18;
+    return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+  }
+  function hashBox(label, value, what) {
     if (!value) return '';
     return (
-      '<div class="hash"><dt>' + esc(label) + '</dt><dd><code>' + esc(value) + '</code>' +
-      '<button type="button" class="copy js-only" data-copy="' + esc(value) + '">复制</button></dd></div>'
+      '<div class="hash"><div class="hash-h"><span class="label">' + esc(label) + '</span>' +
+      '<button type="button" class="copy js-only" data-copy="' + esc(value) + '" aria-label="复制' + esc(what) + '的' + esc(label) + '">' +
+      ic('copy', 16) + '<span class="copy-t">复制</span></button></div>' +
+      '<code>' + esc(value) + '</code></div>'
     );
   }
-  function checks(pkg, isApk) {
-    var rows = hashRow('文件 SHA-256', pkg.sha256) + (isApk ? hashRow('签名证书 SHA-256', pkg.cert_sha256) : '');
-    if (!rows) return '';
-    return '<details class="check"><summary>校验值</summary><dl>' + rows + '</dl></details>';
+  function spec(rows) {
+    var out = '';
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][1]) out += '<dt>' + esc(rows[i][0]) + '</dt><dd' + (rows[i][2] ? ' class="' + rows[i][2] + '"' : '') + '>' + esc(rows[i][1]) + '</dd>';
+    }
+    return '<dl class="spec">' + out + '</dl>';
   }
   function pkgLink(pkg, label, cls) {
     var f = safeFile(pkg.file);
     if (!f) return '';
     return (
       '<a class="btn ' + cls + '" href="' + esc(f) + '" download="' + esc(pkg.display_name || f) + '">' +
-      esc(label) + '<span class="btn-meta">' + esc(size(pkg.bytes)) + '</span></a>'
+      ic('download') + '<span>' + esc(label) + '</span>' +
+      (pkg.bytes ? '<span class="btn-meta">' + esc(size(pkg.bytes)) + '</span>' : '') + '</a>'
     );
   }
+  function steps(items) {
+    return '<ol class="steps">' + items.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>';
+  }
+  // signed === false：确认未签名，显示标记和 SmartScreen 说明；true：已签名，都不显示；
+  // 缺省（旧 manifest）：不标记，只给一句条件式提示
+  function winSteps(w) {
+    var first = w.signed === true
+      ? '运行安装程序，按提示完成安装。'
+      : w.signed === false
+        ? '运行安装程序。安装程序未做代码签名，会出现 <b>Windows 已保护你的电脑</b>：点「更多信息」，再点「仍要运行」。'
+        : '运行安装程序。如果出现 <b>Windows 已保护你的电脑</b>，点「更多信息」，再点「仍要运行」。';
+    return steps([first, '打开后用网页端的同一账号登录。']);
+  }
+  var match = '<span class="chip rec match-tag">适合这台设备</span>';
 
   var v = esc(m.version);
-  var webUrl = m.web_url || 'https://www.niuwancheng.cn/note/';
+  var webUrl = /^https:\/\//.test(m.web_url || '') ? m.web_url : 'https://www.niuwancheng.cn/note/';
   var cards = [];
   if (m.apk && safeFile(m.apk.file)) {
     cards.push(
-      '<article class="dl" data-platform="android">' +
-        '<p class="match-tag">适合这台设备</p>' +
-        '<h3>Android 手机和平板</h3>' +
-        '<p class="req">Android ' + esc(m.apk.min_android || '8.0') + ' 及以上 · 版本 ' + v + '</p>' +
-        pkgLink(m.apk, '下载 Android 安装包', 'btn-primary') +
-        '<p class="hint">安装时提示「未知来源」或「有风险」，确认是从本页下载的，允许本次安装即可。鸿蒙 NEXT 不能安装 APK，请用网页版。</p>' +
-        checks(m.apk, true) +
-      '</article>'
+      '<section class="pkg" data-platform="android" aria-labelledby="pkg-android">' +
+        '<div class="pkg-h">' + ic('smartphone') + '<h2 id="pkg-android">Android</h2>' + match + '</div>' +
+        spec([['文件', m.apk.file, 'file'], ['大小', size(m.apk.bytes), 'num'], ['系统', 'Android ' + (m.apk.min_android || '8.0') + ' 及以上，手机和平板']]) +
+        pkgLink(m.apk, '下载 Android 安装包', 'primary') +
+        hashBox('SHA-256', m.apk.sha256, ' Android 安装包') +
+        steps([
+          '下载完成后，在通知栏或「文件」里点开安装包。',
+          '如果提示<b>禁止安装未知应用</b>，按提示允许浏览器安装，再返回继续。',
+          '打开后用网页端的同一账号登录。鸿蒙 NEXT 不能安装 APK，请用网页版。'
+        ]) +
+        (m.apk.cert_sha256
+          ? '<details class="more"><summary>签名证书指纹</summary>' + hashBox('签名证书 SHA-256', m.apk.cert_sha256, ' Android 安装包') +
+            '<p class="hint">用 <code>apksigner verify --print-certs 文件名</code> 核对，忽略冒号和大小写。</p></details>'
+          : '') +
+      '</section>'
     );
   }
   if (m.windows && safeFile(m.windows.file)) {
+    var w = m.windows;
     cards.push(
-      '<article class="dl" data-platform="windows">' +
-        '<p class="match-tag">适合这台设备</p>' +
-        '<h3>Windows 电脑</h3>' +
-        '<p class="req">' + esc(m.windows.min_os || 'Windows 10/11 64 位') + ' · 需要 WebView2 · 版本 ' + v + '</p>' +
-        pkgLink(m.windows, '下载 Windows 安装程序', 'btn-primary') +
-        '<p class="hint">首次运行如出现「Windows 已保护你的电脑」，点「更多信息」，再点「仍要运行」。</p>' +
-        checks(m.windows, false) +
-      '</article>'
+      '<section class="pkg" data-platform="windows" aria-labelledby="pkg-win">' +
+        '<div class="pkg-h">' + ic('monitor') + '<h2 id="pkg-win">Windows</h2>' +
+          (w.signed === false ? '<span class="chip warn">' + ic('alert', 14) + '未签名</span>' : '') + match + '</div>' +
+        spec([['文件', w.file, 'file'], ['大小', size(w.bytes), 'num'], ['系统', (w.min_os || 'Windows 10/11 64 位') + '，需要 WebView2']]) +
+        pkgLink(w, '下载 Windows 安装程序', 'primary') +
+        hashBox('SHA-256', w.sha256, ' Windows 安装程序') +
+        winSteps(w) +
+      '</section>'
     );
   }
   cards.push(
-    '<article class="dl" data-platform="web">' +
-      '<p class="match-tag">适合这台设备</p>' +
-      '<h3>在浏览器中使用</h3>' +
-      '<p class="req">不用安装，电脑上用新版 Chrome、Edge 或 Safari 打开</p>' +
-      '<a class="btn btn-primary" href="' + esc(webUrl) + '">打开网页版</a>' +
-      '<p class="hint url">' + esc(webUrl.replace(/^https:\/\//, '')) + '</p>' +
-    '</article>'
+    '<section class="pkg" data-platform="web" aria-labelledby="pkg-web">' +
+      '<div class="pkg-h">' + ic('link') + '<h2 id="pkg-web">网页版</h2>' + match + '</div>' +
+      spec([['地址', webUrl.replace(/^https:\/\//, ''), 'file'], ['系统', '新版 Chrome、Edge 或 Safari，不用安装']]) +
+      '<a class="btn primary" href="' + esc(webUrl) + '">' + ic('ext') + '<span>打开网页版</span></a>' +
+      steps([
+        'iPhone、iPad 和 Mac 暂无安装包，用网页版即可。',
+        '在 Safari 里可以「添加到主屏幕」，像应用一样打开。'
+      ]) +
+    '</section>'
   );
 
   var notes = (m.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
@@ -85,30 +129,35 @@ export function renderMain(m) {
   if (p && p.version && ((p.apk && safeFile(p.apk.file)) || (p.windows && safeFile(p.windows.file)))) {
     var items = '';
     if (p.apk && safeFile(p.apk.file)) {
-      items += '<li>' + pkgLink(p.apk, 'Android 安装包', 'btn-secondary btn-small') + checks(p.apk, true) + '</li>';
+      items += '<li>' + pkgLink(p.apk, 'Android 安装包', 'small') +
+        '<details class="more"><summary>校验值</summary>' + hashBox('SHA-256', p.apk.sha256, '上一版 Android 安装包') +
+        hashBox('签名证书 SHA-256', p.apk.cert_sha256, '上一版 Android 安装包') + '</details></li>';
     }
     if (p.windows && safeFile(p.windows.file)) {
-      items += '<li>' + pkgLink(p.windows, 'Windows 安装程序', 'btn-secondary btn-small') + checks(p.windows, false) + '</li>';
+      items += '<li>' + pkgLink(p.windows, 'Windows 安装程序', 'small') +
+        (p.windows.signed === false ? '<span class="chip warn">' + ic('alert', 14) + '未签名</span>' : '') +
+        '<details class="more"><summary>校验值</summary>' + hashBox('SHA-256', p.windows.sha256, '上一版 Windows 安装程序') + '</details></li>';
     }
     var pnotes = (p.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
     prev =
       '<section class="block" aria-labelledby="h-prev">' +
         '<h2 id="h-prev">上一个版本</h2>' +
-        '<p class="sub">版本 ' + esc(p.version) + (p.released_at ? ' · ' + esc(day(p.released_at)) + ' 发布' : '') + '</p>' +
-        '<p>新版本有问题时可以装回这一版。Android 不允许直接装旧版本，需要先卸载新版，卸载前请确认速记都已同步。</p>' +
+        '<p class="meta">版本 ' + esc(p.version) + (p.released_at ? ' · ' + esc(day(p.released_at)) + ' 发布' : '') + '</p>' +
+        '<p class="body">新版本有问题时可以装回这一版。Android 不允许直接装旧版本，需要先卸载新版，卸载前请确认速记都已同步。</p>' +
         '<ul class="prev-list">' + items + '</ul>' +
-        (pnotes ? '<details class="check"><summary>这一版的更新说明</summary><ul class="notes">' + pnotes + '</ul></details>' : '') +
+        (pnotes ? '<details class="more"><summary>这一版的更新说明</summary><ul class="notes">' + pnotes + '</ul></details>' : '') +
       '</section>';
   }
 
   return (
-    '<section class="hero">' +
-      '<h1><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1a7f5a"/><rect x="18" y="14" width="28" height="36" rx="3" fill="#fff"/><rect x="23" y="22" width="18" height="3" rx="1.5" fill="#1a7f5a"/><rect x="23" y="29" width="18" height="3" rx="1.5" fill="#1a7f5a"/><rect x="23" y="36" width="11" height="3" rx="1.5" fill="#1a7f5a"/></svg>笔记</h1>' +
+    '<section class="hero" aria-labelledby="h-title">' +
+      '<h1 id="h-title">下载客户端</h1>' +
+      '<p class="meta">最新版本 <span class="num">' + v + '</span>' + (m.released_at ? '，<span class="num">' + esc(day(m.released_at)) + '</span> 发布' : '') + '</p>' +
       '<p class="lead">手机上从任意应用分享一步存下，随手速记；电脑上按知识库整理成文档，随时搜索。</p>' +
-      '<p class="sub">最新版本 ' + v + (m.released_at ? ' · ' + esc(day(m.released_at)) + ' 发布' : '') + '</p>' +
+      (notes ? '<h2 class="visually-hidden">更新说明</h2><ul class="notes">' + notes + '</ul>' : '') +
     '</section>' +
-    '<section class="block" aria-labelledby="h-get"><h2 id="h-get" class="visually-hidden">下载</h2><div class="cards">' + cards.join('') + '</div></section>' +
-    (notes ? '<section class="block" aria-labelledby="h-notes"><h2 id="h-notes">更新说明</h2><p class="sub">版本 ' + v + '</p><ul class="notes">' + notes + '</ul></section>' : '') +
+    '<div class="cards">' + cards.join('') + '</div>' +
+    '<p class="alt-src">' + ic('ext', 16) + '<span>也可以在 <a href="https://github.com/walt7870/note/releases" rel="noopener noreferrer">GitHub Releases</a> 下载同版本安装包，需要仓库访问权限。</span></p>' +
     prev
   );
 }
