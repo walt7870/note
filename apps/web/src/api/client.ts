@@ -35,6 +35,10 @@ const CODE_TEXT: Record<string, string> = {
   rate_limited: '尝试次数太多，请稍后再试',
   last_admin: '至少要保留一个管理员',
   cannot_disable_self: '不能停用自己的账号',
+  mail_disabled: '本站没有配置邮件服务，暂时无法找回密码，请联系管理员',
+  invalid_scope: '权限范围不正确，只能从读取、登记使用、写入中选择',
+  too_many_tokens: '令牌太多了（最多 50 个），请先吊销不用的',
+  invalid_password: '密码不符合规则：10–128 个字符，且不能与邮箱相同',
   payload_too_large: '文件太大，单个图片最大 10 MB',
   unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
 };

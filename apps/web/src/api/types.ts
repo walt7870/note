@@ -162,6 +162,7 @@ export interface User {
 
 export interface AdminUser extends User {
   status: 'active' | 'disabled';
+  email_verified?: boolean;
   email_verified_at: string | null;
   last_login_at: string | null;
 }
@@ -194,7 +195,9 @@ export interface Invite {
   code: string;
   invite_url: string;
   max_uses: number;
-  uses: number;
+  /** 使用次数。用已存在的邮箱注册也计一次，所以可能多于 used_by 的条数。 */
+  used_count: number;
+  status?: 'active' | 'used_up' | 'expired' | 'revoked';
   note?: string | null;
   created_at: string;
   expires_at: string;

@@ -398,6 +398,7 @@ export function ForgotPage() {
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mailOff, setMailOff] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const cd = useCooldown(60);
   const ref = useRef<HTMLInputElement>(null);
@@ -417,13 +418,14 @@ export function ForgotPage() {
       setSent(mail);
       cd.start();
     } catch (e) {
-      setFormError(e instanceof NetworkError ? '连不上服务器，请检查网络后重试' : errorMessage(e));
+      if (e instanceof ApiError && (e.code === 'mail_disabled' || e.status === 501)) setMailOff(true);
+      else setFormError(e instanceof NetworkError ? '连不上服务器，请检查网络后重试' : errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
-  if (config && !config.mail_enabled)
+  if ((config && !config.mail_enabled) || mailOff)
     return (
       <AuthShell title="找回密码">
         <StatusPanel tone="info" icon={<KeyRound size={26} />} title="本站暂不支持自助找回密码" actions={<BackToLogin primary />}>

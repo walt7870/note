@@ -139,8 +139,9 @@ function RegistrationBlock() {
 // ---------------- 邀请码 ----------------
 type InviteState = 'active' | 'used_up' | 'expired' | 'revoked';
 function inviteState(i: Invite): InviteState {
+  if (i.status) return i.status;
   if (i.revoked_at) return 'revoked';
-  if (i.uses >= i.max_uses) return 'used_up';
+  if (i.used_count >= i.max_uses) return 'used_up';
   if (Date.parse(i.expires_at) < Date.now()) return 'expired';
   return 'active';
 }
@@ -172,7 +173,7 @@ function InvitesBlock() {
     setRevokeError(null);
     try {
       await api.revokeInvite(revoke.id);
-      setItems((xs) => xs?.map((x) => (x.id === revoke.id ? { ...x, revoked_at: new Date().toISOString() } : x)) ?? xs);
+      setItems((xs) => xs?.map((x) => (x.id === revoke.id ? { ...x, revoked_at: new Date().toISOString(), status: 'revoked' as const } : x)) ?? xs);
       toast({ text: `邀请码 ${revoke.code} 已作废` });
       setRevoke(null);
     } catch (e) {
@@ -231,14 +232,14 @@ function InvitesBlock() {
                       </p>
                       <p className="data-meta">
                         <span className="num">
-                          已用 {i.uses}/{i.max_uses}
+                          已用 {i.used_count}/{i.max_uses}
                         </span>
                         <span title={fullTime(i.expires_at)}>{st === 'expired' ? `${relTime(i.expires_at)}过期` : `${fullTime(i.expires_at).slice(0, 10)} 前有效`}</span>
                         <span>创建于 {relTime(i.created_at)}</span>
                       </p>
                       {!!i.used_by?.length && (
                         <details className="used-by">
-                          <summary>使用情况（{i.used_by.length}）</summary>
+                          <summary>新注册的账号（{i.used_by.length}）</summary>
                           <ul>
                             {i.used_by.map((u) => (
                               <li key={u.email + u.at}>
@@ -247,6 +248,7 @@ function InvitesBlock() {
                               </li>
                             ))}
                           </ul>
+                          {i.used_count > i.used_by.length && <p className="hint">另有 {i.used_count - i.used_by.length} 次用已注册的邮箱提交，没有新建账号，也计入使用次数。</p>}
                         </details>
                       )}
                     </div>
@@ -459,7 +461,7 @@ function UsersBlock() {
               u.role === 'admin'
                 ? { label: '取消管理员', icon: <ShieldOff size={16} />, disabled: lastAdmin, run: () => setAction({ user: u, patch: { role: 'member' }, title: '取消管理员？', message: `${u.email} 将变为普通成员，下次登录后不再看到「管理」。`, confirm: '已取消管理员' }) }
                 : { label: '设为管理员', icon: <Shield size={16} />, disabled: u.status !== 'active', run: () => setAction({ user: u, patch: { role: 'admin' }, title: '设为管理员？', message: `${u.email} 将能管理邀请码、用户、注册方式和站点外观。对方重新登录后生效。`, confirm: '已设为管理员' }) },
-              ...(!u.email_verified_at
+              ...(!(u.email_verified ?? !!u.email_verified_at)
                 ? [{ label: '标记邮箱已验证', icon: <MailCheck size={16} />, run: () => setAction({ user: u, patch: { email_verified: true }, title: '标记邮箱已验证？', message: `确认 ${u.email} 确实属于对方后再标记。标记后对方可以直接登录。`, confirm: '已标记为已验证' }) }]
                 : []),
               u.status === 'active'
@@ -477,7 +479,7 @@ function UsersBlock() {
                     {self && <span className="chip chip-sm">我</span>}
                     {u.role === 'admin' && <span className="chip chip-sm chip-accent">管理员</span>}
                     {u.status === 'disabled' && <span className="chip chip-sm chip-danger">已停用</span>}
-                    {!u.email_verified_at && <span className="chip chip-sm chip-warn">未验证邮箱</span>}
+                    {!(u.email_verified ?? !!u.email_verified_at) && <span className="chip chip-sm chip-warn">未验证邮箱</span>}
                   </p>
                   <p className="data-meta">
                     <span className="data-mail">{u.email}</span>

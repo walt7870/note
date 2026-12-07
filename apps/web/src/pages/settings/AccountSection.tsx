@@ -22,7 +22,7 @@ export function AccountSection({ onLogout }: { onLogout: () => void }) {
   const dirty = name.trim() !== (user?.display_name ?? '');
   const saveName = async () => {
     if (!dirty || saving) return;
-    if ([...name.trim()].length > 40) return setNameError('昵称最多 40 个字符');
+    if ([...name.trim()].length > 50) return setNameError('昵称最多 50 个字符');
     setSaving(true);
     setNameError(null);
     try {
@@ -61,7 +61,7 @@ export function AccountSection({ onLogout }: { onLogout: () => void }) {
               id="me-name"
               className={`input ${nameError ? 'is-invalid' : ''}`}
               value={name}
-              maxLength={40}
+              maxLength={50}
               placeholder={user?.email.split('@')[0]}
               onChange={(e) => {
                 setName(e.target.value);

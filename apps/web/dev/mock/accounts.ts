@@ -43,7 +43,8 @@ interface Invite {
   code: string;
   invite_url: string;
   max_uses: number;
-  uses: number;
+  used_count: number;
+  status?: 'active' | 'used_up' | 'expired' | 'revoked';
   note: string | null;
   created_at: string;
   expires_at: string;
@@ -94,11 +95,11 @@ export function resetAccounts() {
     { id: 'T_MCP', user_id: 'U_ADMIN', name: 'Claude MCP 只读', scopes: ['read'], created_at: iso(t - 5 * DAY), last_used_at: null, value: tokenValue() },
   ];
   const inv = (code: string, max: number, uses: number, created: number, expires: number, note: string | null, used: string[] = [], revoked = false): Invite => ({
-    id: id('INV'), code, invite_url: `${PUBLIC_URL}#/register?invite=${code}`, max_uses: max, uses, note, created_at: iso(created), expires_at: iso(expires),
+    id: id('INV'), code, invite_url: `${PUBLIC_URL}#/register?invite=${code}`, max_uses: max, used_count: uses, note, created_at: iso(created), expires_at: iso(expires),
     revoked_at: revoked ? iso(created + DAY) : null, used_by: used.map((email, i) => ({ email, at: iso(created + (i + 1) * 3600000) })),
   });
   invites = [
-    inv('K7MX3QPRT9WD', 5, 1, t - 2 * DAY, t + 5 * DAY, '组里同学', ['member@note.test']),
+    inv('K7MX3QPRT9WD', 5, 2, t - 2 * DAY, t + 5 * DAY, '组里同学', ['member@note.test']),
     inv('H4NC8VZ2LBQE', 1, 0, t - DAY, t + 6 * DAY, null),
     inv('P2RT6YWAXM3S', 1, 1, t - 20 * DAY, t - 13 * DAY, '已用完', ['new@note.test']),
     inv('Z9QW4ENBGT7K', 3, 0, t - 10 * DAY, t + 20 * DAY, '作废示例', [], true),
@@ -135,7 +136,7 @@ export function sessionOf(auth: string | undefined): { user: MockUser; scopes: s
 }
 
 const publicUser = (u: MockUser) => ({ id: u.id, email: u.email, display_name: u.display_name, role: u.role, created_at: u.created_at });
-const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at });
+const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at });
 
 function passwordProblem(pw: unknown, email: string): string | null {
   if (typeof pw !== 'string' || [...pw].length < 10) return '密码至少 10 个字符';
@@ -201,7 +202,7 @@ export function handlePublic(path: string, method: string, body: Record<string, 
     if (settings.registration === 'invite' || body.invite_code) {
       const c = String(body.invite_code ?? '').trim().toUpperCase();
       inv = invites.find((i) => i.code === c);
-      if (!inv || inv.revoked_at || inv.uses >= inv.max_uses || Date.parse(inv.expires_at) < Date.now()) {
+      if (!inv || inv.revoked_at || inv.used_count >= inv.max_uses || Date.parse(inv.expires_at) < Date.now()) {
         if (settings.registration === 'invite') return fail(400, 'invalid_invite', 'invalid invite'), true;
         inv = undefined;
       }
@@ -214,7 +215,7 @@ export function handlePublic(path: string, method: string, body: Record<string, 
     const u: MockUser = { id: id('U'), email, password: String(body.password), display_name: String(body.display_name ?? '').trim().slice(0, 40), role: 'member', status: 'active', email_verified_at: null, created_at: now(), last_login_at: null };
     users.push(u);
     if (inv) {
-      inv.uses += 1;
+      inv.used_count += 1;
       inv.used_by.push({ email, at: now() });
     }
     mail(email, '验证你的邮箱', newLink(u.id, 'verify'));
@@ -281,7 +282,7 @@ export function handleAuthed(
   }
   if (path === '/me/password' && method === 'POST') {
     if (!need('write')) return true;
-    if (body.current_password !== me.user.password) return fail(400, 'wrong_password', '当前密码不正确'), true;
+    if (body.current_password !== me.user.password) return fail(403, 'wrong_password', '当前密码不正确'), true;
     const problem = passwordProblem(body.new_password, me.user.email);
     if (problem) return fail(400, 'invalid_password', problem), true;
     me.user.password = String(body.new_password);
@@ -297,7 +298,7 @@ export function handleAuthed(
     const name = String(body.name ?? '').trim();
     const scopes = Array.isArray(body.scopes) ? body.scopes.map(String) : String(body.scopes ?? '').split(',').filter(Boolean);
     if (!name || [...name].length > 60) return fail(400, 'invalid_name', '名称为 1–60 个字符'), true;
-    if (!scopes.length || scopes.some((s) => !['read', 'usage', 'write'].includes(s))) return fail(400, 'invalid_scopes', '权限只能是 read、usage、write'), true;
+    if (!scopes.length || scopes.some((s) => !['read', 'usage', 'write'].includes(s))) return fail(400, 'invalid_scope', '权限只能是 read、usage、write'), true;
     const t: ApiToken = { id: id('T'), user_id: me.user.id, name, scopes, created_at: now(), last_used_at: null, value: tokenValue() };
     apiTokens.unshift(t);
     const { user_id, ...out } = t;
@@ -314,14 +315,15 @@ export function handleAuthed(
 
   if (!path.startsWith('/admin/')) return false;
   if (!need('admin')) return true;
-  if (path === '/admin/invites' && method === 'GET') return send(200, invites), true;
+  if (path === '/admin/invites' && method === 'GET')
+    return send(200, invites.map((i) => ({ ...i, status: i.revoked_at ? 'revoked' : i.used_count >= i.max_uses ? 'used_up' : Date.parse(i.expires_at) < Date.now() ? 'expired' : 'active' }))), true;
   if (path === '/admin/invites' && method === 'POST') {
     const max = body.max_uses === undefined ? 1 : Number(body.max_uses);
     const days = body.expires_in_days === undefined ? 7 : Number(body.expires_in_days);
     if (!Number.isInteger(max) || max < 1 || max > 100) return fail(400, 'invalid_max_uses', '使用次数为 1–100'), true;
     if (!Number.isInteger(days) || days < 1 || days > 90) return fail(400, 'invalid_expires', '有效期为 1–90 天'), true;
     const code = code12();
-    const inv: Invite = { id: id('INV'), code, invite_url: `${PUBLIC_URL}#/register?invite=${code}`, max_uses: max, uses: 0, note: body.note ? String(body.note).slice(0, 60) : null, created_at: now(), expires_at: iso(Date.now() + days * DAY), revoked_at: null, used_by: [] };
+    const inv: Invite = { id: id('INV'), code, invite_url: `${PUBLIC_URL}#/register?invite=${code}`, max_uses: max, used_count: 0, note: body.note ? String(body.note).slice(0, 60) : null, created_at: now(), expires_at: iso(Date.now() + days * DAY), revoked_at: null, used_by: [] };
     invites.unshift(inv);
     return send(201, inv), true;
   }
@@ -338,7 +340,7 @@ export function handleAuthed(
     const admins = users.filter((x) => x.role === 'admin' && x.status === 'active');
     if (body.status === 'disabled' && u.id === me.user.id) return fail(400, 'cannot_disable_self', '不能停用自己'), true;
     const losesAdmin = (body.role === 'member' || body.status === 'disabled') && u.role === 'admin' && u.status === 'active';
-    if (losesAdmin && admins.length <= 1) return fail(400, 'last_admin', '至少要保留一个管理员'), true;
+    if (losesAdmin && admins.length <= 1) return fail(409, 'last_admin', '至少要保留一个管理员'), true;
     if (body.status === 'active' || body.status === 'disabled') u.status = body.status;
     if (body.role === 'admin' || body.role === 'member') u.role = body.role;
     if (body.email_verified === true) u.email_verified_at ??= now();
