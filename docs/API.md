@@ -192,3 +192,60 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 - 用密码登录的会话代表部署者本人，scope 为 `read,usage,write,admin`。给 agent 用的令牌仍然只开 `read,usage`。
 - 运维命令：`note-server theme get`、`note-server theme set <文件>`（校验后写入站点模板）、`note-server theme reset`，用于批量部署或统一调整多个站点。
+
+## 多用户与账号（v1，2026-12-07）
+
+取代早期的「单人 + 部署密码」模式。用户已确认：**邮箱 + 密码登录，凭邀请码注册**，邮箱需验证，支持找回密码。
+
+### 模型
+
+- `users`：`id`、`email`（唯一，存小写）、`password_hash`（scrypt，格式同前）、`display_name`、`role`（`admin` | `member`）、`status`（`active` | `disabled`）、`email_verified_at`、`created_at`、`last_login_at`。
+- 所有数据都归属用户：笔记、知识库、标签、附件、用途登记、个人模板、API 令牌，都有 `user_id`。**每个接口只能读写当前令牌所属用户的数据**，访问别人的资源一律返回 404（不暴露是否存在）。全文检索同样按用户隔离。
+- 附件文件按内容哈希存放可以跨用户复用磁盘，但附件记录与签名 URL 按用户区分，用户只能拿到自己上传过的附件。
+- 站点设置（注册方式、站点模板）由管理员管理，存在 settings 表。
+- **从单人版迁移**：创建第一个管理员（`note-server user create --email <邮箱> --admin`，密码从标准输入读）时，把已有的、尚未归属任何人的数据和令牌全部归给他。`NOTE_PASSWORD_HASH` 不再使用，存在时启动日志提示已废弃。
+
+### 公开接口（无需令牌）
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /auth/config` | `{registration: "invite" \| "open" \| "closed", site_name, mail_enabled}`，登录页据此显示注册入口 |
+| `POST /auth/register` | `{email, password, invite_code, display_name?}`。邀请码有效、邮箱未被占用时建立未验证账号并发送验证邮件，返回 201 `{status: "verification_sent"}`。邮箱已被占用时同样返回 201 并给该邮箱发一封「有人尝试用你的邮箱注册」的提醒，不暴露账号是否存在。邀请码无效返回 400 `invalid_invite` |
+| `POST /auth/verify-email` | `{token}` → 200；令牌一次性，24 小时有效 |
+| `POST /auth/resend-verification` | `{email}` → 总是 200 |
+| `POST /auth/login` | `{email, password}` → `{token, scopes, expires_at, user}`；邮箱未验证返回 403 `email_not_verified`；错误统一返回 401 `invalid_credentials`；按 IP 与按账号双重限速（429） |
+| `POST /auth/forgot-password` | `{email}` → 总是 200；账号存在时发送重置链接（30 分钟有效、一次性） |
+| `POST /auth/reset-password` | `{token, password}` → 200；成功后吊销该用户全部会话令牌 |
+
+密码规则：至少 10 个字符，最多 128 个；不能与邮箱相同。
+
+### 当前用户（会话或令牌）
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /me` | read | `{id, email, display_name, role, created_at}` |
+| `PATCH /me` | write | `{display_name}` |
+| `POST /me/password` | write | `{current_password, new_password}`；成功后吊销其他会话 |
+| `POST /auth/logout` | 任意 | 吊销当前会话令牌，204 |
+| `GET /me/tokens` | write | 自己的 API 令牌列表（不含令牌值） |
+| `POST /me/tokens` | write | `{name, scopes}`，scopes 只能是 `read`、`usage`、`write` 的子集；令牌值只返回这一次 |
+| `DELETE /me/tokens/:id` | write | 吊销 |
+
+会话令牌的 scope：普通用户 `read,usage,write`，管理员另加 `admin`。
+
+### 管理员
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /admin/invites` / `POST /admin/invites` | 创建 `{max_uses (1–100，默认 1), expires_in_days (1–90，默认 7), note?}` → `{id, code, invite_url, ...}`；邀请码 12 位，去掉易混字符 |
+| `DELETE /admin/invites/:id` | 作废 |
+| `GET /admin/users` | 用户列表（不含密码哈希） |
+| `PATCH /admin/users/:id` | `{status?, role?}`；不能停用或降级最后一个管理员，也不能停用自己 |
+| `GET /admin/settings` / `PUT /admin/settings` | `{registration: "invite" \| "open" \| "closed", site_name}` |
+
+### 邮件
+
+- SMTP 配置来自环境变量：`NOTE_SMTP_HOST`、`NOTE_SMTP_PORT`、`NOTE_SMTP_USER`、`NOTE_SMTP_PASS_FILE`（密码文件路径）、`NOTE_SMTP_FROM`、`NOTE_PUBLIC_URL`（邮件中链接的前缀，如 `https://www.niuwancheng.cn/note/`）。
+- 链接形如 `<NOTE_PUBLIC_URL>#/verify?token=…`、`#/reset?token=…`、`#/register?invite=…`。
+- 未配置 SMTP 时 `mail_enabled=false`：注册后由管理员在用户列表里手动标记已验证；找回密码不可用。开发环境可设 `NOTE_MAIL_LOG=1`，把邮件内容打印到日志而不发送。
+- 邮件正文中文、纯文本加简单 HTML，不带追踪像素。
