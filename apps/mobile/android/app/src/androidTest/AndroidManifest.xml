@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 测试 APK（cn.niuwancheng.note.test）自带一个假图片源，模拟其他 app 分享多张图片 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="cn.niuwancheng.note.FakeImageProvider"
+            android:authorities="cn.niuwancheng.note.test.fakeimages"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

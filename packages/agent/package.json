@@ -1,0 +1,30 @@
+{
+  "name": "@note/agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "note 笔记服务的接口客户端、note 命令行与 note-mcp（stdio MCP 服务）",
+  "type": "module",
+  "bin": {
+    "note": "bin/note.js",
+    "note-mcp": "bin/note-mcp.js"
+  },
+  "exports": {
+    "./client": "./src/client.js",
+    "./config": "./src/config.js",
+    "./mcp": "./src/mcp.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

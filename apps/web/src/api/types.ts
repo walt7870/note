@@ -1,0 +1,149 @@
+// 与 docs/API.md「数据类型」一节一一对应，改接口先改文档。
+export type Kind = 'memo' | 'clip' | 'doc' | 'folder';
+export type Status = 'inbox' | 'filed' | 'archived' | 'trash';
+export type Visibility = 'private' | 'blog-candidate';
+export type App =
+  | 'wechat' | 'xhs' | 'bilibili' | 'zhihu' | 'douyin' | 'weibo' | 'web' | 'manual' | 'agent' | 'import';
+
+export interface SourceMeta {
+  title?: string;
+  description?: string;
+  image?: string;
+  author?: string;
+  site?: string;
+}
+
+export interface Source {
+  app: App;
+  url?: string | null;
+  original_url?: string | null;
+  raw_payload?: string | null;
+  meta?: SourceMeta | null;
+  enrich_status: 'none' | 'pending' | 'done' | 'failed';
+  device?: string | null;
+}
+
+export interface NoteSummary {
+  id: string;
+  kind: Kind;
+  title: string;
+  excerpt: string;
+  status: Status;
+  visibility: Visibility;
+  tags: string[];
+  space_id: string | null;
+  parent_id: string | null;
+  sort_order: number;
+  source_app: App | null;
+  source_url: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  snippet?: string;
+}
+
+export interface Attachment {
+  id: string;
+  url: string;
+  mime: string;
+  name: string;
+  size: number;
+}
+
+export interface Usage {
+  project: string;
+  ref: string;
+  by: string;
+  at: string;
+}
+
+export interface Note extends NoteSummary {
+  body_md: string;
+  source: Source | null;
+  attachments: Attachment[];
+  usages: Usage[];
+}
+
+export interface Space {
+  id: string;
+  name: string;
+  description: string;
+  icon: string | null;
+  sort_order: number;
+  note_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TreeNode {
+  id: string;
+  title: string;
+  kind: Kind;
+  children: TreeNode[];
+}
+
+export interface TagCount {
+  name: string;
+  count: number;
+}
+
+export interface NoteList {
+  items: NoteSummary[];
+  next_cursor: string | null;
+}
+
+export interface ClassifySuggestion {
+  space_id?: string;
+  tags: string[];
+  title?: string;
+  reason: string;
+}
+
+export interface NewNote {
+  kind: Kind;
+  title?: string;
+  body_md?: string;
+  tags?: string[];
+  status?: Status;
+  visibility?: Visibility;
+  space_id?: string | null;
+  parent_id?: string | null;
+  source?: { app: App; url?: string; raw_payload?: string; device?: string };
+  client_id?: string;
+}
+
+export interface SharePayload {
+  text?: string;
+  subject?: string;
+  url?: string;
+  app?: App;
+  device?: string;
+  client_id?: string;
+}
+
+export const APP_LABELS: Record<App, string> = {
+  wechat: '微信',
+  xhs: '小红书',
+  bilibili: 'B站',
+  zhihu: '知乎',
+  douyin: '抖音',
+  weibo: '微博',
+  web: '网页',
+  manual: '手动',
+  agent: '助手',
+  import: '导入',
+};
+
+export const KIND_LABELS: Record<Kind, string> = {
+  memo: '速记',
+  clip: '收藏',
+  doc: '文档',
+  folder: '目录',
+};
+
+export const STATUS_LABELS: Record<Status, string> = {
+  inbox: '收件箱',
+  filed: '已归类',
+  archived: '已归档',
+  trash: '回收站',
+};

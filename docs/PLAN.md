@@ -112,7 +112,7 @@
 
 ### 凭证
 
-API 令牌放在 `~/.config/note/credentials`（权限 600），不进任何仓库，不出现在对话里。服务端只开 HTTPS，nginx 反向代理；令牌可以吊销。
+API 令牌放在 `~/.config/note/config.json`（权限 600，也可用环境变量 `NOTE_TOKEN`），不进任何仓库，不出现在对话里。服务端只开 HTTPS，nginx 反向代理；令牌可以吊销。
 
 ## 7. 页面范围（功能级）
 
@@ -137,16 +137,17 @@ API 令牌放在 `~/.config/note/credentials`（权限 600），不进任何仓�
 ## 9. 已定事项（2026-12-06）
 
 1. **客户端采用 Web 套壳**：所有端复用同一套 Web 交互。前期覆盖安卓手机、安卓平板和电脑（浏览器 / PWA），安卓用 Capacitor 打包。后续加 iOS（Capacitor）和鸿蒙（ArkTS + ArkWeb 壳加载同一份 Web 资源，桥接接口与安卓的 `ShareReceiver` 保持一致）。原生能力只放在壳里，统一走 `docs/API.md` 中的桥接约定。
-2. **部署**：放在 `s jd` 登录的服务器上。沿用该服务器现有做法：`node:24-alpine` 容器只监听 `127.0.0.1:18940`；代码放 `/opt/note/current`，只读挂载；数据放 `/var/lib/note`；openresty 在 `www.niuwancheng.cn` 下 include `/etc/note/openresty-location.conf`，访问路径为 `/note/`。
+2. **部署**：放在 `s jd` 登录的服务器上。服务端为 Rust 静态二进制，由 systemd 运行，只监听 `127.0.0.1:18940`；版本放 `/opt/note/releases`，`/opt/note/current` 指向当前版本；数据放 `/var/lib/note`；openresty 在 `www.niuwancheng.cn` 下 include `/etc/note/openresty-location.conf`，访问路径为 `/note/`。
 3. **先人工整理，不自动分类**：服务端预留 `Classifier` 接口和 `/notes/:id/classify`，支持 OpenAI、Anthropic、Gemini 和 OpenAI 兼容的三方中转。默认不启用，拿到 API Key 后再配置。
-4. **仓库**：在 `tools/note` 建 git 仓库，用 GitHub 私有仓库托管。
-5. 按单人使用设计。
+4. **不急于上线**：质量优先，验收完成后再部署。
+5. **仓库**：在 `tools/note` 建 git 仓库，用 GitHub 私有仓库托管。
+6. 按单人使用设计。
 
 ## 10. 代码结构
 
 | 目录 | 内容 |
 |---|---|
-| `apps/server` | Node 24 + `node:sqlite`（FTS5），TypeScript 由 Node 直接执行，无构建步骤 |
+| `apps/server-rs` | Rust（axum + rusqlite/FTS5），交叉编译为静态二进制，systemd 运行（2026-12-06 用户决定服务端改用 Rust；Node 版 `apps/server` 作为对照实现，Rust 版验收后移除） |
 | `apps/web` | React + Vite + TipTap，基础路径 `/note/`，同时作为安卓壳的资源 |
 | `apps/mobile` | Capacitor 安卓壳和 `ShareReceiver` 原生插件 |
 | `packages/agent` | 接口客户端、`note` CLI、`note-mcp` |

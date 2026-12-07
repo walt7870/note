@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动图标底色 -->
+    <color name="ic_launcher_background">#2F5D50</color>
+    <!-- 启动页底色，与 Web 页背景保持一致；深色模式见 values-night -->
+    <color name="launch_background">#F7F7F5</color>
+</resources>

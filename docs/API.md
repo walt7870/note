@@ -111,3 +111,17 @@ interface ShareReceiverPlugin {
 - `files[].path` 为应用缓存目录中的文件路径，Web 层用 `Capacitor.convertFileSrc(path)` 读取后上传到 `/attachments`。
 - Web 收到分享后进入「分享接收」页 `#/share`，用户确认后调用 `POST /share`（图片随后上传并关联）。
 - 浏览器（PWA）中没有该插件时，Web 层退化为手动粘贴。
+
+## 实现补充（服务端 v1 实际行为，2026-12-06）
+
+完整差异清单见 `apps/server/README.md`，这里只列各客户端需要知道的：
+
+- 登录按 IP 限速，超出返回 429 并带 `Retry-After`；服务端未配置密码返回 501；登录响应多一个 `expires_at`。
+- `admin` scope 包含其余全部权限。
+- `/notes/:id/classify` 可带 `{provider}`，返回 `{provider, suggestions}`；上游失败返回 502。
+- 附件 URL 形如 `?exp=…&sig=…`，有效期 7 天，每次读取笔记时重新签名，客户端不要长期缓存。
+- `DELETE ?purge=1` 与 `DELETE /spaces/:id` 成功返回 204。
+- 移动成环返回 400 `move_cycle`；move 请求体必须带 `space_id`。
+- folder 默认 `filed`；`GET /notes` 会返回 folder，列表需要按 `kind` 过滤。
+- 来源补全会覆盖系统生成的标题并让 `version` 加 1，客户端随后的 PATCH 可能收到 409，需要按字段合并重试。
+- 检索同时索引中日韩单字和二元组，单字查询也能命中。

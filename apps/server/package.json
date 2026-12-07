@@ -1,0 +1,26 @@
+{
+  "name": "note-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "个人笔记服务端：Node 24 + node:sqlite（FTS5），TypeScript 原生类型剥离运行",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch src/main.ts",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "admin": "node src/admin.ts",
+    "import:xhs": "node src/import-xhs.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

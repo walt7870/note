@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">笔记</string>
+    <string name="title_activity_main">笔记</string>
+    <string name="package_name">cn.niuwancheng.note</string>
+    <string name="custom_url_scheme">cn.niuwancheng.note</string>
+    <string name="share_label">存到笔记</string>
+</resources>

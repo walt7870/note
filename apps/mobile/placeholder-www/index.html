@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>笔记（占位页）</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body {
+    margin: 0;
+    padding: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 16px)
+             calc(var(--safe-area-inset-right, env(safe-area-inset-right, 0px)) + 16px)
+             calc(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) + 16px)
+             calc(var(--safe-area-inset-left, env(safe-area-inset-left, 0px)) + 16px);
+    line-height: 1.5;
+  }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: GrayText; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 13px; background: rgba(127,127,127,.12); padding: 12px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<h1>笔记 · 安卓壳占位页</h1>
+<p>apps/web 构建后此页会被替换。这里只用于验证 ShareReceiver 桥接。</p>
+<p>当前路由：<span id="route"></span>　<a id="nav-a" href="#/a">#/a</a>　<a id="nav-b" href="#/b">#/b</a>（点链接后按返回键应回到上一路由）</p>
+<pre id="log">等待分享…</pre>
+<!-- capacitor.js 由 npm run sync:placeholder 从 @capacitor/core 复制，提供 registerPlugin -->
+<script src="capacitor.js"></script>
+<script>
+  // 不引入打包器：window.Capacitor 由原生桥注入，registerPlugin 来自上面的 capacitor.js
+  const log = (label, data) => {
+    const line = label + ' ' + JSON.stringify(data);
+    console.log('[ShareReceiverDemo] ' + line);
+    const el = document.getElementById('log');
+    el.textContent = (el.textContent === '等待分享…' ? '' : el.textContent + '\n') + line;
+  };
+  const showRoute = () => { document.getElementById('route').textContent = location.hash || '#/'; };
+  window.addEventListener('hashchange', showRoute);
+  showRoute();
+
+  const cap = window.Capacitor;
+  if (!cap || !cap.isPluginAvailable || !cap.isPluginAvailable('ShareReceiver')) {
+    log('no-plugin', { platform: cap ? cap.getPlatform() : 'web' });
+  } else {
+    const ShareReceiver = cap.registerPlugin('ShareReceiver');
+    const onItem = (source, item) => {
+      log(source, item);
+      // 验证返回的缓存路径可被 WebView 读取（正式 Web 层用同样方式读取后上传）
+      (item.files || []).forEach((f) => {
+        fetch(cap.convertFileSrc(f.path))
+          .then((r) => r.blob())
+          .then((b) => log('readable', { name: f.name, bytes: b.size, type: b.type }))
+          .catch((e) => log('unreadable', { name: f.name, error: String(e) }));
+      });
+      // 壳不硬编码路由，由 Web 层在收到分享后自行跳转
+      if (location.hash !== '#/share') location.hash = '#/share';
+    };
+    ShareReceiver.addListener('shareReceived', (item) => onItem('shareReceived', item));
+    ShareReceiver.getPending().then(({ items }) => {
+      log('getPending', { count: items.length });
+      items.forEach((item) => onItem('pending', item));
+    });
+  }
+</script>
+</body>
+</html>

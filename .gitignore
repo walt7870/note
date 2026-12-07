@@ -15,3 +15,5 @@ apps/mobile/android/local.properties
 *.apk
 *.keystore
 *.jks
+target/
+apps/mobile/android/.gradle/
