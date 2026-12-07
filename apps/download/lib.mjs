@@ -10,7 +10,8 @@ export const URLS = {
   guide: `${BASE}/site/guide/`,
   changelog: `${BASE}/site/changelog/`,
   download: `${BASE}/download/`,
-  app: `${BASE}/`,
+  // 进入工作台：带 #/login。未登录时 /note/ 会跳回官网；已登录时 #/login 自动转到收件箱或速记
+  app: `${BASE}/#/login`,
   login: `${BASE}/#/login`,
   assets: `${BASE}/site/assets/`,
 };
@@ -111,10 +112,9 @@ function header(active) {
   <nav class="nav" aria-label="主导航">${links}</nav>
   <div class="top-act">
     ${REPO_URL ? `<a class="nav-icon" href="${esc(REPO_URL)}" rel="noopener noreferrer" aria-label="源代码">${ic('code')}</a>` : ''}
-    <a class="btn btn-ghost top-login" href="${URLS.login}">登录</a>
     <a class="btn btn-sm" href="${URLS.app}">进入工作台</a>
     <details class="menu"><summary aria-label="打开菜单">${ic('menu', 20, 'ic menu-open')}${ic('x', 20, 'ic menu-close')}</summary>
-      <nav class="menu-pop" aria-label="主导航">${links}<a href="${URLS.login}">登录</a></nav>
+      <nav class="menu-pop" aria-label="主导航">${links}</nav>
     </details>
   </div>
 </div></header>`;
@@ -248,7 +248,7 @@ kbd { white-space: nowrap;
 .menu-pop a { padding: 0 12px; min-height: var(--tap); display: flex; align-items: center; border-radius: var(--r-m); color: var(--text); text-decoration: none; font-size: var(--fs-m); }
 .menu-pop a:hover, .menu-pop a[aria-current] { background: var(--hover); }
 @media (max-width: 799px) {
-  .nav, .top .top-login { display: none; }
+  .nav { display: none; }
   .menu { display: block; }
   .top-in { gap: 12px; }
 }
