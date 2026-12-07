@@ -32,13 +32,12 @@ if [[ -z "$EMAIL" ]]; then
 fi
 EMAIL="$(printf '%s' "$EMAIL" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
 [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || fail "邮箱格式不正确：$EMAIL"
-read -rs -p "密码（至少 10 个字符，输入不回显）：" PW1; echo
+read -rs -p "密码（至少 6 个字符，输入不回显）：" PW1; echo
 read -rs -p "再输一次：" PW2; echo
 [[ -n "$PW1" ]] || fail "没有读到密码。未做任何修改。"
 [[ "$PW1" == "$PW2" ]] || fail "两次输入不一致。未做任何修改。"
-[[ ${#PW1} -ge 10 ]] || fail "密码至少 10 个字符。未做任何修改。"
+[[ ${#PW1} -ge 6 ]] || fail "密码至少 6 个字符。未做任何修改。"
 [[ ${#PW1} -le 128 ]] || fail "密码最多 128 个字符。未做任何修改。"
-[[ "$(printf '%s' "$PW1" | tr '[:upper:]' '[:lower:]')" != "$EMAIL" ]] || fail "密码不能与邮箱相同。未做任何修改。"
 [[ "$PW1" != *$'\n'* ]] || fail "密码不能包含换行。未做任何修改。"
 unset PW2
 ok "输入校验通过：$EMAIL"

@@ -77,7 +77,7 @@ async fn first_admin_claims_legacy_data() {
         "short\n",
     );
     assert_eq!(code, 2);
-    assert!(err.contains("至少 10 个字符"), "{err}");
+    assert!(err.contains("至少 6 个字符"), "{err}");
     let (code, _, _) = cli(&dir, &["user", "create", "--admin"], "");
     assert_eq!(code, 2);
     let (code, _, err) = cli(&dir, &["user", "create", "--email", "bad", "--admin"], "");
@@ -260,12 +260,8 @@ async fn user_invite_settings_token_commands() {
             .status,
         200
     );
-    let (code, _, _) = cli(
-        &dir,
-        &["user", "set-password", "kim@example.com"],
-        "kim@example.com",
-    );
-    assert_eq!(code, 2, "密码不能与邮箱相同");
+    let (code, _, _) = cli(&dir, &["user", "set-password", "kim@example.com"], "12345");
+    assert_eq!(code, 2, "密码少于 6 个字符");
 
     // 角色与状态
     let (code, out, _) = cli(&dir, &["user", "set-role", "kim@example.com", "admin"], "");

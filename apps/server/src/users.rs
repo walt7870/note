@@ -21,7 +21,7 @@ pub const ROLES: [&str; 2] = ["admin", "member"];
 pub const STATUSES: [&str; 2] = ["active", "disabled"];
 pub const REGISTRATION_MODES: [&str; 3] = ["invite", "open", "closed"];
 
-pub const PASSWORD_MIN_CHARS: usize = 10;
+pub const PASSWORD_MIN_CHARS: usize = 6;
 pub const PASSWORD_MAX_CHARS: usize = 128;
 pub const DISPLAY_NAME_MAX: usize = 50;
 pub const SITE_NAME_MAX: usize = 40;
@@ -130,8 +130,8 @@ pub fn valid_email(email: &str) -> bool {
         && !domain.contains("..")
 }
 
-/// 密码规则：10–128 个字符（按 Unicode 字符计），不能与邮箱相同（忽略首尾空白与大小写）。
-pub fn validate_password(password: &str, email: &str) -> ApiResult<()> {
+/// 密码规则：6–128 个字符（按 Unicode 字符计）。暴力尝试靠 scrypt 与登录限速挡住。
+pub fn validate_password(password: &str, _email: &str) -> ApiResult<()> {
     let n = password.chars().count();
     if n < PASSWORD_MIN_CHARS {
         return Err(bad_request_code(
@@ -144,9 +144,6 @@ pub fn validate_password(password: &str, email: &str) -> ApiResult<()> {
             format!("密码最多 {PASSWORD_MAX_CHARS} 个字符"),
             "invalid_password",
         ));
-    }
-    if normalize_email(password) == normalize_email(email) {
-        return Err(bad_request_code("密码不能与邮箱相同", "invalid_password"));
     }
     Ok(())
 }
@@ -708,17 +705,13 @@ mod tests {
 
     #[test]
     fn password_rules() {
-        assert!(validate_password("短密码", "a@b.co").is_err());
+        assert!(validate_password("短密码短密", "a@b.co").is_err());
         assert!(validate_password("0123456789", "a@b.co").is_ok());
         assert!(validate_password("密码密码密码密码密码", "a@b.co").is_ok());
         assert!(validate_password(&"x".repeat(129), "a@b.co").is_err());
         assert!(validate_password(&"x".repeat(128), "a@b.co").is_ok());
-        assert_eq!(
-            validate_password("Long.Name@Example.com", "long.name@example.com")
-                .unwrap_err()
-                .code,
-            "invalid_password"
-        );
+        assert!(validate_password("12345", "a@b.co").is_err());
+        assert!(validate_password("123456", "a@b.co").is_ok());
     }
 
     #[test]

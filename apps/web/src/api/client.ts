@@ -38,7 +38,7 @@ const CODE_TEXT: Record<string, string> = {
   mail_disabled: '本站没有配置邮件服务，暂时无法找回密码，请联系管理员',
   invalid_scope: '权限范围不正确，只能从读取、登记使用、写入中选择',
   too_many_tokens: '令牌太多了（最多 50 个），请先吊销不用的',
-  invalid_password: '密码不符合规则：10–128 个字符，且不能与邮箱相同',
+  invalid_password: '密码不符合规则：6–128 个字符',
   payload_too_large: '文件太大，单个图片最大 10 MB',
   unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
 };

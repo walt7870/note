@@ -1,5 +1,5 @@
 // 模拟「多用户与账号（v1）」接口（docs/API.md 末尾）。只在 dev 服务中使用。
-// 预置账号（密码都满足「至少 10 个字符」的规则）：
+// 预置账号（密码都满足「至少 6 个字符」的规则）：
 //   admin@note.test   / admin-pass-2026    管理员「林舟」
 //   member@note.test  / member-pass-2026   普通用户「周小满」
 //   new@note.test     / new-pass-2026      未验证邮箱（登录返回 403 email_not_verified）
@@ -139,9 +139,9 @@ const publicUser = (u: MockUser) => ({ id: u.id, email: u.email, display_name: u
 const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at });
 
 function passwordProblem(pw: unknown, email: string): string | null {
-  if (typeof pw !== 'string' || [...pw].length < 10) return '密码至少 10 个字符';
+  if (typeof pw !== 'string' || [...pw].length < 6) return '密码至少 6 个字符';
   if ([...pw].length > 128) return '密码最多 128 个字符';
-  if (pw.trim().toLowerCase() === email.trim().toLowerCase()) return '密码不能与邮箱相同';
+  void email;
   return null;
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

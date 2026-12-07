@@ -86,15 +86,14 @@ export function useCooldown(seconds = 60) {
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** 密码规则（与服务端一致）：10–128 个字符，不能与邮箱相同。 */
-/** email 为 null 时不知道邮箱（重置密码页），这一条交给服务端检查。 */
+/** 密码规则（与服务端一致）：6–128 个字符。email 参数保留，便于以后加规则。 */
 export function passwordRules(pw: string, email: string | null) {
   const len = [...pw].length;
   const rules = [
-    { ok: len >= 10, label: '至少 10 个字符', hideWhenOk: false },
+    { ok: len >= 6, label: '至少 6 个字符', hideWhenOk: false },
     { ok: len <= 128, label: '不超过 128 个字符', hideWhenOk: true },
   ];
-  if (email !== null) rules.push({ ok: !pw || !email.trim() || pw.trim().toLowerCase() !== email.trim().toLowerCase(), label: '不能与邮箱相同', hideWhenOk: false });
+  void email;
   return rules;
 }
 export const passwordOk = (pw: string, email: string | null) => passwordRules(pw, email).every((r) => r.ok);

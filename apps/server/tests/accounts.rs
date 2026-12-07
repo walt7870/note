@@ -76,17 +76,6 @@ async fn config_and_invite_register_verify_login() {
     assert_eq!(r.data["error"]["code"], "invalid_password");
     let r = register(&env, "dave@example.com", &"x".repeat(129), &code).await;
     assert_eq!(r.data["error"]["code"], "invalid_password");
-    let r = register(
-        &env,
-        "Dave.Long@Example.com",
-        "dave.long@example.com",
-        &code,
-    )
-    .await;
-    assert_eq!(
-        r.data["error"]["code"], "invalid_password",
-        "密码不能与邮箱相同"
-    );
     assert_eq!(user_count(&env), 1, "校验失败不应建账号");
 
     // 正常注册：邮箱规范化、邀请码大小写与连字符不敏感
@@ -863,7 +852,7 @@ async fn me_password_logout_and_tokens() {
             Some(&s1),
             "POST",
             "/me/password",
-            Some(json!({"current_password": PASSWORD, "new_password": "ivy@example.com"})),
+            Some(json!({"current_password": PASSWORD, "new_password": "12345"})),
         )
         .await;
     assert_eq!(r.data["error"]["code"], "invalid_password");
