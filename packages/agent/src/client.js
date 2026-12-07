@@ -49,7 +49,7 @@ export function describeHttpError(status, body, ctx) {
     case 401:
       return `未认证或令牌无效/已过期。请运行 \`note login\` 重新配置令牌，或检查环境变量 NOTE_TOKEN${tail}`;
     case 403:
-      return `令牌权限不足：此操作需要 \`${requiredScope(ctx.method, ctx.path)}\` scope。请在服务端用 \`node src/admin.ts token create --scopes ...\` 签发带该 scope 的令牌${tail}`;
+      return `令牌权限不足：此操作需要 \`${requiredScope(ctx.method, ctx.path)}\` scope。请在服务端用 \`note-server token create --scopes ...\` 签发带该 scope 的令牌${tail}`;
     case 404:
       return `未找到：${ctx.path}${tail}`;
     case 409:

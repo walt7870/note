@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="528" viewBox="0 0 960 528" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="capture-flow-zh-title capture-flow-zh-desc" id="capture-flow-zh-root">
+        <title id="capture-flow-zh-title">从随手收到被用上：一条笔记的流转</title>
+        <desc id="capture-flow-zh-desc">数据流图：系统分享、速记和 agent 的 create_memo 先把原文存进收件箱，人工整理后归入知识库与标签，agent 用 search_notes 检索并用 record_usage 登记用途；服务端数据私有，原文不写进公开仓库。</desc>
+        <defs>
+      <style>#capture-flow-zh-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #eb6c36;
+      --font-sans:     -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+      --font-serif:    Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif;
+      --font-mono:     ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace; }
+      #capture-flow-zh-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #capture-flow-zh-root .diagram-container { width: 100%; overflow-x: auto; }
+      #capture-flow-zh-root .diagram-container { overflow-x: visible; }</style>
+          <marker id="capture-flow-zh-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="capture-flow-zh-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+          <marker id="capture-flow-zh-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+          <marker id="capture-flow-zh-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect x="160" y="200" width="760" height="128" fill="#2d3142" fill-opacity="0.025"/>
+        <line x1="40" y1="96" x2="920" y2="96" stroke="#2d3142" stroke-opacity="0.12" stroke-width="0.8"/>
+        <line x1="40" y1="200" x2="920" y2="200" stroke="#2d3142" stroke-opacity="0.12" stroke-width="0.8"/>
+        <line x1="40" y1="328" x2="920" y2="328" stroke="#2d3142" stroke-opacity="0.12" stroke-width="0.8"/>
+        <line x1="40" y1="432" x2="920" y2="432" stroke="#2d3142" stroke-opacity="0.12" stroke-width="0.8"/>
+        <line x1="160" y1="96" x2="160" y2="432" stroke="#2d3142" stroke-opacity="0.2" stroke-width="1"/>
+        <rect x="222" y="44" width="28" height="16" rx="8" fill="#2d3142" fill-opacity="0.1"/>
+        <text x="236" y="55.5" fill="#2d3142" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="600" text-anchor="middle">01</text>
+        <text x="236" y="82" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">采集</text>
+        <rect x="374" y="44" width="28" height="16" rx="8" fill="#eb6c36" fill-opacity="0.2"/>
+        <text x="388" y="55.5" fill="#eb6c36" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="600" text-anchor="middle">02</text>
+        <text x="388" y="82" fill="#eb6c36" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">入箱</text>
+        <rect x="526" y="44" width="28" height="16" rx="8" fill="#2d3142" fill-opacity="0.1"/>
+        <text x="540" y="55.5" fill="#2d3142" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="600" text-anchor="middle">03</text>
+        <text x="540" y="82" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">整理</text>
+        <rect x="678" y="44" width="28" height="16" rx="8" fill="#2d3142" fill-opacity="0.1"/>
+        <text x="692" y="55.5" fill="#2d3142" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="600" text-anchor="middle">04</text>
+        <text x="692" y="82" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">检索</text>
+        <rect x="830" y="44" width="28" height="16" rx="8" fill="#2d3142" fill-opacity="0.1"/>
+        <text x="844" y="55.5" fill="#2d3142" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="600" text-anchor="middle">05</text>
+        <text x="844" y="82" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">登记</text>
+        <text x="100" y="144.0" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">我</text>
+        <text x="100" y="162.0" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">手机 · 电脑</text>
+        <text x="100" y="260.0" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note-server</text>
+        <text x="100" y="278.0" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">Rust 服务端</text>
+        <text x="100" y="376.0" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Agent</text>
+        <text x="100" y="394.0" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">Claude · Codex</text>
+        <rect x="164" y="204" width="752" height="120" rx="8" fill="#2d3142" fill-opacity="0.035" stroke="#2d3142" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="4,4"/>
+        <rect x="748" y="208" width="156" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="826.0" y="220.5" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">私有：原文不写进公开仓库</text>
+        <path d="M 292,148 L 380,148 Q 388,148 388,156 L 388,236" fill="none" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#capture-flow-zh-arrow-accent)"/>
+        <path d="M 292,380 L 380,380 Q 388,380 388,372 L 388,300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow)"/>
+        <path d="M 444,268 L 456,268 Q 464,268 464,260 L 464,156 Q 464,148 472,148 L 484,148" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow)"/>
+        <path d="M 540,236 L 540,180" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#capture-flow-zh-arrow)"/>
+        <path d="M 596,148 L 684,148 Q 692,148 692,156 L 692,236" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow)"/>
+        <path d="M 692,300 L 692,348" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow-link)"/>
+        <path d="M 748,380 L 788,380" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow)"/>
+        <path d="M 844,348 L 844,276 Q 844,268 836,268 L 748,268" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#capture-flow-zh-arrow)"/>
+        <rect x="396.0" y="160.0" width="60" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="426.0" y="172.5" fill="#eb6c36" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">分享原文</text>
+        <rect x="180" y="116" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="180" y="116" width="112" height="64" rx="6" fill="#4f5d75" fill-opacity="0.1" stroke="#7a8399" stroke-width="1"/>
+        <text x="236.0" y="152" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">分享 · 速记</text>
+        <text x="236.0" y="169" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">安卓分享 · Web</text>
+        <rect x="180" y="348" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="180" y="348" width="112" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="236.0" y="384" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">create_memo</text>
+        <text x="236.0" y="401" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">MCP 写入</text>
+        <rect x="332" y="236" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="332" y="236" width="112" height="64" rx="6" fill="#eb6c36" fill-opacity="0.08" stroke="#eb6c36" stroke-width="1"/>
+        <text x="388.0" y="272" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">收件箱</text>
+        <text x="388.0" y="289" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">原文先存</text>
+        <rect x="484" y="116" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="484" y="116" width="112" height="64" rx="6" fill="#4f5d75" fill-opacity="0.1" stroke="#7a8399" stroke-width="1"/>
+        <text x="540.0" y="152" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">人工整理</text>
+        <text x="540.0" y="169" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">确认或改分类</text>
+        <rect x="484" y="236" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="484" y="236" width="112" height="64" rx="6" fill="#2d3142" fill-opacity="0.02" stroke="#2d3142" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="540.0" y="272" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">LLM 分类建议</text>
+        <text x="540.0" y="289" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">预留 · 只给建议</text>
+        <rect x="636" y="236" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="636" y="236" width="112" height="64" rx="6" fill="#2d3142" fill-opacity="0.05" stroke="#4f5d75" stroke-width="1"/>
+        <text x="692.0" y="272" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">知识库与标签</text>
+        <text x="692.0" y="289" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">文档树 · 标签</text>
+        <rect x="636" y="348" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="636" y="348" width="112" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="692.0" y="384" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">search_notes</text>
+        <text x="692.0" y="401" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">全文检索</text>
+        <rect x="788" y="348" width="112" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="788" y="348" width="112" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="844.0" y="384" fill="#2d3142" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">record_usage</text>
+        <text x="844.0" y="401" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">登记用途</text>
+        <text x="404" y="452" fill="#2d3142" font-size="14" font-family="Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif">来源补全尽力而为，抓不到也保留原文</text>
+        <path d="M 428 440 Q 436 380 428 304" fill="none" stroke="#2d3142" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="428" cy="304" r="2" fill="#2d3142"/>
+        <line x1="40" y1="480" x2="920" y2="480" stroke="#2d3142" stroke-opacity="0.12" stroke-width="0.8"/>
+        <text x="40" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500">图例</text>
+        <rect x="88.0" y="496" width="16" height="12" rx="2" fill="#eb6c36" fill-opacity="0.08" stroke="#eb6c36" stroke-width="1"/>
+        <text x="110.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">重点</text>
+        <rect x="158.0" y="496" width="16" height="12" rx="2" fill="#4f5d75" fill-opacity="0.1" stroke="#7a8399" stroke-width="1"/>
+        <text x="180.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">人工</text>
+        <rect x="228.0" y="496" width="16" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="250.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">接口</text>
+        <rect x="298.0" y="496" width="16" height="12" rx="2" fill="#2d3142" fill-opacity="0.05" stroke="#4f5d75" stroke-width="1"/>
+        <text x="320.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">存储</text>
+        <rect x="368.0" y="496" width="16" height="12" rx="2" fill="#2d3142" fill-opacity="0.02" stroke="#2d3142" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="390.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">预留</text>
+        <rect x="438.0" y="496" width="16" height="12" rx="2" fill="#2d3142" fill-opacity="0.035" stroke="#2d3142" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="460.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">私有边界</text>
+        <line x1="532.0" y1="502" x2="558.0" y2="502" stroke="#eb6c36" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow-accent)"/>
+        <text x="566.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">主路径</text>
+        <line x1="626.0" y1="502" x2="652.0" y2="502" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#capture-flow-zh-arrow-link)"/>
+        <text x="660.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">读取</text>
+        <line x1="708.0" y1="502" x2="734.0" y2="502" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#capture-flow-zh-arrow)"/>
+        <text x="742.0" y="506" fill="#4f5d75" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">建议 · 回写</text>
+      </svg>

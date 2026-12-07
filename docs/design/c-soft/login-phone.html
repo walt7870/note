@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>C 柔和层次：登录（手机）</title>
+<link rel="stylesheet" href="../shared/devices.css">
+<link rel="stylesheet" href="style.css">
+<script src="../shared/icons.js"></script>
+</head>
+<body class="stage">
+<div class="phone">
+  <div class="phone-screen screen m-login">
+    <div class="phone-island"></div>
+    <div class="phone-status"><span>9:41</span><span class="sys"><span class="sig"><b style="height:4px"></b><b style="height:6px"></b><b style="height:9px"></b><b style="height:12px"></b></span><span class="bat"></span></span></div>
+    <div class="login-page">
+        <main class="login-wrap">
+          <div class="login-brand">
+            <span class="logo" aria-hidden="true">笔</span>
+            <h1>笔记</h1>
+            <p class="tagline">把刷到的、想到的、学到的，收进一个地方。</p>
+          </div>
+          <form class="login" action="#" novalidate>
+            <div class="field">
+              <label for="pw">密码</label>
+              <div class="input-wrap">
+                <input id="pw" class="input pw" type="password" value="kvcache-2026" autocomplete="current-password" aria-describedby="pw-err" autofocus>
+                <button type="button" class="pw-toggle" aria-label="显示密码" aria-pressed="false"><i data-i="eye" class="ic-eye" data-s="18"></i><i data-i="eye-off" class="ic-eye-off" data-s="18" style="display:none"></i></button>
+              </div>
+              <p class="field-error" id="pw-err" role="alert"><i data-i="circle-alert" data-s="15"></i>密码不正确，请重新输入</p>
+            </div>
+            <button type="submit" class="btn primary block"><span class="spinner" aria-hidden="true"></span><span class="label-idle">登录</span><span class="label-busy">正在登录…</span><span class="k" aria-hidden="true">回车</span></button>
+            <details class="adv">
+              <summary><i data-i="server" data-s="15"></i>高级设置<i data-i="chevron-right" class="chev" data-s="15"></i></summary>
+              <div class="field">
+                <label for="srv">服务器地址</label>
+                <input id="srv" class="input" type="url" value="https://notes.example.com/note/api/v1" inputmode="url">
+                <p class="hint">一般不用改。连接自建服务器时再填写。</p>
+              </div>
+            </details>
+          </form>
+          <footer class="login-foot">
+            <a href="/note/download/"><i data-i="download" data-s="15"></i>下载客户端</a>
+            <span class="sep" aria-hidden="true"></span>
+            <span>版本 0.1.0</span>
+          </footer>
+        </main>
+      </div>
+    <div class="phone-home"></div>
+  </div>
+</div>
+<p class="stage-note">C 柔和层次：登录（手机 390 × 844）。截图为 <code>?state=loading</code>：按钮显示加载与「正在登录…」，期间不可重复提交</p>
+</body>
+</html>

@@ -36,7 +36,7 @@ npm run sync          # = npm --prefix ../web run build && cap sync android
 npm run apk:debug     # = cd android && ./gradlew assembleDebug
 ```
 
-产物：`android/app/build/outputs/apk/debug/app-debug.apk`（约 4.3 MB）。
+产物：`android/app/build/outputs/apk/debug/app-debug.apk`（约 4.3 MB）。正式签名包见下文「签名与发布」。
 
 **正式构建前必须先构建 apps/web**：`webDir` 指向 `../web/dist`，该目录不存在时 `cap sync` 会报错。apps/web 还没就绪时，可以用本目录的占位页验证壳本身：
 
@@ -177,30 +177,52 @@ if (Capacitor.isPluginAvailable('ShareReceiver')) {
 - 断网时分享：壳仍收到内容，Web 层提示稍后上传。
 - 深色模式下状态栏图标可见。
 
-## 签名 release（暂未做）
+## 签名与发布
 
-keystore 和密码都不入库（根 `.gitignore` 已忽略 `*.jks`、`*.keystore`、`*.apk`；`android/.gitignore` 另外忽略 `keystore.properties`）。以后按下面做：
+正式包统一用 `scripts/release-clients.sh` 构建（见 `apps/download/README.md`），版本取仓库根 `release.json`：`version` → versionName，`android_version_code` → versionCode。`android/app/build.gradle` 在构建时读取它，不要再手改 gradle 里的版本号。
 
-```bash
-# 1. 生成 keystore（只做一次，放在仓库外并备份；丢了就无法给已安装的应用发更新）
-keytool -genkeypair -v -keystore ~/keys/note-release.jks \
-  -alias note -keyalg RSA -keysize 4096 -validity 36500
+### 签名密钥
 
-# 2. 写 apps/mobile/android/keystore.properties（不入库）
-cat > android/keystore.properties <<'EOF'
-storeFile=/Users/<你>/keys/note-release.jks
-storePassword=...
-keyAlias=note
-keyPassword=...
-EOF
-
-# 3. 构建
-npm run sync
-cd android && ./gradlew assembleRelease
-# 产物：android/app/build/outputs/apk/release/app-release.apk
+```
+~/.config/note/android/            权限 700
+  release.jks                      PKCS12，RSA 4096，别名 note，有效期 100 年（权限 600）
+  keystore.properties              storeFile / storePassword / keyAlias / keyPassword（权限 600）
 ```
 
-`android/app/build.gradle` 已写好：`keystore.properties` 存在时 release 自动使用该签名，不存在时 release 不签名。release 开启了 R8 混淆，Capacitor 自带规则会保留插件类。发布前记得把 `versionCode` / `versionName` 往上加。
+- `scripts/android-keystore.sh`：不存在时生成密钥和随机口令，口令只写入 `keystore.properties`，不出现在命令行参数和输出里。已存在时只检查，**绝不覆盖**；`release.jks` 和 `keystore.properties` 缺一个就报错停止，提示从备份恢复。`--check` 只检查不生成。
+- **必须备份整个目录**（密码管理器或加密盘）。安卓只允许同一签名的包覆盖安装；密钥丢了，用户只能先卸载再装，卸载会清掉手机里还没上传的离线速记。
+- 当前证书 SHA-256：`43:C5:BD:4F:AB:3C:31:DB:01:1B:C0:F0:CA:71:D5:74:5A:6A:46:96:4D:6D:05:7F:F4:45:59:81:6E:43:30:34`（2026-12-06 生成）。发布页和 manifest 的 `apk.cert_sha256` 展示的就是它。
+
+`build.gradle` 读取签名信息的顺序：
+
+1. 环境变量 `NOTE_ANDROID_STORE_FILE`、`NOTE_ANDROID_STORE_PASSWORD`、`NOTE_ANDROID_KEY_ALIAS`、`NOTE_ANDROID_KEY_PASSWORD`（例如 CI）；
+2. `NOTE_ANDROID_KEYSTORE_PROPERTIES` 指向的 properties 文件；
+3. `~/.config/note/android/keystore.properties`；
+4. `android/keystore.properties`（旧位置，已被 `android/.gitignore` 忽略）。
+
+都没有时 release 不签名，产物是 `app-release-unsigned.apk`，发布脚本会拒绝发布。
+
+### 只构建 APK
+
+```bash
+npm run sync                                 # 构建 apps/web 并 cap sync
+cd android && ./gradlew assembleRelease      # → app/build/outputs/apk/release/app-release.apk（约 1.1 MB，R8 已开启）
+```
+
+发布脚本在构建之后还会检查：
+
+- `apksigner verify --print-certs` 必须通过，只能有一个签名者，证书指纹必须等于 `release.jks` 的指纹（防止误用 debug 签名）；
+- `aapt2 dump badging` 里的 versionName、versionCode 必须与 `release.json` 一致，minSdk 换算成「Android x 及以上」写进 manifest。
+
+### 版本规则
+
+- 每次发布都要增大 `android_version_code`。脚本会读取线上 manifest，不大于已发布的就拒绝。
+- 同一个 `version` 不能换包：线上已有该版本且 SHA-256 不同，上传会被拒绝。同一份源码重复构建，得到的 APK 字节一致（已实测），可以重复执行。
+- 回退：发布页保留上一个版本的安装包。安卓不允许直接装低版本，回退需要先卸载，卸载前确认速记都已同步。
+
+### 应用内更新提示
+
+`@capacitor/app` 已加入依赖，Web 层用 `App.getInfo().version` 和线上 manifest 比较，有新版本时显示可关闭的横幅（每个版本关闭一次），点「去下载」用系统浏览器打开发布页。见 `apps/web/src/lib/update.ts`。
 
 ## 以后接 iOS 和鸿蒙
 

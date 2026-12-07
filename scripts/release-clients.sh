@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# 客户端发布：构建 Web → 同步安卓壳 → 签名 APK → （可选）Windows 安装包 → 校验 → 生成发布页 → （可选）上传。
+#
+# 用法：scripts/release-clients.sh [--upload] [--skip-build] [--build-windows]
+#   --upload         上传到服务器公开目录并原子切换（默认只生成本地 dist-release/）
+#   --skip-build     不重新构建，直接用上次构建出的 APK（仍会完整校验）；用于只重新上传
+#   --build-windows  先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 安装包
+#                    （默认不调用，只纳入已存在的产物；需要 NSIS、llvm、cargo-xwin，见该脚本）
+#
+# 版本来源：仓库根 release.json（version、android_version_code、notes）。
+# 产物：dist-release/
+#   note-<version>.apk                    当前版本安卓安装包
+#   note-<version>-x64-setup[-unsigned].exe  当前版本 Windows 安装包（有产物时；未签名带 -unsigned）
+#   上一版本的安装包                       保留一个版本，可回退
+#   manifest.json / index.html            发布页数据与页面
+#
+# 环境变量：
+#   NOTE_SSH               远端命令前缀，默认 "s jd"（测试时可用 "bash -c" 模拟本机）
+#   NOTE_DOWNLOAD_DIR      远端公开目录，默认 /var/lib/note/downloads
+#   REMOTE_SUDO            远端以非 root 登录时设为 sudo
+#   NOTE_WINDOWS_INSTALLER 指定 Windows 安装包路径（否则在 apps/desktop 的 Tauri 产物里找）
+#   ANDROID_HOME           Android SDK，默认 ~/Library/Android/sdk
+set -euo pipefail
+
+UPLOAD=0
+SKIP_BUILD=0
+BUILD_WIN=0
+for a in "$@"; do
+  case "$a" in
+    --upload) UPLOAD=1 ;;
+    --skip-build) SKIP_BUILD=1 ;;
+    --build-windows) BUILD_WIN=1 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    *) echo "未知参数：$a" >&2; exit 2 ;;
+  esac
+done
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/dist-release"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/note-release.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+read -r -a SSH_CMD <<<"${NOTE_SSH:-s jd}"
+REMOTE_DIR="${NOTE_DOWNLOAD_DIR:-/var/lib/note/downloads}"
+SUDO="${REMOTE_SUDO:-}"
+SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+PUBLIC_URL="https://www.niuwancheng.cn/note/download/"
+
+log() { printf '\033[1;34m[release]\033[0m %s\n' "$*" >&2; }
+warn() { printf '\033[1;33m[release]\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[1;31m[release]\033[0m %s\n' "$*" >&2; exit 1; }
+remote() { "${SSH_CMD[@]}" "$@"; }
+sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
+fsize() { stat -f %z "$1" 2>/dev/null || stat -c %s "$1"; }
+norm_fp() { tr -d ':[:space:]' | tr 'A-F' 'a-f'; }
+
+for c in jq node npm keytool shasum; do command -v "$c" >/dev/null || die "缺少命令：$c"; done
+
+# ---------- 1. 版本 ----------
+RELEASE_JSON="$ROOT/release.json"
+VERSION="$(jq -er '.version' "$RELEASE_JSON")" || die "release.json 缺少 version"
+CODE="$(jq -er '.android_version_code' "$RELEASE_JSON")" || die "release.json 缺少 android_version_code"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version 必须是 x.y.z：$VERSION"
+[[ "$CODE" =~ ^[0-9]+$ && "$CODE" -ge 1 ]] || die "android_version_code 必须是正整数：$CODE"
+jq -e '.notes | type == "array" and length > 0' "$RELEASE_JSON" >/dev/null || die "release.json 的 notes 不能为空"
+log "版本 ${VERSION}（versionCode ${CODE}）"
+
+APK_NAME="note-$VERSION.apk"
+WIN_NAME="note-$VERSION-x64-setup.exe"
+
+# ---------- 2. 上一次发布的 manifest（决定 previous，并防止版本号倒退） ----------
+LAST="$WORK/last-manifest.json"
+AVAILABLE=""
+if [[ $UPLOAD -eq 1 ]]; then
+  log "读取远端 $REMOTE_DIR/manifest.json"
+  remote "cat '$REMOTE_DIR/manifest.json' 2>/dev/null || true" >"$LAST"
+  AVAILABLE="$(remote "cd '$REMOTE_DIR' 2>/dev/null && ls -1 || true" | tr '\n' ' ')"
+elif [[ -f "$OUT/manifest.json" ]]; then
+  cp "$OUT/manifest.json" "$LAST"
+  AVAILABLE="$(cd "$OUT" && ls -1 | tr '\n' ' ')"
+fi
+[[ -s "$LAST" ]] || rm -f "$LAST"
+if [[ -f "$LAST" ]]; then
+  jq -e . "$LAST" >/dev/null || die "上次的 manifest.json 不是合法 JSON：$LAST"
+  LAST_VERSION="$(jq -r '.version // ""' "$LAST")"
+  LAST_CODE="$(jq -r '.apk.version_code // 0' "$LAST")"
+  log "上次发布：${LAST_VERSION:-无}（versionCode ${LAST_CODE}）"
+  if [[ "$LAST_VERSION" != "$VERSION" && "$CODE" -le "$LAST_CODE" ]]; then
+    die "android_version_code $CODE 不大于已发布的 ${LAST_CODE}。安卓不允许低版本覆盖安装，请在 release.json 里调大。"
+  fi
+else
+  log "没有找到上次发布的 manifest，按首次发布处理"
+fi
+
+# ---------- 3~5. 构建 ----------
+GRADLE_DIR="$ROOT/apps/mobile/android"
+APK_BUILT="$GRADLE_DIR/app/build/outputs/apk/release/app-release.apk"
+APK_UNSIGNED="$GRADLE_DIR/app/build/outputs/apk/release/app-release-unsigned.apk"
+
+log "检查签名密钥"
+CERT_FP="$("$ROOT/scripts/android-keystore.sh")"
+
+if [[ $SKIP_BUILD -eq 0 ]]; then
+  log "构建 Web（apps/web）"
+  ( cd "$ROOT/apps/web" && { [[ -d node_modules ]] || npm ci; } && npm run build )
+  [[ -f "$ROOT/apps/web/dist/index.html" ]] || die "Web 构建后没有 dist/index.html"
+
+  log "同步到安卓工程（cap sync android）"
+  ( cd "$ROOT/apps/mobile" && { [[ -d node_modules ]] || npm ci; } && npx cap sync android )
+
+  log "构建签名 release APK"
+  rm -f "$APK_BUILT" "$APK_UNSIGNED"
+  ( cd "$GRADLE_DIR" && ./gradlew --quiet assembleRelease )
+fi
+[[ -f "$APK_UNSIGNED" && ! -f "$APK_BUILT" ]] && die "Gradle 产出的是未签名 APK：签名配置没有生效（检查 ~/.config/note/android/keystore.properties）"
+[[ -f "$APK_BUILT" ]] || die "找不到 $APK_BUILT"
+
+# ---------- 6. 校验 APK ----------
+BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
+[[ -x "$BT/apksigner" && -x "$BT/aapt2" ]] || die "找不到 apksigner / aapt2：$BT"
+log "apksigner verify"
+"$BT/apksigner" verify --print-certs "$APK_BUILT" >"$WORK/certs.txt" || die "APK 签名校验失败"
+# 只有 v2+ 签名时前缀是「V2 Signer:」，有 v1 时是「Signer #1」；只接受恰好一个签名者
+APK_CERT="$(sed -n 's/^.*[Ss]igner[^:]*: certificate SHA-256 digest: //p' "$WORK/certs.txt" | head -1)"
+[[ -n "$APK_CERT" ]] || die "读不到 APK 证书指纹"
+[[ "$(grep -c 'certificate SHA-256 digest' "$WORK/certs.txt" | tr -d ' ')" -eq 1 ]] || die "APK 签名者数量不是 1"
+[[ "$(printf '%s' "$APK_CERT" | norm_fp)" == "$(printf '%s' "$CERT_FP" | norm_fp)" ]] \
+  || die "APK 证书指纹与 ~/.config/note/android/release.jks 不一致（可能用了 debug 签名）"
+grep -qi 'CN=Android Debug' "$WORK/certs.txt" && die "APK 用的是 debug 证书"
+
+"$BT/aapt2" dump badging "$APK_BUILT" >"$WORK/badging.txt"
+B_NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" "$WORK/badging.txt" | head -1)"
+B_CODE="$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" "$WORK/badging.txt" | head -1)"
+B_MIN="$(sed -n "s/^minSdkVersion:'\([0-9]*\)'.*/\1/p" "$WORK/badging.txt" | head -1)"
+[[ "$B_NAME" == "$VERSION" && "$B_CODE" == "$CODE" ]] \
+  || die "APK 内版本 $B_NAME/$B_CODE 与 release.json $VERSION/$CODE 不一致（--skip-build 时请先完整构建一次）"
+case "$B_MIN" in
+  21) MIN_ANDROID=5.0 ;; 22) MIN_ANDROID=5.1 ;; 23) MIN_ANDROID=6.0 ;; 24) MIN_ANDROID=7.0 ;; 25) MIN_ANDROID=7.1 ;;
+  26) MIN_ANDROID=8.0 ;; 27) MIN_ANDROID=8.1 ;; 28) MIN_ANDROID=9 ;; 29) MIN_ANDROID=10 ;; 30) MIN_ANDROID=11 ;;
+  31) MIN_ANDROID=12 ;; 32) MIN_ANDROID=12L ;; 33) MIN_ANDROID=13 ;; 34) MIN_ANDROID=14 ;; 35) MIN_ANDROID=15 ;;
+  *) die "未知 minSdkVersion：$B_MIN" ;;
+esac
+log "APK 校验通过：${B_NAME}（${B_CODE}），minSdk ${B_MIN}（Android $MIN_ANDROID+），证书 $APK_CERT"
+
+# 签名连续性：本机密钥必须与上次发布的证书一致。换了机器又没恢复备份时，keystore 脚本会生成新密钥，
+# 用它发布的包无法覆盖安装已有用户的应用，这里直接拦下
+if [[ -f "$LAST" ]]; then
+  LAST_CERT="$(jq -r '.apk.cert_sha256 // ""' "$LAST")"
+  if [[ -n "$LAST_CERT" && "$(printf '%s' "$LAST_CERT" | norm_fp)" != "$(printf '%s' "$CERT_FP" | norm_fp)" ]]; then
+    die "签名证书与上次发布的不一致（上次 ${LAST_CERT}，本机 ${CERT_FP}）。请从备份恢复 ~/.config/note/android/，不要用新密钥发布。"
+  fi
+fi
+
+# ---------- 7. Windows 安装包（可选） ----------
+if [[ $BUILD_WIN -eq 1 && $SKIP_BUILD -eq 0 ]]; then
+  [[ -x "$ROOT/apps/desktop/scripts/build-windows.sh" ]] || die "找不到 apps/desktop/scripts/build-windows.sh"
+  log "构建 Windows 安装包（apps/desktop/scripts/build-windows.sh）"
+  "$ROOT/apps/desktop/scripts/build-windows.sh"
+fi
+WIN_SRC="${NOTE_WINDOWS_INSTALLER:-}"
+WIN_SIGNED=0
+if [[ -z "$WIN_SRC" && -d "$ROOT/apps/desktop" ]]; then
+  # 只认 apps/desktop/scripts/build-windows.sh 的产物（它写 run.json 并按签名状态命名）：
+  # 已签名 note-setup-<版本>-x64.exe 优先，其次未签名 note-setup-<版本>-x64-unsigned.exe。
+  # 不再回退到 Tauri 原始 NSIS 产物，免得把未签名包当成正式版发出去。
+  if [[ -f "$ROOT/apps/desktop/dist/note-setup-${VERSION}-x64.exe" ]]; then
+    WIN_SRC="$ROOT/apps/desktop/dist/note-setup-${VERSION}-x64.exe"; WIN_SIGNED=1
+  elif [[ -f "$ROOT/apps/desktop/dist/note-setup-${VERSION}-x64-unsigned.exe" ]]; then
+    WIN_SRC="$ROOT/apps/desktop/dist/note-setup-${VERSION}-x64-unsigned.exe"
+  fi
+elif [[ -n "$WIN_SRC" && "$WIN_SRC" != *-unsigned.exe ]]; then
+  WIN_SIGNED=1
+fi
+if [[ "$WIN_SIGNED" == 0 ]]; then WIN_NAME="note-$VERSION-x64-setup-unsigned.exe"; fi
+if [[ -n "$WIN_SRC" ]]; then
+  [[ -f "$WIN_SRC" ]] || die "NOTE_WINDOWS_INSTALLER 指向的文件不存在：$WIN_SRC"
+  case "$WIN_SRC" in *"$VERSION"*) ;; *) die "Windows 安装包文件名里没有版本号 ${VERSION}，可能是旧产物：$WIN_SRC" ;; esac
+  log "纳入 Windows 安装包：$WIN_SRC"
+else
+  warn "没有找到 $VERSION 的 Windows 安装包（apps/desktop/dist/note-setup-${VERSION}-x64.exe，可先运行 apps/desktop/scripts/build-windows.sh），本次只发布安卓；发布页不显示 Windows 下载"
+fi
+
+# ---------- 8. 生成 dist-release/ ----------
+mkdir -p "$OUT"
+cp -f "$APK_BUILT" "$WORK/$APK_NAME"
+[[ -n "$WIN_SRC" ]] && cp -f "$WIN_SRC" "$WORK/$WIN_NAME"
+APK_SHA="$(sha256 "$WORK/$APK_NAME")"
+
+if [[ -f "$LAST" && "$(jq -r '.version' "$LAST")" == "$VERSION" ]]; then
+  OLD_SHA="$(jq -r '.apk.sha256 // ""' "$LAST")"
+  if [[ -n "$OLD_SHA" && "$OLD_SHA" != "$APK_SHA" ]]; then
+    if [[ $UPLOAD -eq 1 ]]; then
+      die "版本 $VERSION 已发布过且安装包内容不同。同一个版本号不能换包（用户无法覆盖安装），请在 release.json 升版本。"
+    fi
+    warn "本地已有 $VERSION 的不同构建，将覆盖本地产物（未上传，不影响用户）"
+  fi
+fi
+
+export RELEASE_JSON OUT_MANIFEST="$WORK/manifest.json" LAST_MANIFEST="$LAST" AVAILABLE_FILES="$AVAILABLE"
+APK_BYTES="$(fsize "$WORK/$APK_NAME")"
+export APK_FILE="$APK_NAME" APK_BYTES APK_SHA256="$APK_SHA" APK_VERSION_CODE="$B_CODE" \
+  APK_MIN_SDK="$B_MIN" APK_MIN_ANDROID="$MIN_ANDROID" APK_CERT_SHA256="$CERT_FP"
+if [[ -n "$WIN_SRC" ]]; then
+  WIN_BYTES="$(fsize "$WORK/$WIN_NAME")"
+  WIN_SHA256="$(sha256 "$WORK/$WIN_NAME")"
+  export WIN_FILE="$WIN_NAME" WIN_BYTES WIN_SHA256 WIN_SIGNED
+else
+  unset WIN_FILE WIN_BYTES WIN_SHA256 || true
+fi
+KEEP="$(node "$ROOT/scripts/release-manifest.mjs")"
+node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/index.html" >/dev/null
+
+# SHA256SUMS：本次新安装包，供远端校验
+SUM_FILES="$APK_NAME"
+[[ -n "$WIN_SRC" ]] && SUM_FILES="$SUM_FILES $WIN_NAME"
+# shellcheck disable=SC2086  # 文件名不含空格
+( cd "$WORK" && shasum -a 256 $SUM_FILES >SHA256SUMS )
+
+# 本地产物：先放安装包，最后替换 manifest 和页面；删掉不再引用的旧安装包
+mv -f "$WORK/$APK_NAME" "$OUT/$APK_NAME"
+[[ -n "$WIN_SRC" ]] && mv -f "$WORK/$WIN_NAME" "$OUT/$WIN_NAME"
+cp -f "$WORK/SHA256SUMS" "$OUT/SHA256SUMS"
+mv -f "$WORK/manifest.json" "$OUT/manifest.json"
+mv -f "$WORK/index.html" "$OUT/index.html"
+for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe; do
+  [[ -e "$f" ]] || continue
+  b="$(basename "$f")"
+  if ! printf '%s\n' "$KEEP" | grep -qxF "$b"; then
+    log "删除本地旧安装包 $b"
+    rm -f "$f"
+  fi
+done
+log "本地产物：$OUT"
+( cd "$OUT" && ls -l | sed 1d >&2 )
+
+# ---------- 9. 上传（可选） ----------
+if [[ $UPLOAD -eq 0 ]]; then
+  log "完成（未上传）。预览：cd dist-release && python3 -m http.server；上传：scripts/release-clients.sh --upload --skip-build"
+  exit 0
+fi
+
+TS="$(date +%Y%m%d-%H%M%S)"
+STAGE="$REMOTE_DIR/.staging-$TS"
+UPLOAD_FILES="$APK_NAME manifest.json index.html SHA256SUMS"
+[[ -n "$WIN_SRC" ]] && UPLOAD_FILES="$WIN_NAME $UPLOAD_FILES"
+log "上传到 $STAGE"
+# shellcheck disable=SC2086
+COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$OUT" $UPLOAD_FILES \
+  | remote "$SUDO mkdir -p '$STAGE' && $SUDO tar -xzf - -C '$STAGE'"
+
+log "远端校验并切换"
+KEEP_SP="$(printf '%s' "$KEEP" | tr '\n' ' ')"   # 文件名只含 [A-Za-z0-9._-]，可安全放进单引号
+remote "$SUDO bash -s -- '$REMOTE_DIR' '$STAGE' '$KEEP_SP'" <<'REMOTE' || die "远端切换失败：安装包放入前出错时线上保持原样；staging 已清理"
+set -euo pipefail
+DIR="$1"; STAGE="$2"; KEEP="$3"
+trap 'rm -rf -- "$STAGE"' EXIT
+say() { printf '[remote] %s\n' "$*"; }
+sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
+
+cd "$STAGE"
+while read -r want name; do
+  [[ -n "$name" ]] || continue
+  name="${name#\*}"
+  got="$(sum "$name")"
+  [[ "$got" == "$want" ]] || { echo "[remote] $name 校验失败：$got ≠ $want" >&2; exit 1; }
+  say "校验通过 $name"
+done <SHA256SUMS
+[[ -s manifest.json && -s index.html ]] || { echo "[remote] 缺少 manifest.json 或 index.html" >&2; exit 1; }
+
+chmod 755 "$DIR"
+# 服务以 note 用户运行（deploy/README.md）；以 root 执行时把文件交给 note
+OWNER=""
+if [[ "$(id -u)" == 0 ]] && id note >/dev/null 2>&1; then OWNER=note:note; fi
+[[ -n "$OWNER" ]] && chown "$OWNER" "$DIR" ./*
+# 1) 先放安装包（同一文件系统内 mv 是原子重命名）。已存在同名文件时必须内容一致
+while read -r want name; do
+  [[ -n "$name" ]] || continue
+  name="${name#\*}"
+  if [[ -e "$DIR/$name" ]]; then
+    [[ "$(sum "$DIR/$name")" == "$want" ]] || { echo "[remote] 线上已有不同内容的 ${name}，拒绝覆盖" >&2; exit 1; }
+    say "已存在且一致 $name"
+  else
+    chmod 644 "$name"
+    mv -f "$name" "$DIR/$name"
+    say "放入 $name"
+  fi
+done <SHA256SUMS
+# 2) 引用的上一版本安装包必须在线上
+for f in $KEEP; do
+  [[ -e "$DIR/$f" ]] || { echo "[remote] manifest 引用的 $f 不在线上" >&2; exit 1; }
+done
+# 3) 最后替换数据与页面
+chmod 644 manifest.json index.html
+mv -f manifest.json "$DIR/manifest.json"
+mv -f index.html "$DIR/index.html"
+say "已切换 manifest.json 与 index.html"
+# 4) 只保留当前和上一个版本的安装包
+for f in "$DIR"/note-*.apk "$DIR"/note-*-setup*.exe; do
+  [[ -e "$f" ]] || continue
+  b="$(basename "$f")"
+  keep=0
+  for k in $KEEP; do [[ "$k" == "$b" ]] && keep=1; done
+  if [[ $keep -eq 0 ]]; then rm -f -- "$f"; say "删除旧安装包 $b"; fi
+done
+rm -f -- "$DIR/SHA256SUMS"
+# 清理以前失败留下的 staging（超过 1 天）
+find "$DIR" -maxdepth 1 -name '.staging-*' -type d -mtime +0 -exec rm -rf {} + 2>/dev/null || true
+say "完成"
+REMOTE
+
+log "已发布 $VERSION"
+if command -v curl >/dev/null; then
+  ONLINE="$(curl -fsS --max-time 10 "${PUBLIC_URL}manifest.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)"
+  if [[ "$ONLINE" == "$VERSION" ]]; then
+    log "线上 ${PUBLIC_URL}manifest.json 已是 $VERSION"
+  else
+    warn "线上 ${PUBLIC_URL}manifest.json 读到的版本是「${ONLINE:-读取失败}」，请检查服务端下载目录路由"
+  fi
+fi

@@ -147,7 +147,7 @@ API 令牌放在 `~/.config/note/config.json`（权限 600，也可用环境变�
 
 | 目录 | 内容 |
 |---|---|
-| `apps/server-rs` | Rust（axum + rusqlite/FTS5），交叉编译为静态二进制，systemd 运行（2026-12-06 用户决定服务端改用 Rust；Node 版 `apps/server` 作为对照实现，Rust 版验收后移除） |
+| `apps/server` | Rust（axum + rusqlite/FTS5），交叉编译为静态二进制，systemd 运行（2026-12-06 起由 Node 改写为 Rust，Node 版已在验收后删除） |
 | `apps/web` | React + Vite + TipTap，基础路径 `/note/`，同时作为安卓壳的资源 |
 | `apps/mobile` | Capacitor 安卓壳和 `ShareReceiver` 原生插件 |
 | `packages/agent` | 接口客户端、`note` CLI、`note-mcp` |

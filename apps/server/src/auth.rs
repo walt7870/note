@@ -1,0 +1,332 @@
+//! 认证：scrypt 密码校验、令牌（数据库只存 SHA-256）、登录限速。
+//! 密码哈希格式与 Node 版相同：`scrypt$N$r$p$盐$哈希`（盐和哈希为无填充 base64url），两边互相可校验。
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use subtle::ConstantTimeEq;
+
+use crate::errors::ApiResult;
+use crate::jsutil::{iso, now_iso, now_ms, parse_iso_ms};
+use crate::types::SCOPES;
+use crate::ulid::ulid;
+
+/// scrypt 计算允许的最大内存（与 Node 版 maxmem 相同）。
+const SCRYPT_MAXMEM: u64 = 256 * 1024 * 1024;
+
+/// 宽松的 base64url 解码（兼容带填充或标准 base64 字符的写法）。
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    let cleaned: String = s
+        .chars()
+        .filter(|c| *c != '=')
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            other => other,
+        })
+        .collect();
+    URL_SAFE_NO_PAD.decode(cleaned.as_bytes()).ok()
+}
+
+fn scrypt_raw(
+    password: &[u8],
+    salt: &[u8],
+    n: u64,
+    r: u32,
+    p: u32,
+    out: &mut [u8],
+) -> Result<(), String> {
+    if n < 2 || !n.is_power_of_two() {
+        return Err("N 必须是大于 1 的 2 的幂".into());
+    }
+    if 128u64.saturating_mul(n).saturating_mul(r as u64) > SCRYPT_MAXMEM {
+        return Err("scrypt 参数所需内存超过上限".into());
+    }
+    let params = scrypt::Params::new(n.trailing_zeros() as u8, r, p).map_err(|e| e.to_string())?;
+    scrypt::scrypt(password, salt, &params, out).map_err(|e| e.to_string())
+}
+
+/// 生成可放进 NOTE_PASSWORD_HASH 的字符串：scrypt$N$r$p$盐$哈希（base64url）。
+pub fn hash_password(password: &str) -> Result<String, String> {
+    let (n, r, p) = (32768u64, 8u32, 1u32);
+    let mut salt = [0u8; 16];
+    getrandom::fill(&mut salt).map_err(|e| e.to_string())?;
+    let mut key = [0u8; 64];
+    scrypt_raw(password.as_bytes(), &salt, n, r, p, &mut key)?;
+    Ok(format!(
+        "scrypt${n}${r}${p}${}${}",
+        URL_SAFE_NO_PAD.encode(salt),
+        URL_SAFE_NO_PAD.encode(key)
+    ))
+}
+
+/// 校验密码。格式不对、参数非法都返回 false。CPU 密集，调用方应放在阻塞线程中执行。
+pub fn verify_password(password: &str, stored: &str) -> bool {
+    let parts: Vec<&str> = stored.split('$').collect();
+    if parts.len() != 6 || parts[0] != "scrypt" {
+        return false;
+    }
+    let num = |s: &str| -> Option<u64> {
+        let v = crate::jsutil::js_number(s);
+        (v.is_finite() && v.fract() == 0.0 && v > 0.0 && v < 4_294_967_296.0).then_some(v as u64)
+    };
+    let (Some(n), Some(r), Some(p)) = (num(parts[1]), num(parts[2]), num(parts[3])) else {
+        return false;
+    };
+    let (Some(salt), Some(expected)) = (b64url_decode(parts[4]), b64url_decode(parts[5])) else {
+        return false;
+    };
+    if expected.is_empty() {
+        return false;
+    }
+    let mut key = vec![0u8; expected.len()];
+    if scrypt_raw(password.as_bytes(), &salt, n, r as u32, p as u32, &mut key).is_err() {
+        return false;
+    }
+    key.ct_eq(&expected).into()
+}
+
+pub fn sha256_hex(s: &str) -> String {
+    let d = Sha256::digest(s.as_bytes());
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn parse_scopes(raw: &str) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in raw
+        .split(',')
+        .map(crate::jsutil::js_trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !SCOPES.contains(&s) {
+            return Err(format!("未知 scope：{s}（可选 {}）", SCOPES.join(",")));
+        }
+        if !out.iter().any(|x| x == s) {
+            out.push(s.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// admin 视为拥有全部权限；其余 scope 需显式授予。
+pub fn has_scope(scopes: &[String], need: &str) -> bool {
+    scopes.iter().any(|s| s == need || s == "admin")
+}
+
+#[derive(Debug, Clone)]
+pub struct TokenRecord {
+    pub id: String,
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub kind: String,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+    pub last_used_at: Option<String>,
+    pub revoked_at: Option<String>,
+}
+
+fn record_from_row(r: &rusqlite::Row) -> rusqlite::Result<TokenRecord> {
+    let scopes: String = r.get(2)?;
+    Ok(TokenRecord {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        scopes: scopes
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect(),
+        kind: r.get(3)?,
+        created_at: r.get(4)?,
+        expires_at: r.get(5)?,
+        last_used_at: r.get(6)?,
+        revoked_at: r.get(7)?,
+    })
+}
+
+const TOKEN_COLS: &str = "id, name, scopes, kind, created_at, expires_at, last_used_at, revoked_at";
+
+pub struct CreatedToken {
+    pub id: String,
+    pub token: String,
+    pub scopes: Vec<String>,
+    pub expires_at: Option<String>,
+}
+
+pub fn create_token(
+    c: &Connection,
+    name: &str,
+    scopes: &[String],
+    kind: &str,
+    ttl_days: Option<i64>,
+) -> ApiResult<CreatedToken> {
+    let id = ulid();
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(crate::errors::ApiError::internal)?;
+    let token = format!("note_{}", URL_SAFE_NO_PAD.encode(bytes));
+    let expires = ttl_days.map(|d| iso(chrono::Utc::now() + chrono::Duration::days(d)));
+    c.execute(
+        "INSERT INTO tokens (id, name, token_hash, scopes, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![id, name, sha256_hex(&token), scopes.join(","), kind, now_iso(), expires],
+    )?;
+    Ok(CreatedToken {
+        id,
+        token,
+        scopes: scopes.to_vec(),
+        expires_at: expires,
+    })
+}
+
+pub fn verify_token(c: &Connection, token: &str) -> ApiResult<Option<TokenRecord>> {
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let row = c
+        .query_row(
+            &format!("SELECT {TOKEN_COLS} FROM tokens WHERE token_hash = ?"),
+            [sha256_hex(token)],
+            record_from_row,
+        )
+        .optional()?;
+    let Some(rec) = row else { return Ok(None) };
+    if rec.revoked_at.is_some() {
+        return Ok(None);
+    }
+    let now = now_ms();
+    if let Some(exp) = rec.expires_at.as_deref().and_then(parse_iso_ms) {
+        if exp < now {
+            return Ok(None);
+        }
+    }
+    // 每分钟最多记录一次最近使用时间，减少写入
+    let stale = match rec.last_used_at.as_deref().and_then(parse_iso_ms) {
+        Some(t) => now - t > 60_000,
+        None => true,
+    };
+    if stale {
+        c.execute(
+            "UPDATE tokens SET last_used_at = ? WHERE id = ?",
+            params![now_iso(), rec.id],
+        )?;
+    }
+    Ok(Some(rec))
+}
+
+pub fn list_tokens(c: &Connection) -> ApiResult<Vec<TokenRecord>> {
+    Ok(c.prepare(&format!(
+        "SELECT {TOKEN_COLS} FROM tokens ORDER BY created_at"
+    ))?
+    .query_map([], record_from_row)?
+    .collect::<Result<_, _>>()?)
+}
+
+pub fn revoke_token(c: &Connection, id: &str) -> ApiResult<bool> {
+    let n = c.execute(
+        "UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+        params![now_iso(), id],
+    )?;
+    Ok(n > 0)
+}
+
+/// 按键（IP）限速：窗口内失败次数达到上限后拒绝。进程内存保存，访问时顺带清理。
+pub struct RateLimiter {
+    limit: usize,
+    window_ms: i64,
+    hits: Mutex<HashMap<String, Vec<i64>>>,
+}
+
+impl RateLimiter {
+    pub fn new(limit: usize, window_ms: i64) -> Self {
+        RateLimiter {
+            limit,
+            window_ms,
+            hits: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn recent(map: &mut HashMap<String, Vec<i64>>, key: &str, now: i64, window: i64) -> Vec<i64> {
+        let list: Vec<i64> = map
+            .get(key)
+            .map(|l| l.iter().copied().filter(|t| now - t < window).collect())
+            .unwrap_or_default();
+        if list.is_empty() {
+            map.remove(key);
+        } else {
+            map.insert(key.to_string(), list.clone());
+        }
+        list
+    }
+
+    /// 返回距离可再次尝试的秒数；0 表示允许。
+    pub fn retry_after_at(&self, key: &str, now: i64) -> i64 {
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let list = Self::recent(&mut map, key, now, self.window_ms);
+        if list.len() < self.limit {
+            return 0;
+        }
+        (list[0] + self.window_ms - now + 999).div_euclid(1000)
+    }
+
+    pub fn retry_after(&self, key: &str) -> i64 {
+        self.retry_after_at(key, now_ms())
+    }
+
+    pub fn record_at(&self, key: &str, now: i64) {
+        let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        let mut list = Self::recent(&mut map, key, now, self.window_ms);
+        list.push(now);
+        map.insert(key.to_string(), list);
+        if map.len() > 10_000 {
+            let keys: Vec<String> = map.keys().cloned().collect();
+            for k in keys {
+                Self::recent(&mut map, &k, now, self.window_ms);
+                if map.len() <= 5_000 {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub fn record(&self, key: &str) {
+        self.record_at(key, now_ms())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_roundtrip() {
+        let h = hash_password("正确的密码").unwrap();
+        let re = regex::Regex::new(r"^scrypt\$\d+\$\d+\$\d+\$[\w-]+\$[\w-]+$").unwrap();
+        assert!(re.is_match(&h), "{h}");
+        assert!(verify_password("正确的密码", &h));
+        assert!(!verify_password("错误", &h));
+        assert!(!verify_password("x", "garbage"));
+        assert!(!verify_password("x", "scrypt$3$8$1$AAAA$AAAA"));
+        assert!(!verify_password("x", "scrypt$1073741824$8$1$AAAA$AAAA"));
+    }
+
+    #[test]
+    fn scopes() {
+        assert!(parse_scopes("read,root").is_err());
+        assert_eq!(
+            parse_scopes("read, usage,read").unwrap(),
+            vec!["read", "usage"]
+        );
+        assert!(has_scope(&["admin".into()], "write"));
+        assert!(!has_scope(&["read".into(), "usage".into()], "write"));
+    }
+
+    #[test]
+    fn limiter_window() {
+        let l = RateLimiter::new(2, 1000);
+        l.record_at("a", 0);
+        l.record_at("a", 10);
+        assert!(l.retry_after_at("a", 20) > 0);
+        assert_eq!(l.retry_after_at("a", 1500), 0);
+    }
+}

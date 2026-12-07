@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "主窗口，只授予 Web 层读取应用版本号的权限（apps/web 的更新提示用 plugin:app|version 与发布页 manifest.json 比较）。托盘、快捷键、单实例、窗口状态和外链打开都在 Rust 侧完成，前端没有 opener 权限：外链经导航拦截交给系统浏览器。",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["core:app:allow-version"]
+}

@@ -1,5 +1,6 @@
 # 放到服务器 /etc/cron.d/note-backup（属主 root，权限 644）。
-# 每天 03:30 在容器内执行在线备份，写到 /var/lib/note/backups/，保留 14 天。
+# 每天 03:30 在线备份数据库到 /var/lib/note/backups/，保留 14 天。
+# backup.sh 内部用 runuser 以 note 用户运行 note-server，避免产生 root 属主的数据库文件。
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 30 3 * * * root /opt/note/current/deploy/backup.sh >> /var/log/note-backup.log 2>&1

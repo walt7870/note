@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B 纸感阅读：桌面三栏</title>
+<link rel="stylesheet" href="../shared/devices.css">
+<link rel="stylesheet" href="style.css">
+<script src="../shared/icons.js"></script>
+</head>
+<body class="stage">
+<div class="laptop">
+  <div class="laptop-lid">
+    <div class="laptop-screen screen">
+      <div class="app">
+        <nav class="side" aria-label="主导航">
+          <div class="brand">笔记</div>
+          <a class="nav" href="#"><i data-i="inbox" data-s="16"></i><span class="t">收件箱</span><span class="count">11</span></a>
+          <a class="nav" href="#"><i data-i="pen-line" data-s="16"></i><span class="t">速记</span></a>
+          <a class="nav" href="#"><i data-i="search" data-s="16"></i><span class="t">搜索</span><kbd class="kbd" aria-label="快捷键 Command K">⌘K</kbd></a>
+          <a class="nav" href="#"><i data-i="share-2" data-s="16"></i><span class="t">保存分享</span></a>
+          <div class="side-h">知识库<button class="icon-btn" aria-label="新建知识库"><i data-i="plus" data-s="15"></i></button></div>
+          <a class="nav is-on" href="#" aria-current="page"><i data-i="book-open" data-s="16"></i><span class="t">推理加速</span><span class="count">12</span></a>
+          <a class="nav" href="#"><i data-i="book-open" data-s="16"></i><span class="t">博客选题</span><span class="count">5</span></a>
+          <a class="nav" href="#"><i data-i="book-open" data-s="16"></i><span class="t">声学与语音识别课程笔记</span><span class="count">8</span></a>
+          <div class="side-h">标签</div>
+          <a class="nav" href="#"><i data-i="hash" data-s="16"></i><span class="t">kv-cache</span><span class="count">6</span></a>
+          <a class="nav" href="#"><i data-i="hash" data-s="16"></i><span class="t">推理</span><span class="count">9</span></a>
+          <a class="nav" href="#"><i data-i="hash" data-s="16"></i><span class="t">待读</span><span class="count">4</span></a>
+          <div class="side-foot"><a class="nav" href="#"><i data-i="settings" data-s="16"></i><span class="t">设置</span></a></div>
+        </nav>
+
+        <section class="tree-pane" aria-label="文档树">
+          <div class="pane-head"><h2>推理加速</h2><button class="icon-btn" aria-label="在本知识库中筛选"><i data-i="list-filter" data-s="16"></i></button></div>
+          <p class="pane-sub">模型推理与显存优化，12 篇</p>
+          <ul class="tree">
+            <li><a class="folder" href="#"><i data-i="chevron-down" data-s="14"></i>基础概念</a>
+              <ul>
+                <li><a class="node is-on" href="#" aria-current="page"><span class="t">KV Cache 学习笔记</span></a></li>
+                <li><a class="node is-hover" href="#"><span class="t">Attention 计算量推导</span><span class="row-acts"><span class="mini" aria-hidden="true" title="在此文档下新建"><i data-i="plus" data-s="14"></i></span><span class="mini" aria-hidden="true" title="更多操作"><i data-i="ellipsis" data-s="14"></i></span></span></a></li>
+              </ul>
+            </li>
+            <li><a class="folder" href="#"><i data-i="chevron-down" data-s="14"></i>系统实现</a>
+              <ul>
+                <li><a class="node" href="#"><span class="t">PagedAttention 与显存分页</span></a></li>
+                <li><a class="node" href="#"><span class="t">Prefix Caching 实测记录</span></a></li>
+                <li><a class="node" href="#"><span class="t">vLLM 调度器源码阅读：从 add_request 到 step 的完整路径</span></a></li>
+              </ul>
+            </li>
+            <li><a class="folder" href="#"><i data-i="chevron-right" data-s="14"></i>量化</a></li>
+            <li><a class="node" href="#"><i data-i="file-text" data-s="15"></i><span class="t">投机解码速记</span></a></li>
+            <li><a class="node" href="#"><i data-i="link" data-s="15"></i><span class="t">【硬核】从零实现 PagedAttention</span></a></li>
+            <li><a class="node" href="#"><i data-i="file-text" data-s="15"></i><span class="t">阅读清单</span></a></li>
+          </ul>
+          <div class="pane-actions">
+            <button class="btn"><i data-i="file-plus" data-s="15"></i>新建文档</button>
+            <button class="btn quiet"><i data-i="folder-plus" data-s="15"></i>新建目录</button>
+          </div>
+        </section>
+
+        <main class="doc">
+          <div class="doc-bar">
+            <div class="crumb">推理加速 / 基础概念</div>
+            <span class="saved"><i data-i="check" data-s="14"></i>已保存</span>
+            <button class="btn"><i data-i="square-pen" data-s="15"></i>编辑</button>
+            <button class="icon-btn" aria-label="移动到"><i data-i="folder-input" data-s="17"></i></button>
+            <button class="icon-btn" aria-label="更多操作"><i data-i="ellipsis" data-s="18"></i></button>
+          </div>
+          <div class="doc-body">
+            <article class="article">
+              <h1>KV Cache 学习笔记</h1>
+              <div class="meta"><span>更新于今天 14:32</span><span class="num">2,316 字，约 7 分钟读完</span><span class="tagtxt">#kv-cache</span><span class="tagtxt">#推理</span></div>
+              <div class="prose">
+                <h2 id="why">为什么需要 KV Cache</h2>
+                <p>自回归生成时，每一步都要用到前面所有 token 的 Key 和 Value。KV Cache 把算过的 K、V 留在显存里，下一步只算新 token，代价是显存随上下文长度线性增长。</p>
+                <h2 id="size">显存怎么估</h2>
+                <p>每个 token 占用 = 2（K 和 V）× 层数 × KV 头数 × 头维度 × 字节数，FP16 取 2 字节。用 <code>kv_bytes_per_token</code> 算几个常见模型：</p>
+                <div class="codeblock"><div class="code-h"><span>Python</span><button class="code-copy" aria-label="复制代码"><i data-i="copy" data-s="14"></i>复制</button></div><pre><code><span class="tk">def</span> kv_bytes_per_token(layers, kv_heads, head_dim, dtype_bytes=<span class="tn">2</span>):
+    <span class="tk">return</span> <span class="tn">2</span> * layers * kv_heads * head_dim * dtype_bytes
+
+kv_bytes_per_token(<span class="tn">32</span>, <span class="tn">8</span>, <span class="tn">128</span>)  <span class="tc"># 131072 B，约 128 KB</span></code></pre></div>
+                <div class="table-wrap"><table>
+                  <thead><tr><th>模型</th><th class="r">层数</th><th class="r">KV 头</th><th class="r">每 token</th><th class="r">8K 上下文</th></tr></thead>
+                  <tbody>
+                    <tr><td>Llama-3-8B</td><td class="r">32</td><td class="r">8</td><td class="r">128 KB</td><td class="r">1 GB</td></tr>
+                    <tr><td>Llama-3-70B</td><td class="r">80</td><td class="r">8</td><td class="r">320 KB</td><td class="r">2.5 GB</td></tr>
+                    <tr><td>Qwen2.5-7B</td><td class="r">28</td><td class="r">4</td><td class="r">56 KB</td><td class="r">448 MB</td></tr>
+                  </tbody>
+                </table></div>
+                <blockquote><p>显存不是被模型权重吃掉的，是被 KV Cache 吃掉的。</p><cite>B站《从零实现 PagedAttention》</cite></blockquote>
+                <h2 id="save">省显存的几条路</h2>
+                <ol>
+                  <li><b>GQA / MQA</b>：减少 KV 头数，32 头降到 8 头，缓存缩到 1/4。</li>
+                  <li><b>分页管理</b>：按块分配，<mark>浪费从 60% 以上降到 4% 以内</mark>。</li>
+                  <li><b>KV 量化</b>：FP8 或 INT4 存储，配合逐通道 scale。</li>
+                </ol>
+              </div>
+            </article>
+            <nav class="toc" aria-label="本页目录">
+              <h3>本页目录</h3>
+              <a class="is-on" href="#why">为什么需要 KV Cache</a>
+              <a href="#size">显存怎么估</a>
+              <a href="#save">省显存的几条路</a>
+            </nav>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+  <div class="laptop-base"></div>
+</div>
+<p class="stage-note">B 纸感阅读：电脑 1440 × 900，默认阅读态（点「编辑」进入编辑，格式工具栏只在编辑时出现），右侧本页目录 「Attention 计算量推导」一行展示悬停态（出现新建与更多操作）。</p>
+</body>
+</html>

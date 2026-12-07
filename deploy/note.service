@@ -1,0 +1,73 @@
+# note 笔记服务（Rust 版 note-server）。
+# 由 deploy.sh 安装到 /etc/systemd/system/note.service（每次部署比对，有变化才覆盖并 daemon-reload）。
+#
+# 环境变量读取顺序（后读的覆盖先读的）：
+#   1. /etc/note/note.env              密码哈希、BASE_PATH、CORS、分类服务密钥等，权限 600，属主 root；
+#   2. /opt/note/current/deploy/note.systemd.env
+#                                       随 release 发布，固定 HOST/PORT/NOTE_DATA_DIR/WEB_DIST。
+#      服务器上旧的 note.env 里还有 docker 时代的 HOST=0.0.0.0、NOTE_DATA_DIR=/data，
+#      由第 2 个文件覆盖，不用手工删（删掉也可以）。
+# 注意：EnvironmentFile 会覆盖同名的 Environment=，所以固定值不写在本文件的 Environment= 里。
+
+[Unit]
+Description=note 个人笔记服务
+Documentation=file:///opt/note/current/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=note
+Group=note
+EnvironmentFile=/etc/note/note.env
+EnvironmentFile=/opt/note/current/deploy/note.systemd.env
+ExecStart=/opt/note/current/bin/note-server serve
+WorkingDirectory=/var/lib/note
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+
+# 数据目录 /var/lib/note：不存在时由 systemd 创建并设为 note:note、700
+StateDirectory=note
+StateDirectoryMode=0700
+UMask=0077
+
+# 低内存机器：常驻约 10–20 MB，并发登录时 scrypt 最多 2×32 MB
+MemoryHigh=192M
+MemoryMax=256M
+TasksMax=64
+LimitNOFILE=4096
+
+# 加固
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/note
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# 被过滤的系统调用返回 EPERM，而不是直接杀死进程
+SystemCallErrorNumber=EPERM
+# 来源补全和分类服务需要访问外网，不能设 PrivateNetwork / IPAddressDeny
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

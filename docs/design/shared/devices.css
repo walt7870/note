@@ -1,0 +1,74 @@
+/* 样稿展示台：设备外框。只负责“框”，不参与各方向的设计变量。 */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.stage {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 32px 24px 28px;
+  background: #e7e8ea;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
+  color: #3b3f45;
+}
+html[data-theme='dark'] body.stage { background: #0e0f11; color: #a3a8af; }
+.stage-note { max-width: 1440px; margin: 0; text-align: center; }
+
+/* 笔记本：屏幕 1440 × 900 CSS px */
+.laptop { display: flex; flex-direction: column; align-items: center; }
+.laptop-lid {
+  padding: 18px 18px 22px;
+  border-radius: 22px 22px 6px 6px;
+  background: #1d1e20;
+  box-shadow: inset 0 0 0 1px #3a3c40, 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+.laptop-screen { width: 1440px; height: 900px; overflow: hidden; border-radius: 4px; position: relative; }
+.laptop-base {
+  width: 1600px; height: 22px;
+  border-radius: 0 0 18px 18px;
+  background: linear-gradient(#cfd1d4, #a9acb1);
+  position: relative;
+}
+.laptop-base::before { content: ''; position: absolute; left: 50%; top: 0; width: 180px; height: 8px; margin-left: -90px; border-radius: 0 0 8px 8px; background: #9a9da2; }
+html[data-theme='dark'] .laptop-base { background: linear-gradient(#45474b, #2b2d30); }
+html[data-theme='dark'] .laptop-base::before { background: #232427; }
+
+/* 手机：屏幕 390 × 844 CSS px，顶部状态栏 47px，底部安全区 34px */
+.phone {
+  padding: 14px;
+  border-radius: 62px;
+  background: #1d1e20;
+  box-shadow: inset 0 0 0 2px #45474b, 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+.phone-screen {
+  width: 390px; height: 844px;
+  border-radius: 48px;
+  overflow: hidden;
+  position: relative;
+  --safe-top: 47px;
+  --safe-bottom: 34px;
+}
+.phone-status {
+  position: absolute; inset: 0 0 auto 0; height: 47px; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 30px 0 36px;
+  font: 600 16px/1 -apple-system, 'SF Pro Text', 'PingFang SC', sans-serif;
+  pointer-events: none;
+}
+.phone-status .sys { display: flex; gap: 6px; align-items: center; }
+.phone-status .bat { width: 25px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; opacity: .9; position: relative; }
+.phone-status .bat::after { content: ''; position: absolute; inset: 1.5px 5px 1.5px 1.5px; background: currentColor; border-radius: 1.5px; }
+.phone-status .sig { display: flex; gap: 2px; align-items: flex-end; height: 12px; }
+.phone-status .sig b { width: 3px; background: currentColor; border-radius: 1px; }
+.phone-island { position: absolute; top: 11px; left: 50%; width: 120px; height: 34px; margin-left: -60px; border-radius: 20px; background: #000; z-index: 31; }
+.phone-home { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; z-index: 31; background: currentColor; opacity: .85; pointer-events: none; }
+
+.ic { flex: none; display: block; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.phone-screen.long { height: auto; min-height: 844px; }
+.phone-screen.long > .dl { position: relative; inset: auto; }
+.only-empty { display: none; }
+html[data-state='empty'] .only-empty { display: inline; }
+html[data-state='empty'] .not-empty { display: none; }

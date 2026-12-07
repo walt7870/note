@@ -1,0 +1,30 @@
+[package]
+name = "note-desktop"
+# 版本号以 tauri.conf.json 为准（构建脚本会用 release.json 覆盖），这里只是 Cargo 必填项
+version = "0.1.0"
+description = "笔记 桌面客户端（Tauri 壳，复用 apps/web）"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "note_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-global-shortcut = "2.4"
+tauri-plugin-window-state = "2.5"
+tauri-plugin-opener = "2.7"
+url = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>C 柔和层次：手机收件箱</title>
+<link rel="stylesheet" href="../shared/devices.css">
+<link rel="stylesheet" href="style.css">
+<script src="../shared/icons.js"></script>
+</head>
+<body class="stage">
+<div class="phone">
+  <div class="phone-screen screen">
+    <div class="phone-island"></div>
+    <div class="phone-status"><span>9:41</span><span class="sys"><span class="sig"><b style="height:4px"></b><b style="height:6px"></b><b style="height:9px"></b><b style="height:12px"></b></span><span class="bat"></span></span></div>
+    <div class="m">
+      <header class="m-head">
+        <div class="m-title">
+          <h1>收件箱</h1>
+          <button class="icon-btn" aria-label="多选"><i data-i="list-checks" data-s="20"></i></button>
+          <button class="icon-btn" aria-label="粘贴链接"><i data-i="link" data-s="20"></i></button>
+        </div>
+        <p class="m-sub">11 条待整理</p>
+        <div class="seg" role="tablist" aria-label="按来源筛选">
+          <button class="sc is-on" role="tab" aria-selected="true">全部 <span class="n">11</span></button>
+          <button class="sc" role="tab">小红书 <span class="n">3</span></button>
+          <button class="sc" role="tab">公众号 <span class="n">4</span></button>
+          <button class="sc" role="tab">B站 <span class="n">2</span></button>
+          <button class="sc" role="tab">速记 <span class="n">2</span></button>
+        </div>
+      </header>
+      <div class="m-body">
+        <div class="empty">
+          <span class="empty-ic"><i data-i="inbox" data-s="28" data-w="1.5"></i></span>
+          <p class="empty-t">收件箱清空了</p>
+          <p class="empty-d">在其他应用里点「分享」选择笔记，或复制链接后回到这里粘贴。</p>
+          <button class="btn primary empty-btn"><i data-i="clipboard-paste" data-s="18"></i>粘贴链接</button>
+          <a class="empty-link" href="#">写一条速记</a>
+        </div>
+                <div class="group-h">小红书</div>
+        <div class="card-list">
+          <a class="citem" href="#"><span class="tile t-xhs"><i data-i="star" data-s="18"></i></span><span class="main"><span class="title">大模型推理优化的 7 个技巧，看完显存省一半</span><span class="info"><span class="by">算法小鹿</span><time>2 小时前</time></span></span></a>
+          <a class="citem" href="#"><span class="tile t-xhs"><i data-i="star" data-s="18"></i></span><span class="main"><span class="title">手把手：用 Zotero + 笔记搭一套论文阅读流</span><span class="info"><span class="by">读博的阿麦</span><time>昨天</time></span></span></a>
+        </div>
+        <div class="group-h">公众号</div>
+        <div class="card-list">
+          <a class="citem" href="#"><span class="tile t-gzh"><i data-i="file-text" data-s="18"></i></span><span class="main"><span class="title">为什么你的 RAG 召回率上不去？从分块策略、向量模型到重排的完整排查清单</span><span class="info"><span class="by">深度学习工程笔记</span><time>昨天</time></span></span></a>
+          <a class="citem" href="#"><span class="tile t-gzh"><i data-i="file-text" data-s="18"></i></span><span class="main"><span class="title">vLLM 源码阅读（三）：Block Manager 怎么分配显存</span><span class="info"><span class="by">推理系统漫谈</span><time>12月3日</time></span></span></a>
+        </div>
+        <div class="group-h">B站</div>
+        <div class="card-list">
+          <a class="citem" href="#"><span class="tile t-bili"><i data-i="monitor" data-s="18"></i></span><span class="main"><span class="title">【硬核】从零实现 PagedAttention：KV Cache 分页管理详解</span><span class="info"><span class="by">视频 38:12</span><time>3 天前</time></span></span></a>
+        </div>
+      </div>
+      <div class="dock">
+        <nav aria-label="主导航">
+          <a class="tab is-on" href="#" aria-current="page"><i data-i="inbox" data-s="22"></i>收件箱<span class="badge">11</span></a>
+          <a class="tab" href="#"><i data-i="pen-line" data-s="22"></i>速记</a>
+          <a class="tab" href="#"><i data-i="book-open" data-s="22"></i>知识库</a>
+          <a class="tab" href="#"><i data-i="search" data-s="22"></i>搜索</a>
+        </nav>
+      </div>
+    </div>
+    <div class="phone-home"></div>
+  </div>
+</div>
+<p class="stage-note"><span class="not-empty">C 柔和层次：手机 390 × 844，按来源分组的圆角卡片列表，来源用色块图标加分组名双重标识，浮动底栏避开 34px 安全区</span><span class="only-empty">C 柔和层次：手机 390 × 844，空状态：收件箱已处理完，给出「粘贴链接」和「写一条速记」两条下一步</span></p>
+</body>
+</html>

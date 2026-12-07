@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>笔记界面：三个风格方向对比</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif; background: #f4f5f6; color: #1d1f22; }
+  body.dark { background: #111214; color: #e6e7e9; }
+  header { position: sticky; row-gap: 8px; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 12px 24px; background: inherit; border-bottom: 1px solid #dfe1e4; }
+  body.dark header { border-color: #2b2e33; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; flex: 1; min-width: 200px; }
+  .seg { display: inline-flex; border: 1px solid #c9ccd1; border-radius: 8px; overflow: hidden; }
+  body.dark .seg { border-color: #3a3e44; }
+  .seg button { font: inherit; min-height: 40px; padding: 0 14px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .seg button[aria-pressed='true'] { background: #1d1f22; color: #fff; }
+  body.dark .seg button[aria-pressed='true'] { background: #e6e7e9; color: #111214; }
+  .seg button:focus-visible { outline: 2px solid #2b6fd6; outline-offset: -2px; }
+  main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding: 20px 24px 40px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .col h2 { margin: 0 0 2px; font-size: 16px; }
+  .col p { margin: 0 0 10px; color: #5b6068; font-size: 13px; }
+  body.dark .col p { color: #a3a8af; }
+  .col a { color: inherit; }
+  .frame { position: relative; overflow: hidden; border-radius: 10px; }
+  .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+  footer { padding: 0 24px 32px; color: #5b6068; font-size: 13px; }
+  body.dark footer { color: #a3a8af; }
+</style>
+</head>
+<body>
+<header>
+  <h1>笔记界面：三个风格方向对比</h1>
+  <div class="seg" role="group" aria-label="画面">
+    <button data-view="desktop" aria-pressed="true">电脑三栏</button>
+    <button data-view="phone" aria-pressed="false">手机收件箱</button>
+    <button data-view="phone-empty" aria-pressed="false">手机空状态</button>
+    <button data-view="download" aria-pressed="false">发布页</button>
+    <button data-view="login-desktop" aria-pressed="false">登录（电脑）</button>
+    <button data-view="login-phone" aria-pressed="false">登录（手机）</button>
+  </div>
+  <div class="seg" role="group" aria-label="主题">
+    <button data-theme="light" aria-pressed="true">浅色</button>
+    <button data-theme="dark" aria-pressed="false">深色</button>
+  </div>
+</header>
+<main>
+  <section class="col" data-dir="a-crisp"><h2>A 清爽工具</h2><p>中性灰 + 青绿，细线分区，紧凑。<a href="a-crisp/tokens.md">设计变量</a></p><div class="frame"></div></section>
+  <section class="col" data-dir="b-paper"><h2>B 纸感阅读</h2><p>暖白纸面 + 黛蓝，正文宋体，窄版心。<a href="b-paper/tokens.md">设计变量</a></p><div class="frame"></div></section>
+  <section class="col" data-dir="c-soft"><h2>C 柔和层次</h2><p>浅灰画布 + 白色大圆角分区，琥珀色，触屏优先。<a href="c-soft/tokens.md">设计变量</a></p><div class="frame"></div></section>
+</main>
+<footer>点画面可打开原尺寸页面。登录（电脑）展示密码错误后的状态，登录（手机）展示加载中；原尺寸页面里可以真的输入、回车提交、切换显示密码、展开高级设置。发布页的发布日期、文件名、大小、系统要求与 SHA-256 为示例值。对比与推荐见 README.md。</footer>
+<script>
+  const VIEWS = {
+    desktop: ['desktop', '', 1700, 1060], phone: ['phone', '', 520, 1000], 'phone-empty': ['phone', 'empty', 520, 1000],
+    download: ['download', '', 520, 1460], 'login-desktop': ['login-desktop', 'error', 1700, 1060], 'login-phone': ['login-phone', 'loading', 520, 1000],
+  };
+  const state = { view: 'desktop', theme: 'light' };
+  function render() {
+    document.body.classList.toggle('dark', state.theme === 'dark');
+    document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === state.view));
+    document.querySelectorAll('[data-theme]').forEach(b => b.setAttribute('aria-pressed', b.dataset.theme === state.theme));
+    document.querySelectorAll('.col').forEach(col => {
+      const [file, st, w, h] = VIEWS[state.view];
+      const box = col.querySelector('.frame');
+      const scale = Math.min(1, box.clientWidth / w);
+      const src = `${col.dataset.dir}/${file}.html?theme=${state.theme}${st ? '&state=' + st : ''}`;
+      box.style.height = Math.round(h * scale) + 'px';
+      box.innerHTML = `<a href="${src}" aria-label="打开 ${col.querySelector('h2').textContent} 原尺寸页面" style="position:absolute;inset:0;z-index:1"></a><iframe title="${col.querySelector('h2').textContent}" src="${src}" width="${w}" height="${h}" style="transform:scale(${scale})" tabindex="-1"></iframe>`;
+    });
+  }
+  document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { state.view = b.dataset.view; render(); });
+  document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { state.theme = b.dataset.theme; render(); });
+  addEventListener('resize', render);
+  render();
+</script>
+</body>
+</html>

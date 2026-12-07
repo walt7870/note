@@ -8,7 +8,7 @@
 
 | 目录 | 内容 |
 |---|---|
-| `apps/server` | 服务端：Node 24 + SQLite（FTS5） |
+| `apps/server` | 服务端：Rust（axum + SQLite/FTS5），静态二进制 |
 | `apps/web` | Web 交互层（React + TipTap），各端共用 |
 | `apps/mobile` | Capacitor 安卓壳，接收系统分享 |
 | `packages/agent` | `note` 命令行工具和 `note-mcp` |

@@ -45,7 +45,7 @@ note status                        # 查看地址、令牌（只显示前 4 位�
 在服务器上签发（只显示一次）：
 
 ```bash
-node src/admin.ts token create --name agent-mac --scopes read,usage
+note-server token create --name agent-mac --scopes read,usage
 ```
 
 | 用途 | scope |

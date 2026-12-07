@@ -1,0 +1,69 @@
+# 放到仓库根 .github/workflows/desktop-windows.yml
+# 在 windows-latest 上构建 笔记 Windows x64 NSIS 安装包并上传为 artifact（未签名）。
+name: desktop-windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: 构建 apps/web
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: 核对应用标识（决定用户数据目录，不可修改）
+        working-directory: apps/desktop
+        run: test "$(node -p 'require("./src-tauri/tauri.conf.json").identifier')" = cn.niuwancheng.note
+
+      - name: 安装 tauri-cli
+        run: cargo install --locked tauri-cli --version "^2.13"
+
+      - name: 构建 NSIS 安装包
+        working-directory: apps/desktop
+        run: |
+          version="$(./scripts/version.sh)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cargo tauri build --target x86_64-pc-windows-msvc --bundles nsis --config "{\"version\":\"$version\"}"
+          mkdir -p dist
+          # 未签名：文件名带 -unsigned（接入签名后去掉）
+          name="note-setup-$version-x64-unsigned.exe"
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$version"_x64-setup.exe "dist/$name"
+          (cd dist && sha256sum "$name" | tee "$name.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: note-setup-${{ env.VERSION }}-x64-unsigned
+          path: |
+            apps/desktop/dist/note-setup-*-x64-unsigned.exe
+            apps/desktop/dist/note-setup-*-x64-unsigned.exe.sha256
+          if-no-files-found: error

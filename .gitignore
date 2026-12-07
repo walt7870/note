@@ -17,3 +17,6 @@ apps/mobile/android/local.properties
 *.jks
 target/
 apps/mobile/android/.gradle/
+
+# 客户端发布产物（scripts/release-clients.sh）
+dist-release/

@@ -1,0 +1,1286 @@
+//! HTTP 应用：路由、认证、CORS、错误处理、静态文件。逐项对应 Node 版 `app.ts`。
+//!
+//! 中间件顺序（由外到内）：CORS（覆盖包括 401/404/413/429 在内的全部 API 响应）→ 请求体大小检查 → 路由。
+//! 认证在各处理函数开头执行，先于请求体解析，与 Node 版一致。
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{ConnectInfo, Path, RawQuery, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use serde_json::{Map, Value, json};
+use std::net::SocketAddr;
+use std::sync::{Arc, LazyLock};
+use tokio::sync::Semaphore;
+
+use crate::attachments::{
+    MAX_ATTACHMENT_BYTES, attachment_path, detect_image_mime, get_attachment, remove_files,
+    sanitize_name, save_attachment, sha256_hex, sign_attachment, store_file, verify_attachment_sig,
+};
+use crate::auth::{
+    RateLimiter, TokenRecord, create_token, has_scope, verify_password, verify_token,
+};
+use crate::classifier::{
+    ClassifyFailure, ClassifyInput, SpaceBrief, describe_providers, load_classifier_config,
+    pick_provider,
+};
+use crate::config::{Config, EnvSource};
+use crate::db::DbRef;
+use crate::enrich::Enricher;
+use crate::errors::{ApiError, ApiResult, bad_request, bad_request_code, json_response, not_found};
+use crate::jsutil::{js_number, js_trim, truncate, utf16_len};
+use crate::netguard::{PageFetcher, SafeFetchOptions, SafeFetcher, is_public_address};
+use crate::share::{derive_share_title, detect_app, extract_first_url, is_http_url, normalize_url};
+use crate::static_files::{URI_COMPONENT, serve_web};
+use crate::store::{CreateNoteInput, ListParams, PatchInput, SourceInput, Store};
+use crate::text::normalize_tags;
+use crate::theme::{
+    MAX_THEME_BYTES, PREFS_THEME_KEY, SITE_KEY, parse_json_bytes, parse_theme, put_setting,
+    theme_view, validate_theme,
+};
+use crate::types::{APPS, KINDS, STATUSES, VISIBILITIES};
+
+/// 密码登录的会话代表部署者本人，拥有全部 scope（见 docs/API.md「主题模板」一节）。
+pub const SESSION_SCOPES: [&str; 4] = ["read", "usage", "write", "admin"];
+pub const SESSION_TTL_DAYS: i64 = 90;
+/// 请求体上限：附件上限 + 256 KB 的 multipart 余量。
+pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
+
+pub struct AppState {
+    pub db: DbRef,
+    pub config: Arc<Config>,
+    pub store: Store,
+    pub enricher: Enricher,
+    pub limiter: Arc<RateLimiter>,
+    pub env: EnvSource,
+    pub classifier_http: reqwest::Client,
+    /// 同时进行的 scrypt 校验数（每次约 32 MB 内存）
+    pub scrypt_gate: Semaphore,
+    pub api_prefix: String,
+}
+
+pub type St = Arc<AppState>;
+
+/// 构建应用所需的依赖；测试中可替换抓取函数、环境变量、限速器。
+pub struct AppDeps {
+    pub db: DbRef,
+    pub config: Config,
+    pub fetcher: Option<Arc<dyn PageFetcher>>,
+    pub env: Option<EnvSource>,
+    pub limiter: Option<Arc<RateLimiter>>,
+}
+
+// ---------- 输入校验小工具 ----------
+
+type Obj = Map<String, Value>;
+
+fn parse_json_obj(bytes: &[u8]) -> ApiResult<Obj> {
+    let bytes = bytes
+        .strip_prefix(b"\xEF\xBB\xBF".as_slice())
+        .unwrap_or(bytes);
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(Value::Object(m)) => Ok(m),
+        _ => Err(bad_request("请求体必须是 JSON 对象")),
+    }
+}
+
+async fn read_bytes(body: Body) -> ApiResult<Bytes> {
+    axum::body::to_bytes(body, BODY_LIMIT)
+        .await
+        .map_err(|_| ApiError::new(413, "payload_too_large", "请求体过大"))
+}
+
+async fn read_json(body: Body) -> ApiResult<Obj> {
+    parse_json_obj(&read_bytes(body).await?)
+}
+
+fn present(o: &Obj, key: &str) -> Option<Value> {
+    match o.get(key) {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.clone()),
+    }
+}
+
+fn opt_str(o: &Obj, key: &str, max: usize) -> ApiResult<Option<String>> {
+    match present(o, key) {
+        None => Ok(None),
+        Some(Value::String(s)) => {
+            if utf16_len(&s) > max {
+                return Err(bad_request(format!("{key} 过长（最多 {max} 字符）")));
+            }
+            Ok(Some(s))
+        }
+        Some(_) => Err(bad_request(format!("{key} 必须是字符串"))),
+    }
+}
+
+/// 缺省为 None；null 或空串为 Some(None)。
+fn opt_nullable_id(o: &Obj, key: &str) -> ApiResult<Option<Option<String>>> {
+    match o.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if s.is_empty() => Ok(Some(None)),
+        Some(Value::String(s)) if utf16_len(s) <= 64 => Ok(Some(Some(s.clone()))),
+        Some(_) => Err(bad_request(format!("{key} 无效"))),
+    }
+}
+
+fn opt_enum(o: &Obj, key: &str, list: &[&str]) -> ApiResult<Option<String>> {
+    match present(o, key) {
+        None => Ok(None),
+        Some(Value::String(s)) if list.contains(&s.as_str()) => Ok(Some(s)),
+        Some(_) => Err(bad_request(format!(
+            "{key} 必须是 {} 之一",
+            list.join(" / ")
+        ))),
+    }
+}
+
+fn opt_number(o: &Obj, key: &str) -> ApiResult<Option<f64>> {
+    match present(o, key) {
+        None => Ok(None),
+        Some(Value::Number(n)) => Ok(n.as_f64()),
+        Some(_) => Err(bad_request(format!("{key} 必须是数字"))),
+    }
+}
+
+fn opt_tags(o: &Obj) -> ApiResult<Option<Vec<String>>> {
+    match present(o, "tags") {
+        None => Ok(None),
+        Some(Value::Array(a)) => {
+            let mut v = Vec::with_capacity(a.len());
+            for t in a {
+                match t {
+                    Value::String(s) => v.push(s),
+                    _ => return Err(bad_request("tags 必须是字符串数组")),
+                }
+            }
+            Ok(Some(normalize_tags(&v)))
+        }
+        Some(_) => Err(bad_request("tags 必须是字符串数组")),
+    }
+}
+
+fn trimmed_nonempty(v: Option<String>) -> Option<String> {
+    v.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty())
+}
+
+fn parse_query(raw: Option<&str>) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(raw.unwrap_or("").as_bytes())
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect()
+}
+
+/// 同名参数取第一个（与 Hono 的 `c.req.query()` 一致）。
+fn q_first<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+fn q_nonempty(q: &[(String, String)], key: &str) -> Option<String> {
+    q_first(q, key).filter(|v| !v.is_empty()).map(String::from)
+}
+
+/// 取客户端 IP：直连对端是本机或内网（即经过反向代理）时才信任 X-Real-IP / X-Forwarded-For。
+pub fn client_ip(remote: Option<SocketAddr>, headers: &HeaderMap) -> String {
+    let remote = remote
+        .map(|a| a.ip().to_canonical().to_string())
+        .unwrap_or_default();
+    let trusted = remote.is_empty() || !is_public_address(&remote);
+    if trusted {
+        let h = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from)
+        };
+        if let Some(real) = h("x-real-ip")
+            .map(|s| js_trim(&s).to_string())
+            .filter(|s| !s.is_empty())
+        {
+            return real;
+        }
+        if let Some(xff) = h("x-forwarded-for")
+            .and_then(|s| s.split(',').next().map(|x| js_trim(x).to_string()))
+            .filter(|s| !s.is_empty())
+        {
+            return xff;
+        }
+    }
+    if remote.is_empty() {
+        "unknown".into()
+    } else {
+        remote
+    }
+}
+
+static BEARER: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"(?i)^Bearer\s+(\S+)$").unwrap());
+
+async fn authenticate(st: &St, headers: &HeaderMap, need: &'static str) -> ApiResult<TokenRecord> {
+    let h = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let token = BEARER.captures(h).map(|c| c[1].to_string());
+    let rec = match token {
+        Some(t) => st.db.run(move |c| verify_token(c, &t)).await?,
+        None => None,
+    };
+    let Some(rec) = rec else {
+        return Err(ApiError::new(401, "unauthorized", "缺少或无效的访问令牌"));
+    };
+    if !has_scope(&rec.scopes, need) {
+        return Err(ApiError::new(
+            403,
+            "forbidden",
+            format!("该令牌没有 {need} 权限"),
+        ));
+    }
+    Ok(rec)
+}
+
+fn ok_json(status: u16, v: &Value) -> Response {
+    json_response(status, v)
+}
+
+fn no_content() -> Response {
+    StatusCode::NO_CONTENT.into_response()
+}
+
+fn api_not_found_response() -> Response {
+    not_found("接口不存在").into_response()
+}
+
+async fn api_not_found() -> Response {
+    api_not_found_response()
+}
+
+// ---------- 中间件 ----------
+
+async fn cors_mw(State(st): State<St>, req: Request, next: Next) -> Response {
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let ok = origin
+        .as_ref()
+        .filter(|o| st.config.cors_origins.iter().any(|a| a == *o))
+        .cloned();
+    if req.method() == Method::OPTIONS {
+        let mut res = no_content();
+        if let Some(o) = ok {
+            let h = res.headers_mut();
+            if let Ok(v) = HeaderValue::from_str(&o) {
+                h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+            }
+            h.insert(
+                header::ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+            );
+            h.insert(
+                header::ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("Authorization, Content-Type"),
+            );
+            h.insert(
+                header::ACCESS_CONTROL_MAX_AGE,
+                HeaderValue::from_static("86400"),
+            );
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+        return res;
+    }
+    let mut res = next.run(req).await;
+    if let Some(o) = ok {
+        if let Ok(v) = HeaderValue::from_str(&o) {
+            res.headers_mut()
+                .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
+            res.headers_mut()
+                .append(header::VARY, HeaderValue::from_static("Origin"));
+        }
+    }
+    res
+}
+
+async fn body_limit_mw(req: Request, next: Next) -> Response {
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    if declared.is_some_and(|n| n > BODY_LIMIT as u64) {
+        return ApiError::new(413, "payload_too_large", "请求体过大").into_response();
+    }
+    next.run(req).await
+}
+
+// ---------- 处理函数 ----------
+
+async fn health(State(st): State<St>) -> Response {
+    ok_json(200, &json!({ "ok": true, "version": st.config.version }))
+}
+
+async fn login(State(st): State<St>, req: Request) -> ApiResult<Response> {
+    let remote = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0);
+    let ip = client_ip(remote, req.headers());
+    let wait = st.limiter.retry_after(&ip);
+    if wait > 0 {
+        let mut res = ApiError::new(
+            429,
+            "rate_limited",
+            format!("尝试次数过多，请 {} 分钟后再试", (wait + 59) / 60),
+        )
+        .into_response();
+        res.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(wait));
+        return Ok(res);
+    }
+    let body = read_json(req.into_body()).await?;
+    let password = opt_str(&body, "password", 1024)?.unwrap_or_default();
+    let Some(hash) = st.config.password_hash.clone() else {
+        return Err(ApiError::new(
+            501,
+            "login_disabled",
+            "服务端未配置登录密码（NOTE_PASSWORD_HASH）",
+        ));
+    };
+    let ok = if password.is_empty() {
+        false
+    } else {
+        let _permit = st.scrypt_gate.acquire().await.map_err(ApiError::internal)?;
+        tokio::task::spawn_blocking(move || verify_password(&password, &hash)).await?
+    };
+    if !ok {
+        st.limiter.record(&ip);
+        return Err(ApiError::new(401, "invalid_password", "密码错误"));
+    }
+    let name = format!("web 登录 {ip}");
+    let scopes: Vec<String> = SESSION_SCOPES.iter().map(|s| s.to_string()).collect();
+    let t = st
+        .db
+        .run(move |c| create_token(c, &name, &scopes, "session", Some(SESSION_TTL_DAYS)))
+        .await?;
+    Ok(ok_json(
+        200,
+        &json!({ "token": t.token, "scopes": t.scopes, "expires_at": t.expires_at }),
+    ))
+}
+
+async fn list_notes(
+    State(st): State<St>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let q = parse_query(raw.as_deref());
+    let list = |key: &str| -> Option<Vec<String>> {
+        q_first(&q, key).filter(|v| !v.is_empty()).map(|v| {
+            v.split(',')
+                .map(|s| js_trim(s).to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+    };
+    let limit = match q_first(&q, "limit") {
+        None => 30.0,
+        Some(v) => js_number(v),
+    };
+    if !limit.is_finite() {
+        return Err(bad_request("limit 必须是数字"));
+    }
+    let params = ListParams {
+        q: q_first(&q, "q").map(String::from),
+        kind: list("kind"),
+        status: list("status"),
+        tags: q
+            .iter()
+            .filter(|(k, v)| k == "tag" && !v.is_empty())
+            .map(|(_, v)| v.clone())
+            .collect(),
+        space_id: q_nonempty(&q, "space_id"),
+        parent_id: q_nonempty(&q, "parent_id"),
+        app: q_nonempty(&q, "app"),
+        since: q_nonempty(&q, "since"),
+        limit,
+        cursor: q_nonempty(&q, "cursor"),
+    };
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.list_notes(c, &params)).await?;
+    Ok(ok_json(200, &v))
+}
+
+fn parse_source_input(v: Option<&Value>) -> ApiResult<Option<SourceInput>> {
+    let o = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(o)) => o,
+        Some(_) => return Err(bad_request("source 必须是对象")),
+    };
+    let Some(app) = opt_enum(o, "app", &APPS)? else {
+        return Err(bad_request("source.app 必填"));
+    };
+    let url = trimmed_nonempty(opt_str(o, "url", 4096)?);
+    if let Some(u) = &url {
+        if !is_http_url(u) {
+            return Err(bad_request("source.url 必须是 http(s) 链接"));
+        }
+    }
+    let pending = url.is_some() && app != "import";
+    Ok(Some(SourceInput {
+        app,
+        original_url: url.clone(),
+        url,
+        raw_payload: opt_str(o, "raw_payload", 100_000)?,
+        device: opt_str(o, "device", 200)?,
+        meta: None,
+        enrich_status: Some(if pending { "pending" } else { "none" }.into()),
+    }))
+}
+
+async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let Some(kind) = opt_enum(&b, "kind", &KINDS)? else {
+        return Err(bad_request("kind 必填"));
+    };
+    let input = CreateNoteInput {
+        kind,
+        title: opt_str(&b, "title", 1000)?,
+        title_auto: false,
+        body_md: opt_str(&b, "body_md", 2_000_000)?,
+        tags: opt_tags(&b)?,
+        status: opt_enum(&b, "status", &STATUSES)?,
+        visibility: opt_enum(&b, "visibility", &VISIBILITIES)?,
+        space_id: opt_nullable_id(&b, "space_id")?.flatten(),
+        parent_id: opt_nullable_id(&b, "parent_id")?.flatten(),
+        sort_order: opt_number(&b, "sort_order")?,
+        source: parse_source_input(b.get("source"))?,
+        client_id: opt_str(&b, "client_id", 200)?.filter(|s| !s.is_empty()),
+    };
+    let store = st.store.clone();
+    let (note, created) = st.db.run(move |c| store.create_note(c, &input)).await?;
+    if created
+        && note
+            .pointer("/source/enrich_status")
+            .and_then(Value::as_str)
+            == Some("pending")
+    {
+        if let Some(id) = note["id"].as_str() {
+            st.enricher.schedule(id);
+        }
+    }
+    Ok(ok_json(if created { 201 } else { 200 }, &note))
+}
+
+async fn get_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.must_get_note(c, &id)).await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn patch_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let version = match b.get("version").and_then(Value::as_f64) {
+        Some(v) if v.is_finite() && v.fract() == 0.0 => v,
+        _ => return Err(bad_request_code("version 必填且为整数", "version_required")),
+    };
+    let patch = PatchInput {
+        version,
+        title: opt_str(&b, "title", 1000)?,
+        body_md: opt_str(&b, "body_md", 2_000_000)?,
+        tags: opt_tags(&b)?,
+        status: opt_enum(&b, "status", &STATUSES)?,
+        visibility: opt_enum(&b, "visibility", &VISIBILITIES)?,
+        kind: opt_enum(&b, "kind", &KINDS)?,
+    };
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.patch_note(c, &id, &patch)).await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn delete_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let q = parse_query(raw.as_deref());
+    let purge = matches!(q_first(&q, "purge"), Some("1") | Some("true"));
+    let store = st.store.clone();
+    if purge {
+        let shas = st.db.run(move |c| store.purge_note(c, &id)).await?;
+        let dir = st.config.data_dir.clone();
+        tokio::task::spawn_blocking(move || remove_files(&dir, &shas)).await?;
+        return Ok(no_content());
+    }
+    let v = st.db.run(move |c| store.trash_note(c, &id)).await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn move_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    if !b.contains_key("space_id") {
+        return Err(bad_request("space_id 必填（可为 null）"));
+    }
+    let space_id = opt_nullable_id(&b, "space_id")?.flatten();
+    let parent_id = opt_nullable_id(&b, "parent_id")?.flatten();
+    let sort_order = opt_number(&b, "sort_order")?;
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| store.move_note(c, &id, space_id, parent_id, sort_order))
+        .await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn add_usage(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    let auth = authenticate(&st, &headers, "usage").await?;
+    let b = read_json(body).await?;
+    let Some(project) = trimmed_nonempty(opt_str(&b, "project", 200)?) else {
+        return Err(bad_request("project 必填"));
+    };
+    let reference = opt_str(&b, "ref", 1000)?
+        .map(|s| js_trim(&s).to_string())
+        .unwrap_or_default();
+    let by = trimmed_nonempty(opt_str(&b, "by", 200)?).unwrap_or(auth.name);
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| store.add_usage(c, &id, &project, &reference, &by))
+        .await?;
+    Ok(ok_json(201, &v))
+}
+
+async fn enrich_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let store = st.store.clone();
+    let nid = id.clone();
+    st.db
+        .run(move |c| {
+            store.must_get_note(c, &nid)?;
+            let s = store.get_source_row(c, &nid)?;
+            let has_url = s.as_ref().is_some_and(|s| {
+                s.original_url.as_deref().is_some_and(|u| !u.is_empty())
+                    || s.url.as_deref().is_some_and(|u| !u.is_empty())
+            });
+            if !has_url {
+                return Err(bad_request_code(
+                    "该笔记没有可补全的来源链接",
+                    "no_source_url",
+                ));
+            }
+            store.set_enrich_status(c, &nid, "pending", None)
+        })
+        .await?;
+    st.enricher.schedule(&id);
+    Ok(ok_json(
+        202,
+        &json!({ "id": id, "enrich_status": "pending" }),
+    ))
+}
+
+async fn classify_note(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let store = st.store.clone();
+    let note = st.db.run(move |c| store.must_get_note(c, &id)).await?;
+    let mut wanted: Option<String> = None;
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("json"));
+    if is_json {
+        let raw = read_bytes(body).await?;
+        let text = String::from_utf8_lossy(&raw);
+        if !js_trim(&text).is_empty() {
+            let v: Value =
+                serde_json::from_str(&text).map_err(|_| bad_request("请求体必须是 JSON 对象"))?;
+            if let Value::Object(o) = v {
+                wanted = opt_str(&o, "provider", 100)?;
+            }
+        }
+    }
+    let cfg = load_classifier_config(&st.config.data_dir).map_err(|e| {
+        ApiError::new(
+            501,
+            "classifier_misconfigured",
+            format!("分类服务配置有误：{e}"),
+        )
+    })?;
+    let Some(provider) = pick_provider(cfg.as_ref(), wanted.as_deref()).cloned() else {
+        if let (Some(w), Some(_)) = (wanted.as_deref().filter(|w| !w.is_empty()), cfg.as_ref()) {
+            return Err(not_found(format!("未找到分类服务 {w}")));
+        }
+        return Err(ApiError::new(
+            501,
+            "classifier_not_configured",
+            "未配置分类服务",
+        ));
+    };
+    let store = st.store.clone();
+    let (spaces, tags) = st
+        .db
+        .run(move |c| {
+            let spaces: Vec<SpaceBrief> = store
+                .list_spaces(c)?
+                .into_iter()
+                .map(|s| SpaceBrief {
+                    id: s["id"].as_str().unwrap_or("").into(),
+                    name: s["name"].as_str().unwrap_or("").into(),
+                    description: s["description"].as_str().unwrap_or("").into(),
+                })
+                .collect();
+            let tags: Vec<String> = store
+                .list_tags(c)?
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| t["name"].as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok((spaces, tags))
+        })
+        .await?;
+    let input = ClassifyInput { note, spaces, tags };
+    match crate::classifier::classify(&st.classifier_http, &provider, &st.env, &input).await {
+        Ok(suggestions) => Ok(ok_json(
+            200,
+            &json!({ "provider": provider.id, "suggestions": suggestions }),
+        )),
+        Err(ClassifyFailure::NotConfigured(m)) => {
+            Err(ApiError::new(501, "classifier_not_configured", m))
+        }
+        Err(ClassifyFailure::Upstream(m)) => {
+            Err(ApiError::new(502, "classifier_failed", truncate(&m, 300)))
+        }
+    }
+}
+
+async fn list_spaces(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.list_spaces(c)).await?;
+    Ok(ok_json(200, &Value::Array(v)))
+}
+
+async fn create_space(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let Some(name) = trimmed_nonempty(opt_str(&b, "name", 100)?) else {
+        return Err(bad_request("name 必填"));
+    };
+    let description = opt_str(&b, "description", 2000)?.unwrap_or_default();
+    let icon = opt_str(&b, "icon", 100)?;
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| store.create_space(c, &name, &description, icon.as_deref()))
+        .await?;
+    Ok(ok_json(201, &v))
+}
+
+async fn patch_space(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let name = opt_str(&b, "name", 100)?.map(|s| js_trim(&s).to_string());
+    if name.as_deref() == Some("") {
+        return Err(bad_request("name 不能为空"));
+    }
+    let description = opt_str(&b, "description", 2000)?;
+    let icon = if b.contains_key("icon") {
+        Some(opt_str(&b, "icon", 100)?)
+    } else {
+        None
+    };
+    let sort_order = opt_number(&b, "sort_order")?;
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| {
+            store.update_space(
+                c,
+                &id,
+                name.as_deref(),
+                description.as_deref(),
+                icon,
+                sort_order,
+            )
+        })
+        .await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn delete_space(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let store = st.store.clone();
+    st.db.run(move |c| store.delete_space(c, &id)).await?;
+    Ok(no_content())
+}
+
+async fn space_tree(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.tree(c, &id)).await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn reorder_space(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let parent_id = opt_nullable_id(&b, "parent_id")?.flatten();
+    let ids: Vec<String> = match b.get("ids") {
+        Some(Value::Array(a)) => {
+            let mut out = Vec::with_capacity(a.len());
+            for v in a {
+                match v {
+                    Value::String(s) if !s.is_empty() && utf16_len(s) <= 64 => out.push(s.clone()),
+                    _ => return Err(bad_request("ids 必须是节点 id 字符串数组")),
+                }
+            }
+            out
+        }
+        _ => return Err(bad_request("ids 必须是节点 id 字符串数组")),
+    };
+    if ids.len() > 1000 {
+        return Err(bad_request("ids 最多 1000 个"));
+    }
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| store.reorder(c, &id, parent_id.as_deref(), &ids))
+        .await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn list_tags(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let store = st.store.clone();
+    let v = st.db.run(move |c| store.list_tags(c)).await?;
+    Ok(ok_json(200, &v))
+}
+
+async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let b = read_json(body).await?;
+    let text = opt_str(&b, "text", 100_000)?.unwrap_or_default();
+    let subject = opt_str(&b, "subject", 2000)?.unwrap_or_default();
+    let url_field = trimmed_nonempty(opt_str(&b, "url", 4096)?);
+    let device = opt_str(&b, "device", 200)?;
+    let client_id = opt_str(&b, "client_id", 200)?.filter(|s| !s.is_empty());
+    let explicit_app = opt_enum(&b, "app", &APPS)?;
+    if js_trim(&text).is_empty() && js_trim(&subject).is_empty() && url_field.is_none() {
+        return Err(bad_request("text、subject、url 至少提供一项"));
+    }
+    if let Some(cid) = client_id.clone() {
+        let store = st.store.clone();
+        if let Some(existing) = st.db.run(move |c| store.find_by_client_id(c, &cid)).await? {
+            return Ok(ok_json(200, &existing));
+        }
+    }
+    let link = url_field
+        .as_deref()
+        .filter(|u| is_http_url(u))
+        .and_then(normalize_url)
+        .or_else(|| extract_first_url(&text))
+        .or_else(|| extract_first_url(&subject));
+    let app = explicit_app.unwrap_or_else(|| detect_app(link.as_deref()).to_string());
+    let raw = if !text.is_empty() {
+        text.clone()
+    } else if !subject.is_empty() {
+        subject.clone()
+    } else {
+        url_field.clone().unwrap_or_default()
+    };
+    let is_clip = link.is_some();
+    let input = CreateNoteInput {
+        kind: if is_clip { "clip" } else { "memo" }.into(),
+        title: if is_clip {
+            Some(derive_share_title(&subject, &text, link.as_deref()))
+        } else {
+            Some(js_trim(&subject).to_string()).filter(|s| !s.is_empty())
+        },
+        title_auto: true,
+        body_md: Some(if is_clip {
+            String::new()
+        } else if !text.is_empty() {
+            text.clone()
+        } else {
+            subject.clone()
+        }),
+        status: Some("inbox".into()),
+        source: Some(SourceInput {
+            app,
+            url: link.clone(),
+            original_url: link.clone(),
+            raw_payload: Some(raw),
+            device,
+            meta: None,
+            enrich_status: Some(if is_clip { "pending" } else { "none" }.into()),
+        }),
+        client_id,
+        ..Default::default()
+    };
+    let store = st.store.clone();
+    let (note, created) = st.db.run(move |c| store.create_note(c, &input)).await?;
+    if created && is_clip {
+        if let Some(id) = note["id"].as_str() {
+            st.enricher.schedule(id);
+        }
+    }
+    Ok(ok_json(if created { 201 } else { 200 }, &note))
+}
+
+struct FilePart {
+    data: Bytes,
+    name: Option<String>,
+}
+
+/// 解析上传表单。非 multipart 的请求得到空表单（与 Hono 的 parseBody 一致）。
+async fn parse_form(
+    content_type: &str,
+    bytes: Bytes,
+) -> ApiResult<(Option<FilePart>, Option<String>)> {
+    let mut file = None;
+    let mut note_id: Option<String> = None;
+    let ct = content_type.to_ascii_lowercase();
+    if ct.starts_with("multipart/form-data") {
+        let boundary = multer::parse_boundary(content_type)
+            .map_err(|_| bad_request("请求必须是 multipart/form-data"))?;
+        let stream = futures_util::stream::once(async move { Ok::<Bytes, std::io::Error>(bytes) });
+        let mut mp = multer::Multipart::new(stream, boundary);
+        loop {
+            let field = mp
+                .next_field()
+                .await
+                .map_err(|_| bad_request("请求必须是 multipart/form-data"))?;
+            let Some(field) = field else { break };
+            let name = field.name().unwrap_or("").to_string();
+            let file_name = field.file_name().map(String::from);
+            let data = field
+                .bytes()
+                .await
+                .map_err(|_| bad_request("请求必须是 multipart/form-data"))?;
+            // 同名字段后出现的覆盖先出现的
+            match (name.as_str(), file_name) {
+                ("file", Some(fname)) => {
+                    file = Some(FilePart {
+                        data,
+                        name: Some(fname),
+                    })
+                }
+                ("file", None) => file = None,
+                ("note_id", Some(_)) => note_id = None,
+                ("note_id", None) => note_id = Some(String::from_utf8_lossy(&data).into_owned()),
+                _ => {}
+            }
+        }
+    } else if ct.starts_with("application/x-www-form-urlencoded") {
+        for (k, v) in url::form_urlencoded::parse(&bytes) {
+            if k == "note_id" {
+                note_id = Some(v.into_owned());
+            }
+            if k == "file" {
+                file = None;
+            }
+        }
+    }
+    Ok((file, note_id))
+}
+
+async fn upload_attachment(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = read_bytes(body).await?;
+    let (file, note_id) = parse_form(&ct, bytes).await?;
+    let Some(file) = file else {
+        return Err(bad_request("缺少文件字段 file"));
+    };
+    if file.data.len() > MAX_ATTACHMENT_BYTES {
+        return Err(ApiError::new(
+            413,
+            "payload_too_large",
+            "单个附件最大 10 MB",
+        ));
+    }
+    if file.data.is_empty() {
+        return Err(bad_request("文件为空"));
+    }
+    let Some(mime) = detect_image_mime(&file.data) else {
+        return Err(ApiError::new(
+            400,
+            "unsupported_type",
+            "只接受图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）",
+        ));
+    };
+    let note_id = note_id.filter(|s| !s.is_empty());
+    if let Some(nid) = note_id.clone() {
+        let store = st.store.clone();
+        st.db
+            .run(move |c| store.must_get_note(c, &nid).map(|_| ()))
+            .await?;
+    }
+    let name = sanitize_name(file.name.as_deref(), mime);
+    let data = file.data;
+    let dir = st.config.data_dir.clone();
+    let sha = tokio::task::spawn_blocking(move || -> ApiResult<(String, usize)> {
+        let sha = sha256_hex(&data);
+        store_file(&dir, &sha, &data)?;
+        Ok((sha, data.len()))
+    })
+    .await??;
+    let (sha, size) = sha;
+    let row = st
+        .db
+        .run(move |c| save_attachment(c, &sha, size, mime, &name, note_id.as_deref()))
+        .await?;
+    let url = (st.store.attachment_url)(&row.id);
+    Ok(ok_json(
+        201,
+        &json!({ "id": row.id, "url": url, "mime": row.mime, "name": row.name, "size": row.size }),
+    ))
+}
+
+/// 读取附件：带有效签名（`?exp=&sig=`）可直接访问，否则需要 read 令牌。
+async fn get_attachment_file(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> ApiResult<Response> {
+    let q = parse_query(raw.as_deref());
+    if !verify_attachment_sig(
+        &st.config.signing_secret,
+        &id,
+        q_first(&q, "exp"),
+        q_first(&q, "sig"),
+    ) {
+        authenticate(&st, &headers, "read").await?;
+    }
+    let row = st.db.run(move |c| get_attachment(c, &id)).await?;
+    let Some(row) = row else {
+        return Err(not_found("附件不存在"));
+    };
+    let file = attachment_path(&st.config.data_dir, &row.sha256);
+    let Ok(f) = tokio::fs::File::open(&file).await else {
+        return Err(not_found("附件文件缺失"));
+    };
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
+    let mut res = Response::new(body);
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(&row.mime)
+            .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+    );
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(row.size));
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    let disp = format!(
+        "inline; filename*=UTF-8''{}",
+        percent_encoding::utf8_percent_encode(&row.name, URI_COMPONENT)
+    );
+    if let Ok(v) = HeaderValue::from_str(&disp) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'"),
+    );
+    Ok(res)
+}
+
+async fn classifier_providers(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "admin").await?;
+    let cfg = load_classifier_config(&st.config.data_dir).map_err(|e| {
+        ApiError::new(
+            501,
+            "classifier_misconfigured",
+            format!("分类服务配置有误：{e}"),
+        )
+    })?;
+    Ok(ok_json(200, &describe_providers(cfg.as_ref(), &st.env)))
+}
+
+// ---------- 主题模板 ----------
+
+/// 主题请求体单独限 16 KB（全局上限是附件用的 10 MB）。
+async fn read_theme_bytes(body: Body) -> ApiResult<Bytes> {
+    axum::body::to_bytes(body, MAX_THEME_BYTES)
+        .await
+        .map_err(|_| crate::theme::too_large())
+}
+
+/// 公开接口：不读取 Authorization（带了过期或错误的令牌也照常返回）。
+async fn get_theme(State(st): State<St>) -> ApiResult<Response> {
+    let v = st.db.run(|c| theme_view(c, SITE_KEY, "site")).await?;
+    let mut res = ok_json(200, &v);
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    Ok(res)
+}
+
+async fn put_site_theme(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "admin").await?;
+    let theme = parse_theme(&read_theme_bytes(body).await?)?;
+    let saved = theme.clone();
+    st.db.run(move |c| put_setting(c, SITE_KEY, &saved)).await?;
+    Ok(ok_json(200, &theme))
+}
+
+async fn delete_site_theme(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "admin").await?;
+    st.db
+        .run(|c| put_setting(c, SITE_KEY, &Value::Null))
+        .await?;
+    Ok(no_content())
+}
+
+async fn get_prefs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "read").await?;
+    let v = st
+        .db
+        .run(|c| theme_view(c, PREFS_THEME_KEY, "theme"))
+        .await?;
+    Ok(ok_json(200, &v))
+}
+
+/// 请求体为 Theme 时校验后保存并返回保存后的 Theme；为 `null` 时清除并返回 `null`。
+async fn put_prefs_theme(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    authenticate(&st, &headers, "write").await?;
+    let raw = parse_json_bytes(&read_theme_bytes(body).await?)?;
+    let theme = match raw {
+        Value::Null => Value::Null,
+        other => validate_theme(&other)?,
+    };
+    let saved = theme.clone();
+    st.db
+        .run(move |c| put_setting(c, PREFS_THEME_KEY, &saved))
+        .await?;
+    Ok(ok_json(200, &theme))
+}
+
+// ---------- Web 静态文件与兜底 ----------
+
+fn text_not_found() -> Response {
+    let mut res = (StatusCode::NOT_FOUND, "Not Found").into_response();
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=UTF-8"),
+    );
+    res
+}
+
+async fn web_fallback(State(st): State<St>, req: Request) -> Response {
+    let base = st.config.base_path.as_str();
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
+    let is_get = method == Method::GET || method == Method::HEAD;
+    if !base.is_empty() && path == base && is_get {
+        let query = req
+            .uri()
+            .query()
+            .map(|q| format!("?{q}"))
+            .unwrap_or_default();
+        let mut res = StatusCode::MOVED_PERMANENTLY.into_response();
+        if let Ok(v) = HeaderValue::from_str(&format!("{base}/{query}")) {
+            res.headers_mut().insert(header::LOCATION, v);
+        }
+        return res;
+    }
+    let download_root = format!("{base}/download");
+    if is_get && path == download_root {
+        let query = req
+            .uri()
+            .query()
+            .map(|q| format!("?{q}"))
+            .unwrap_or_default();
+        let mut res = StatusCode::MOVED_PERMANENTLY.into_response();
+        if let Ok(v) = HeaderValue::from_str(&format!("{download_root}/{query}")) {
+            res.headers_mut().insert(header::LOCATION, v);
+        }
+        return res;
+    }
+    if is_get && path.starts_with(&format!("{download_root}/")) {
+        let rel = path[download_root.len()..].to_string();
+        return crate::downloads::serve_download(
+            &st.config.data_dir,
+            &rel,
+            req.headers(),
+            method == Method::HEAD,
+        )
+        .await;
+    }
+    let api_root = format!("{base}/api");
+    if is_get && path.starts_with(&format!("{base}/")) {
+        if path == api_root || path.starts_with(&format!("{api_root}/")) {
+            return api_not_found_response();
+        }
+        let rel = &path[base.len()..];
+        return match serve_web(
+            &st.config.web_dist,
+            if rel.is_empty() { "/" } else { rel },
+            method == Method::HEAD,
+        )
+        .await
+        {
+            Some(r) => r,
+            None => text_not_found(),
+        };
+    }
+    if path.starts_with(&api_root) {
+        api_not_found_response()
+    } else {
+        text_not_found()
+    }
+}
+
+/// 构建路由与共享状态。
+pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
+    let config = Arc::new(deps.config);
+    let api_prefix = format!("{}/api/v1", config.base_path);
+    let secret = config.signing_secret.clone();
+    let prefix = api_prefix.clone();
+    let store = Store::new(Arc::new(move |id: &str| {
+        let (exp, sig) = sign_attachment(&secret, id);
+        format!("{prefix}/attachments/{id}?exp={exp}&sig={sig}")
+    }));
+    let fetcher: Arc<dyn PageFetcher> = match deps.fetcher {
+        Some(f) => f,
+        None => Arc::new(SafeFetcher::new(SafeFetchOptions::default())?),
+    };
+    let enricher = Enricher::new(deps.db.clone(), store.clone(), fetcher, 2);
+    let classifier_http = reqwest::Client::builder()
+        .no_proxy()
+        .user_agent(concat!("note-server/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("无法创建 HTTP 客户端：{e}"))?;
+    let st: St = Arc::new(AppState {
+        db: deps.db,
+        config: config.clone(),
+        store,
+        enricher,
+        limiter: deps
+            .limiter
+            .unwrap_or_else(|| Arc::new(RateLimiter::new(10, 10 * 60_000))),
+        env: deps.env.unwrap_or_default(),
+        classifier_http,
+        scrypt_gate: Semaphore::new(2),
+        api_prefix: api_prefix.clone(),
+    });
+
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/auth/login", post(login))
+        .route("/notes", get(list_notes).post(create_note))
+        .route(
+            "/notes/{id}",
+            get(get_note).patch(patch_note).delete(delete_note),
+        )
+        .route("/notes/{id}/move", post(move_note))
+        .route("/notes/{id}/usage", post(add_usage))
+        .route("/notes/{id}/enrich", post(enrich_note))
+        .route("/notes/{id}/classify", post(classify_note))
+        .route("/spaces", get(list_spaces).post(create_space))
+        .route(
+            "/spaces/{id}",
+            axum::routing::patch(patch_space).delete(delete_space),
+        )
+        .route("/spaces/{id}/tree", get(space_tree))
+        .route("/spaces/{id}/reorder", post(reorder_space))
+        .route("/tags", get(list_tags))
+        .route("/share", post(share))
+        .route("/attachments", post(upload_attachment))
+        .route("/attachments/{id}", get(get_attachment_file))
+        .route("/classifier/providers", get(classifier_providers))
+        .route("/theme", get(get_theme))
+        .route("/theme/site", put(put_site_theme).delete(delete_site_theme))
+        .route("/prefs", get(get_prefs))
+        .route("/prefs/theme", put(put_prefs_theme))
+        .fallback(api_not_found)
+        .method_not_allowed_fallback(api_not_found)
+        .layer(middleware::from_fn(body_limit_mw))
+        .layer(middleware::from_fn_with_state(st.clone(), cors_mw))
+        .with_state(st.clone());
+
+    let app = Router::new()
+        .nest(&api_prefix, api)
+        .fallback(web_fallback)
+        .with_state(st.clone());
+    Ok((app, st))
+}

@@ -1,0 +1,108 @@
+# apps/download：客户端发布页
+
+公开地址 `https://www.niuwancheng.cn/note/download/`，由服务端从服务器 `/var/lib/note/downloads/` 直接提供，不需要登录。页面是纯 HTML/CSS 和少量原生 JS，不引框架，不加统计和第三方资源。
+
+| 文件 | 作用 |
+|---|---|
+| `template.html` | 页面骨架：样式、常见安装问题、内联脚本。占位符 `{{MAIN}}`、`{{RELEASED_AT}}`、`{{RENDER_FN}}` |
+| `render.mjs` | `renderMain(manifest)`：把 manifest 渲染成 `<main>` 内容。生成时由 Node 调用，同一个函数也原样内联进页面 |
+| `build.mjs` | `node apps/download/build.mjs <manifest.json> <index.html>`，由 `scripts/release-clients.sh` 调用 |
+
+## 页面行为
+
+- **不依赖 JS**：版本、下载链接、大小、最低系统、SHA-256、更新说明和上一版本，生成时都已写进 `index.html`。
+- **有 JS 时**：
+  - 按 UA 把对应平台的卡片挪到第一位，标「适合这台设备」，只保留它的主按钮。Android → 安卓卡片；Windows → Windows 卡片（没有 Windows 包时用网页版）；其他平台（包括 iOS、Mac、鸿蒙 NEXT）→ 网页版。
+  - 微信、QQ、飞书、钉钉、微博、支付宝、抖音、头条的内置浏览器会在顶部提示「右上角 … → 在浏览器中打开」。
+  - 校验值旁边有「复制」按钮，不支持剪贴板时改为选中文本。
+  - 用 `fetch('manifest.json')` 读一次 manifest，`released_at` 和页面里的不一致时重新渲染。这样发布切换的一瞬间，页面也以 manifest 为准。
+  - 地址没有结尾斜杠（`/note/download`）时补上，因为下载链接都是相对路径。
+- 浅色和深色跟随系统；390、820、1440 宽度下都没有横向滚动，64 位哈希会自动换行。
+
+## manifest.json
+
+由 `scripts/release-manifest.mjs` 生成，`schema: 1`：
+
+```jsonc
+{
+  "schema": 1,
+  "name": "笔记",
+  "version": "0.1.0",                       // 与 release.json 一致
+  "released_at": "2026-12-07T10:44:46+08:00",
+  "notes": ["…"],
+  "web_url": "https://www.niuwancheng.cn/note/",
+  "apk": {
+    "file": "note-0.1.0.apk",               // 公开目录里的文件名（ASCII，带版本号）
+    "display_name": "笔记-0.1.0.apk",       // 下载保存时的中文名，服务端用于 Content-Disposition 的 filename*
+    "bytes": 1162027,
+    "sha256": "…",
+    "version_code": 1,
+    "min_sdk": 26,
+    "min_android": "8.0",
+    "cert_sha256": "43:C5:…"                // 签名证书指纹，用户可用 apksigner 核对
+  },
+  "windows": {                              // 没有 Windows 包时整个字段不出现，页面也不显示 Windows 卡片
+    "file": "note-0.1.0-x64-setup.exe",
+    "display_name": "笔记-0.1.0-Windows-x64-安装程序.exe",
+    "bytes": 0, "sha256": "…",
+    "min_os": "Windows 10/11 64 位",
+    "requires": ["WebView2"]
+  },
+  "previous": {                             // 上一个版本，可回退；首次发布时没有
+    "version": "…", "released_at": "…", "notes": [],
+    "apk": { /* 同上 */ }, "windows": { /* 同上，可选 */ }
+  },
+  "files": [                                // 当前和上一版本全部安装包的扁平列表
+    { "file": "note-0.1.0.apk", "display_name": "笔记-0.1.0.apk", "bytes": 1162059, "sha256": "…" }
+  ]
+}
+```
+
+服务端（`apps/server/src/downloads.rs`）只在数组元素里按 `file` 查 `display_name`，嵌套对象 `apk` / `windows` 查不到，所以另写一份 `files` 数组，下载时才有中文文件名。
+
+`file` 只能是 `[A-Za-z0-9._-]`，页面会忽略不符合的值。
+
+应用内更新提示（`apps/web/src/lib/update.ts`）读的就是这个文件，只用到 `version`、`notes`、`apk.file` 和 `windows.file`。
+
+## 发布
+
+```bash
+scripts/release-clients.sh            # 构建并生成 dist-release/（不上传）
+scripts/release-clients.sh --upload   # 再上传到服务器并切换
+scripts/release-clients.sh --upload --skip-build   # 不重新构建，只上传上次的产物
+scripts/release-clients.sh --build-windows          # 先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 包（默认只纳入已有产物）
+```
+
+流程、签名和回退规则见 `scripts/release-clients.sh` 开头的注释和 `apps/mobile/README.md`「签名与发布」。要点：
+
+- 发布前在仓库根 `release.json` 里改 `version`、`android_version_code`（必须比已发布的大）和 `notes`。
+- 签名连续性：本机密钥的证书必须与上次发布的 `apk.cert_sha256` 一致，否则拒绝（防止换机器后误用新生成的密钥）。
+- 同一个版本号不能换包：线上已有该版本且 SHA-256 不同时，上传会被拒绝。
+- 上传先进 `/var/lib/note/downloads/.staging-<时间>`，远端逐个核对 SHA-256 后，先放安装包，最后替换 `manifest.json` 和 `index.html`。只保留当前和上一版本的安装包，更早的删除。
+- 远端前缀和目录可以覆盖：`NOTE_SSH`（默认 `s jd`）、`NOTE_DOWNLOAD_DIR`、`REMOTE_SUDO=sudo`。在本机演练：`NOTE_SSH="bash -c" NOTE_DOWNLOAD_DIR=/某个临时目录 scripts/release-clients.sh --upload --skip-build`。
+- `--upload` 以远端的 manifest 判断上一版本，并把结果同步写回本地 `dist-release/`。本地可能没有远端那份旧安装包，所以本地预览里「上一个版本」的链接可能打不开，线上不受影响。
+
+## 本地预览
+
+```bash
+cd dist-release && python3 -m http.server 8000 --bind 127.0.0.1
+# 打开 http://127.0.0.1:8000/
+```
+
+只改页面样式或文案时，不必重新构建 APK：
+
+```bash
+node apps/download/build.mjs dist-release/manifest.json dist-release/index.html
+```
+
+## 对服务端的要求
+
+- `/note/download` 301 到 `/note/download/`；目录请求返回 `index.html`。
+- `index.html`、`manifest.json` 设为 `Cache-Control: no-cache`；安装包文件名带版本号，可以长缓存。
+- 安装包带 `Content-Disposition: attachment; filename="<file>"; filename*=UTF-8''<display_name 的百分号编码>`，`display_name` 从 manifest 的 `files` 数组里取；支持 Range。
+- 不对外提供以 `.` 开头的路径（上传用的 `.staging-*` 目录）。
+- 页面使用内联 `<style>` 和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
+
+截至 2026-12-06，`apps/server/src/downloads.rs` 已满足以上各条：301 补斜杠、no-cache、`files` 数组查 `display_name`、Range、拒绝隐藏文件，HTML 也没有 CSP。**还缺一条**：`manifest.json` 要加 `Access-Control-Allow-Origin: *`。Windows 桌面端的页面来源是 `https://tauri.localhost`，没有这个头就读不到 manifest，也就不会提示更新。安卓壳用原生 HTTP，不受影响。
+
+上传脚本以 root（或 `REMOTE_SUDO=sudo`）执行时，会把文件属主设为 `note:note`，与 `deploy/README.md` 一致。
