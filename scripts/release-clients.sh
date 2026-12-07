@@ -4,6 +4,7 @@
 # 用法：scripts/release-clients.sh [--upload] [--skip-build] [--build-windows]
 #   --upload         上传到服务器公开目录并原子切换（默认只生成本地 dist-release/）
 #   --skip-build     不重新构建，直接用上次构建出的 APK（仍会完整校验）；用于只重新上传
+#   --github         上传后在 GitHub 建同版本 release（标签 v<version>，附安装包与 SHA256SUMS；需 --upload 与 gh 登录）
 #   --build-windows  先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 安装包
 #                    （默认不调用，只纳入已存在的产物；需要 NSIS、llvm、cargo-xwin，见该脚本）
 #
@@ -25,15 +26,19 @@ set -euo pipefail
 UPLOAD=0
 SKIP_BUILD=0
 BUILD_WIN=0
+GITHUB=0
 for a in "$@"; do
   case "$a" in
     --upload) UPLOAD=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
     --build-windows) BUILD_WIN=1 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --github) GITHUB=1 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "未知参数：$a" >&2; exit 2 ;;
   esac
 done
+
+if [[ $GITHUB -eq 1 && $UPLOAD -eq 0 ]]; then echo "--github 需要同时加 --upload，保证网站与 GitHub 发布一致" >&2; exit 2; fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/dist-release"
@@ -315,4 +320,40 @@ if command -v curl >/dev/null; then
   else
     warn "线上 ${PUBLIC_URL}manifest.json 读到的版本是「${ONLINE:-读取失败}」，请检查服务端下载目录路由"
   fi
+fi
+
+# ---------- GitHub release（可选） ----------
+if [[ "$GITHUB" == 1 ]]; then
+  command -v gh >/dev/null || die "缺少 gh"
+  TAG="v$VERSION"
+  [[ -z "$(git -C "$ROOT" status --porcelain -- release.json apps/server apps/mobile apps/desktop apps/download scripts)" ]] \
+    || die "发布相关目录有未提交的改动，先提交再建 GitHub release"
+  if ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    git -C "$ROOT" tag -a "$TAG" -m "$VERSION"
+  fi
+  git -C "$ROOT" push -q origin "$TAG"
+  NOTES="$WORK/github-notes.md"
+  {
+    echo "## 更新内容"
+    jq -r '.notes[] | "- " + .' "$RELEASE_JSON"
+    echo
+    echo "## 下载"
+    echo "- 网站发布页：$PUBLIC_URL"
+    echo "- 电脑也可以直接在浏览器使用：https://www.niuwancheng.cn/note/"
+    echo
+    echo "校验值见 \`SHA256SUMS\`。安卓签名证书 SHA-256：\`$(jq -r '.apk.cert_sha256 // empty' "$OUT/manifest.json")\`"
+    if ls "$OUT"/note-"$VERSION"-*-unsigned.exe >/dev/null 2>&1; then
+      echo
+      echo "Windows 安装包没有代码签名，首次运行会出现 SmartScreen 提示，点「更多信息 → 仍要运行」。"
+    fi
+  } > "$NOTES"
+  ASSETS=("$OUT/note-$VERSION.apk" "$OUT/SHA256SUMS")
+  for f in "$OUT"/note-"$VERSION"-*setup*.exe; do [[ -e "$f" ]] && ASSETS+=("$f"); done
+  if gh release view "$TAG" --repo walt7870/note >/dev/null 2>&1; then
+    log "GitHub release $TAG 已存在，覆盖上传附件"
+    gh release upload "$TAG" --repo walt7870/note --clobber "${ASSETS[@]}"
+  else
+    gh release create "$TAG" --repo walt7870/note --title "笔记 $VERSION" --notes-file "$NOTES" "${ASSETS[@]}"
+  fi
+  log "GitHub release：https://github.com/walt7870/note/releases/tag/$TAG"
 fi
