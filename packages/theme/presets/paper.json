@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "paper",
+  "name": "纸感",
+  "base": "paper",
+  "colors": {
+    "light": {
+      "accent": "#2f5d8a", "accent_ink": "#24496e", "on_accent": "#ffffff",
+      "bg": "#fbfaf7", "panel": "#f3f1eb", "surface": "#fbfaf7", "line": "#e0dcd2",
+      "text": "#24221e", "text_2": "#55514a", "text_3": "#67625a",
+      "selected": "#e1e8f0", "mark": "#f5e6a3"
+    },
+    "dark": {
+      "accent": "#8fb4da", "accent_ink": "#a9c6e4", "on_accent": "#10202f",
+      "bg": "#1e1d1a", "panel": "#181715", "surface": "#1e1d1a", "line": "#34312b",
+      "text": "#e9e4d9", "text_2": "#bfb8aa", "text_3": "#a19a8c",
+      "selected": "#22303d", "mark": "#5b4d1c"
+    }
+  },
+  "typography": { "ui_font": "system-sans", "reading_font": "serif", "reading_size": 18, "reading_line_height": 1.9, "reading_width": 640 },
+  "shape": { "radius": "sharp" },
+  "density": "comfortable",
+  "tokens": {
+    "light": {
+      "surface_2": "#efece4", "hover": "#e9e6de", "line_strong": "#cbc5b8",
+      "accent_hover": "#264d74", "accent_soft": "#e1e8f0", "focus": "#2f5d8a",
+      "ok": "#3d7046", "warn": "#8a5a00", "danger": "#a8332a", "danger_soft": "#f8e7e3",
+      "code_bg": "#f0ede5", "code_num": "#8a4b12"
+    },
+    "dark": {
+      "surface_2": "#262420", "hover": "#2a2824", "line_strong": "#4a463e",
+      "accent_hover": "#a9c6e4", "accent_soft": "#22303d", "focus": "#a9c6e4",
+      "ok": "#8cc296", "warn": "#e0b25a", "danger": "#ec8f84", "danger_soft": "#3b211d",
+      "code_bg": "#262420", "code_num": "#e3b27a"
+    }
+  }
+}

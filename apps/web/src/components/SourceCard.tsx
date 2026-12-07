@@ -43,9 +43,9 @@ export function SourceCard({ note, canWrite, onRequested }: Props) {
       )}
       <div className="source-main">
         <div className="source-top">
-          <span className="badge">{APP_LABELS[s.app] ?? s.app}</span>
-          {meta.site && <span className="muted source-site">{meta.site}</span>}
-          {meta.author && <span className="muted">· {meta.author}</span>}
+          <span className="chip">{APP_LABELS[s.app] ?? s.app}</span>
+          {meta.site && <span className="source-site">{meta.site}</span>}
+          {meta.author && <span className="source-site">{meta.author}</span>}
         </div>
         {meta.title && <div className="source-title">{meta.title}</div>}
         {meta.description && <p className="source-desc">{meta.description}</p>}
@@ -65,13 +65,17 @@ export function SourceCard({ note, canWrite, onRequested }: Props) {
           <span>{ENRICH_TEXT[s.enrich_status]}</span>
           {s.enrich_status === 'failed' && <span className="muted">，已保留原始分享文本</span>}
           {canWrite && link && s.enrich_status !== 'pending' && (
-            <button className="btn btn-text btn-small" onClick={enrich} disabled={busy}>
+            <button className="btn btn-ghost btn-small" onClick={enrich} disabled={busy}>
               <RefreshCw size={14} aria-hidden />
               {busy ? '正在提交…' : '重新补全'}
             </button>
           )}
         </div>
-        {error && <p className="field-error">重新补全失败：{error}</p>}
+        {error && (
+          <p className="field-error" role="alert">
+            重新补全失败：{error}
+          </p>
+        )}
       </div>
     </section>
   );

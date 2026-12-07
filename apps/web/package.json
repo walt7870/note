@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.1.0",
     "@tiptap/extension-code-block": "^3.35.1",
+    "@tiptap/extension-code-block-lowlight": "^3.35.1",
     "@tiptap/extension-image": "^3.35.1",
     "@tiptap/extension-list": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",
@@ -20,6 +22,8 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "dompurify": "^3.5.1",
+    "highlight.js": "^11.12.0",
+    "lowlight": "^3.3.0",
     "lucide-react": "^1.88.0",
     "marked": "^17.0.6",
     "react": "^19.3.1",

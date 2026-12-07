@@ -14,10 +14,12 @@ interface Props {
   label: string;
   trigger?: ReactNode;
   className?: string;
+  /** 小号触发按钮（文档树、侧栏行内）。 */
+  small?: boolean;
 }
 
 /** 下拉菜单：点击打开，点外部或 Esc 关闭，方向键在项之间移动。 */
-export function Menu({ items, label, trigger, className }: Props) {
+export function Menu({ items, label, trigger, className, small }: Props) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -41,11 +43,22 @@ export function Menu({ items, label, trigger, className }: Props) {
     setOpen((o) => !o);
   };
   return (
-    <div className={`menu ${className ?? ''}`} ref={wrap}>
+    <div
+      className={`menu ${open ? 'is-open' : ''} ${className ?? ''}`}
+      ref={wrap}
+      onKeyDown={(e) => {
+        // 所有项都不可用时焦点停在触发按钮上，这里兜底让 Esc 仍能关闭
+        if (open && e.key === 'Escape') {
+          e.stopPropagation();
+          setOpen(false);
+          btn.current?.focus();
+        }
+      }}
+    >
       <button
         ref={btn}
         type="button"
-        className="icon-btn"
+        className={`icon-btn ${small ? 'icon-btn-xs' : ''}`}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
@@ -56,7 +69,7 @@ export function Menu({ items, label, trigger, className }: Props) {
           toggle();
         }}
       >
-        {trigger ?? <MoreHorizontal size={18} />}
+        {trigger ?? <MoreHorizontal size={small ? 15 : 18} />}
       </button>
       {open && (
         <div

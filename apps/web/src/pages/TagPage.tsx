@@ -1,6 +1,7 @@
 import { NoteRow } from '../components/NoteRow';
 import { NoteView } from '../components/NoteView';
-import { ListState, PaneHeader, Split } from '../components/Split';
+import { Hash } from 'lucide-react';
+import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
 import { enc, navigate, type Route } from '../lib/router';
 import { useNoteList } from '../lib/useNoteList';
 
@@ -17,7 +18,7 @@ export function TagPage({ route }: { route: Route }) {
           <PaneHeader title={<span className="tag-heading">#{tag}</span>} sub={list.items ? `${list.items.length}${list.next ? '+' : ''} 条` : undefined} />
           <div className="list-scroll">
             {!list.items || list.items.length === 0 ? (
-              <ListState error={list.error} onRetry={list.reload} loading={!list.items && !list.error} empty={<p className="muted">没有带这个标签的笔记。</p>} />
+              <ListState error={list.error} onRetry={list.reload} loading={!list.items && !list.error} empty={<EmptyState icon={<Hash size={26} />} title="没有带这个标签的笔记" desc="标签可能已从所有笔记上移除。" />} />
             ) : (
               <ul className="note-list">
                 {list.items.map((n) => (
@@ -33,6 +34,7 @@ export function TagPage({ route }: { route: Route }) {
           </div>
         </>
       }
+      empty={<EmptyState compact icon={<Hash size={24} />} title="选择一条笔记查看" />}
       detail={openId && <NoteView id={openId} onBack={() => navigate(base)} backLabel={`#${tag}`} />}
     />
   );

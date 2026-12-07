@@ -14,7 +14,8 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node"],
+    "paths": { "@note/theme": ["../../packages/theme/src/index.ts"] }
   },
-  "include": ["src", "dev", "vite.config.ts"]
+  "include": ["src", "dev", "vite.config.ts", "../../packages/theme/src", "../../packages/theme/test", "../../packages/theme/scripts"]
 }

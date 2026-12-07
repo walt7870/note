@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { FileSearch, Search, X } from 'lucide-react';
 import { APP_LABELS, KIND_LABELS, type App, type Kind } from '../api/types';
 import { NoteRow } from '../components/NoteRow';
 import { NoteView } from '../components/NoteView';
-import { ListState, PaneHeader, Split } from '../components/Split';
+import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
 import { useData } from '../lib/data';
 import { navigate, type Route } from '../lib/router';
 import { useNoteList } from '../lib/useNoteList';
@@ -65,10 +65,11 @@ export function SearchPage({ route }: { route: Route }) {
         }}
       >
         <div className="search-box">
-          <Search size={18} aria-hidden className="search-icon" />
+          <Search size={17} aria-hidden className="search-icon" />
           <input
+            id="search-input"
             ref={inputRef}
-            className="input search-input"
+            className="input input-lg search-input"
             type="search"
             enterKeyHint="search"
             placeholder="搜索标题和正文"
@@ -77,15 +78,15 @@ export function SearchPage({ route }: { route: Route }) {
             onChange={(e) => setText(e.target.value)}
           />
           {text && (
-            <button type="button" className="icon-btn search-clear" aria-label="清空关键词" onClick={() => setText('')}>
+            <button type="button" className="icon-btn icon-btn-sm search-clear" aria-label="清空关键词" onClick={() => setText('')}>
               <X size={16} />
             </button>
           )}
         </div>
         <div className="filter-row">
-          <label className="filter">
+          <label className="select-wrap">
             <span className="sr-only">类型</span>
-            <select className="input input-small" value={kind} onChange={(e) => setParam({ kind: e.target.value })}>
+            <select className="input input-sm" value={kind} onChange={(e) => setParam({ kind: e.target.value })}>
               <option value="">全部类型</option>
               {(Object.keys(KIND_LABELS) as Kind[])
                 .filter((k) => k !== 'folder')
@@ -96,9 +97,9 @@ export function SearchPage({ route }: { route: Route }) {
                 ))}
             </select>
           </label>
-          <label className="filter">
+          <label className="select-wrap">
             <span className="sr-only">来源</span>
-            <select className="input input-small" value={app} onChange={(e) => setParam({ app: e.target.value })}>
+            <select className="input input-sm" value={app} onChange={(e) => setParam({ app: e.target.value })}>
               <option value="">全部来源</option>
               {(Object.keys(APP_LABELS) as App[]).map((a) => (
                 <option key={a} value={a}>
@@ -107,10 +108,10 @@ export function SearchPage({ route }: { route: Route }) {
               ))}
             </select>
           </label>
-          <label className="filter">
+          <label className="select-wrap">
             <span className="sr-only">标签</span>
             <select
-              className="input input-small"
+              className="input input-sm"
               value=""
               onChange={(e) => e.target.value && setParam({ tag: [...tagsSel, e.target.value] })}
             >
@@ -128,9 +129,9 @@ export function SearchPage({ route }: { route: Route }) {
         {(tagsSel.length > 0 || hasFilter) && (
           <div className="tag-row">
             {tagsSel.map((t) => (
-              <span key={t} className="tag tag-removable">
-                <span className="tag-text">{t}</span>
-                <button type="button" className="tag-x" aria-label={`移除标签筛选 ${t}`} onClick={() => setParam({ tag: tagsSel.filter((x) => x !== t) })}>
+              <span key={t} className="chip chip-accent chip-removable">
+                <span className="chip-text">{t}</span>
+                <button type="button" className="chip-x" aria-label={`移除标签筛选 ${t}`} onClick={() => setParam({ tag: tagsSel.filter((x) => x !== t) })}>
                   <X size={12} />
                 </button>
               </span>
@@ -145,28 +146,25 @@ export function SearchPage({ route }: { route: Route }) {
       </form>
       <div className="list-scroll">
         {!active ? (
-          <div className="list-state">
-            <p className="muted">输入关键词，或选择类型、来源、标签筛选。</p>
-          </div>
+          <EmptyState icon={<Search size={26} />} title="搜索标题和正文" desc="输入关键词，或按类型、来源、标签筛选。中文单字也能搜到。" />
         ) : !list.items || list.items.length === 0 ? (
           <ListState
             error={list.error}
             onRetry={list.reload}
             loading={!list.items && !list.error}
             empty={
-              <>
-                <p className="state-title">没有找到{q ? `「${q}」相关的` : '符合条件的'}内容</p>
+              <EmptyState icon={<FileSearch size={26} />} title={`没有找到${q ? `「${q}」相关的` : '符合条件的'}内容`} desc={hasFilter ? '试试去掉一些筛选条件。' : '换个关键词试试，或检查是否有错别字。'}>
                 {hasFilter && (
-                  <button className="btn btn-small" onClick={() => setParam({ kind: '', app: '', tag: [] })}>
+                  <button className="btn" onClick={() => setParam({ kind: '', app: '', tag: [] })}>
                     清除筛选再试
                   </button>
                 )}
-              </>
+              </EmptyState>
             }
           />
         ) : (
           <>
-            <p className="result-count muted">{list.items.length}{list.next ? '+' : ''} 条结果</p>
+            <p className="result-count">{list.items.length}{list.next ? '+' : ''} 条结果</p>
             <ul className="note-list">
               {list.items.map((n) => (
                 <NoteRow key={n.id} note={n} to={qs({}, n.id)} active={n.id === openId} showSnippet />
@@ -187,7 +185,7 @@ export function SearchPage({ route }: { route: Route }) {
     <Split
       hasDetail={!!openId}
       list={listPane}
-      empty={<p className="muted">选择一条结果查看</p>}
+      empty={<EmptyState compact icon={<Search size={24} />} title="选择一条结果查看" />}
       detail={openId && <NoteView id={openId} onBack={() => navigate(qs({}))} backLabel="搜索结果" />}
     />
   );

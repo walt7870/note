@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
 /** 基于原生 <dialog>：模态、Esc 关闭、焦点进入与返回由浏览器处理。手机上从底部弹出。 */
 export function Dialog({ open, title, onClose, children, footer, wide, required }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -32,15 +33,15 @@ export function Dialog({ open, title, onClose, children, footer, wide, required 
       onClick={(e) => {
         if (e.target === ref.current && !required) onClose();
       }}
-      aria-labelledby="dlg-title"
+      aria-labelledby={titleId}
     >
       {open && (
         <div className="dialog-inner">
           <header className="dialog-head">
-            <h2 id="dlg-title">{title}</h2>
+            <h2 id={titleId}>{title}</h2>
             {!required && (
-              <button className="icon-btn" aria-label="关闭" onClick={onClose}>
-                <X size={18} />
+              <button className="icon-btn icon-btn-sm" aria-label="关闭" onClick={onClose}>
+                <X size={17} />
               </button>
             )}
           </header>
@@ -82,7 +83,11 @@ export function ConfirmDialog({ open, title, message, confirmLabel, danger, busy
       }
     >
       <div className="dialog-message">{message}</div>
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
     </Dialog>
   );
 }

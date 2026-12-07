@@ -1,0 +1,20 @@
+/** 代码块支持高亮的语言（显示名用于代码块标题栏）。别名由 highlight.js 处理（py、js、ts、sh…）。 */
+export const CODE_LANGUAGES: { id: string; label: string }[] = [
+  { id: 'python', label: 'Python' },
+  { id: 'javascript', label: 'JavaScript' },
+  { id: 'typescript', label: 'TypeScript' },
+  { id: 'bash', label: 'Bash' },
+  { id: 'shell', label: 'Shell' },
+  { id: 'json', label: 'JSON' },
+  { id: 'yaml', label: 'YAML' },
+  { id: 'sql', label: 'SQL' },
+  { id: 'rust', label: 'Rust' },
+  { id: 'go', label: 'Go' },
+  { id: 'java', label: 'Java' },
+  { id: 'c', label: 'C' },
+  { id: 'cpp', label: 'C++' },
+  { id: 'css', label: 'CSS' },
+  { id: 'xml', label: 'HTML / XML' },
+  { id: 'markdown', label: 'Markdown' },
+  { id: 'diff', label: 'Diff' },
+];

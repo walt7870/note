@@ -1,112 +1,341 @@
-import { useState } from 'react';
-import { api, ApiError, errorMessage } from '../api/client';
-import { defaultBaseUrl, getBaseUrl, normalizeBaseUrl, saveSession } from '../lib/settings';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, BookOpen, ChevronRight, FileText, Hash, Inbox, Link2, MailWarning, PenLine, Search, Server } from 'lucide-react';
+import { api, ApiError, errorMessage, NetworkError } from '../api/client';
+import { defaultBaseUrl, getBaseUrl, lastEmail, normalizeBaseUrl, saveSession } from '../lib/settings';
+import { refreshSiteTheme } from '../lib/theme';
+import { AuthShell, EMAIL_RE, PasswordInput, useAuthConfig, useCooldown } from './auth/AuthShell';
+
+const isMobile = () => window.matchMedia('(max-width: 699px)').matches;
 
 export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () => void }) {
   const [server, setServer] = useState(getBaseUrl());
+  const [cfgBase, setCfgBase] = useState(getBaseUrl());
+  const [email, setEmail] = useState(lastEmail());
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unverified, setUnverified] = useState<string | null>(null);
+  const [resent, setResent] = useState<'idle' | 'busy' | 'sent' | 'error'>('idle');
   const [serverError, setServerError] = useState<string | null>(null);
+  const [advOpen, setAdvOpen] = useState(() => getBaseUrl() !== defaultBaseUrl().replace(/\/+$/, ''));
+  const emailRef = useRef<HTMLInputElement>(null);
+  const pwRef = useRef<HTMLInputElement>(null);
+  const srvRef = useRef<HTMLInputElement>(null);
+  const { config } = useAuthConfig(cfgBase);
+  const cooldown = useCooldown(60);
+
+  useEffect(() => {
+    if (isMobile()) return;
+    (email ? pwRef : emailRef).current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** 服务器地址出错：展开高级设置并把焦点放到地址框，错误不会藏在折叠区里。 */
+  const failServer = (msg: string) => {
+    setServerError(msg);
+    setAdvOpen(true);
+    requestAnimationFrame(() => srvRef.current?.focus());
+  };
 
   const submit = async () => {
     if (busy) return;
     setError(null);
+    setEmailError(null);
     setServerError(null);
+    setUnverified(null);
     let base: string;
     try {
       base = normalizeBaseUrl(server);
     } catch {
-      setServerError('服务器地址格式不对，例如 https://www.niuwancheng.cn/note/api/v1');
+      failServer('服务器地址格式不对，例如 https://www.niuwancheng.cn/note/api/v1');
+      return;
+    }
+    const mail = email.trim();
+    if (!EMAIL_RE.test(mail)) {
+      setEmailError(mail ? '邮箱格式不正确，例如 name@example.com' : '请输入邮箱');
+      emailRef.current?.focus();
       return;
     }
     if (!password) {
       setError('请输入密码');
+      pwRef.current?.focus();
       return;
     }
     setBusy(true);
     try {
-      const r = await api.login(base, password);
-      saveSession(base, r.token);
+      const r = await api.login(base, mail, password);
+      saveSession(base, r.token, r.scopes, r.user);
       setPassword('');
       onLogin();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setError('密码不正确');
-      else if (e instanceof ApiError && e.status === 429) setError('密码错误次数太多，请过 10 分钟再试');
-      else if (e instanceof ApiError && e.status === 501) setServerError('服务端还没有设置登录密码，暂时无法登录');
-      else if (e instanceof ApiError && e.status === 404) setServerError('这个地址上没有找到笔记服务，请检查服务器地址');
-      else setServerError(errorMessage(e));
+      if (e instanceof ApiError && e.status === 401) {
+        setError('邮箱或密码不正确，请重新输入');
+        requestAnimationFrame(() => pwRef.current?.select());
+      } else if (e instanceof ApiError && e.code === 'email_not_verified') {
+        setUnverified(mail);
+        setResent('idle');
+      } else if (e instanceof ApiError && e.code === 'account_disabled') setError('这个账号已被管理员停用。如有疑问请联系管理员');
+      else if (e instanceof ApiError && e.status === 429) setError('尝试次数太多，请过几分钟再试');
+      else if (e instanceof ApiError && e.status === 404) failServer('这个地址上没有找到笔记服务，请检查服务器地址');
+      else if (e instanceof NetworkError) failServer('连不上这个服务器，请检查网络或服务器地址');
+      else if (e instanceof ApiError && e.status < 500) setError(errorMessage(e));
+      else failServer(errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
+  const resend = async () => {
+    if (!unverified || resent === 'busy' || cooldown.left) return;
+    setResent('busy');
+    try {
+      await api.resendVerification(unverified, normalizeBaseUrl(server));
+      setResent('sent');
+      cooldown.start();
+    } catch {
+      setResent('error');
+    }
+  };
+
+  const canRegister = config && config.registration !== 'closed';
+
   return (
-    <main className="login">
+    <AuthShell
+      title={config?.site_name || '笔记'}
+      sub="把刷到的、想到的、学到的，收进一个地方。"
+      backdrop={<LoginBackdrop />}
+      foot={
+        canRegister ? (
+          <>
+            还没有账号？
+            <a className="text-link" href="#/register">
+              {config.registration === 'invite' ? '用邀请码注册' : '注册'}
+            </a>
+          </>
+        ) : undefined
+      }
+    >
       <form
-        className="login-card"
+        className={`login ${busy ? 'is-loading' : ''}`}
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <div className="login-brand">
-          <img src="./icon.svg" alt="" width={40} height={40} />
-          <h1>笔记</h1>
-        </div>
         {expired && (
           <p className="banner banner-warn" role="status">
-            登录已过期，请重新登录。
+            <AlertCircle size={16} aria-hidden />
+            <span className="banner-text">登录已过期，请重新登录。</span>
           </p>
         )}
-        <label className="field">
-          <span className="field-label">服务器地址</span>
-          <input
-            className={`input ${serverError ? 'is-invalid' : ''}`}
-            value={server}
-            inputMode="url"
-            autoComplete="url"
-            spellCheck={false}
-            onChange={(e) => setServer(e.target.value)}
-            aria-invalid={!!serverError}
-            aria-describedby="server-hint"
-          />
-          {serverError ? (
-            <span id="server-hint" className="field-error" role="alert">
-              {serverError}
-            </span>
-          ) : (
-            <span id="server-hint" className="field-hint">
-              一般不用改。{server !== defaultBaseUrl() && (
-                <button type="button" className="btn btn-text btn-small" onClick={() => setServer(defaultBaseUrl())}>
-                  恢复默认
-                </button>
+        {unverified && (
+          <div className="banner banner-warn" role="alert">
+            <MailWarning size={16} aria-hidden />
+            <div className="banner-text">
+              <strong>邮箱还没有验证。</strong>
+              {resent === 'sent' ? (
+                <span>
+                  验证邮件已重新发送到 <b className="mono-inline">{unverified}</b>，点开邮件里的链接后再登录。没收到可以看看垃圾邮件。
+                </span>
+              ) : resent === 'error' ? (
+                <span>发送失败，请检查网络后重试。</span>
+              ) : (
+                <span>请点开注册时收到的验证邮件里的链接。</span>
               )}
-            </span>
-          )}
-        </label>
-        <input type="text" name="username" autoComplete="username" value="note" readOnly hidden />
-        <label className="field">
-          <span className="field-label">密码</span>
+              <button type="button" className="link-btn banner-link" onClick={() => void resend()} disabled={resent === 'busy' || cooldown.left > 0}>
+                {resent === 'busy' ? '正在发送…' : cooldown.left ? `${cooldown.left} 秒后可再次发送` : resent === 'sent' ? '再发一次' : '重新发送验证邮件'}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className={`field ${emailError ? 'has-error' : ''}`}>
+          <label htmlFor="login-email">邮箱</label>
           <input
-            className={`input ${error ? 'is-invalid' : ''}`}
-            type="password"
-            autoComplete="current-password"
+            id="login-email"
+            ref={emailRef}
+            className="input input-lg"
+            type="email"
+            inputMode="email"
+            autoComplete="username"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={email}
+            readOnly={busy}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) setEmailError(null);
+            }}
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? 'login-email-err' : undefined}
+          />
+          {emailError && (
+            <p className="field-error" id="login-email-err" role="alert">
+              <AlertCircle size={15} aria-hidden />
+              {emailError}
+            </p>
+          )}
+        </div>
+        <div className={`field ${error ? 'has-error' : ''}`}>
+          <div className="label-row">
+            <label htmlFor="login-pw">密码</label>
+            <a className="label-link" href="#/forgot">
+              忘记密码？
+            </a>
+          </div>
+          <PasswordInput
+            id="login-pw"
+            inputRef={pwRef}
             value={password}
-            autoFocus
-            onChange={(e) => setPassword(e.target.value)}
-            aria-invalid={!!error}
+            autoComplete="current-password"
+            readOnly={busy}
+            onChange={(v) => {
+              setPassword(v);
+              if (error) setError(null);
+            }}
+            invalid={!!error}
+            describedBy={error ? 'login-pw-err' : undefined}
           />
           {error && (
-            <span className="field-error" role="alert">
+            <p className="field-error" id="login-pw-err" role="alert">
+              <AlertCircle size={15} aria-hidden />
               {error}
+            </p>
+          )}
+        </div>
+        <button type="submit" className="btn btn-primary btn-block" aria-disabled={busy}>
+          {busy && <span className="spinner" aria-hidden />}
+          <span>{busy ? '正在登录…' : '登录'}</span>
+          {!busy && (
+            <span className="k" aria-hidden>
+              回车
             </span>
           )}
-        </label>
-        <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-          {busy ? '正在登录…' : '登录'}
         </button>
+        <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.target as HTMLDetailsElement).open)}>
+          <summary>
+            <Server size={15} aria-hidden />
+            高级设置
+            <ChevronRight size={15} className="chev" aria-hidden />
+          </summary>
+          <div className={`field ${serverError ? 'has-error' : ''}`}>
+            <label htmlFor="login-srv">服务器地址</label>
+            <input
+              id="login-srv"
+              ref={srvRef}
+              className="input input-lg"
+              value={server}
+              inputMode="url"
+              autoComplete="url"
+              spellCheck={false}
+              readOnly={busy}
+              onChange={(e) => {
+                setServer(e.target.value);
+                if (serverError) setServerError(null);
+              }}
+              onBlur={() => {
+                try {
+                  const b = normalizeBaseUrl(server);
+                  setCfgBase(b);
+                  void refreshSiteTheme(b);
+                } catch {
+                  /* 地址不完整：提交时再提示 */
+                }
+              }}
+              aria-invalid={!!serverError}
+              aria-describedby="login-srv-hint"
+            />
+            {serverError ? (
+              <p id="login-srv-hint" className="field-error" role="alert">
+                <AlertCircle size={15} aria-hidden />
+                {serverError}
+              </p>
+            ) : (
+              <p id="login-srv-hint" className="hint">
+                一般不用改，连接自建服务器时再填写。
+                {server.replace(/\/+$/, '') !== defaultBaseUrl().replace(/\/+$/, '') && (
+                  <button type="button" className="link-btn" onClick={() => setServer(defaultBaseUrl().replace(/\/+$/, ''))}>
+                    恢复默认地址
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+        </details>
       </form>
-    </main>
+    </AuthShell>
+  );
+}
+
+/** 登录页背景：淡化的产品界面局部（用主题变量画，随模板变化），纯装饰，读屏忽略。 */
+function LoginBackdrop() {
+  const rows = ['大模型推理优化的 7 个技巧', 'Zotero 论文阅读流', 'RAG 召回率排查清单', 'vLLM Block Manager', '从零实现 PagedAttention'];
+  return (
+    <div className="login-backdrop" aria-hidden inert>
+      <div className="lb-window">
+        <div className="lb-side">
+          <div className="lb-brand">
+            <span className="logo" />
+            <i className="lb-bar" style={{ width: 40 }} />
+          </div>
+          {[Inbox, PenLine, Search].map((I, i) => (
+            <div className={`lb-nav ${i === 0 ? 'is-on' : ''}`} key={i}>
+              <I size={14} />
+              <i className="lb-bar" style={{ width: 56 - i * 8 }} />
+            </div>
+          ))}
+          <div className="lb-h" />
+          {[0, 1, 2].map((i) => (
+            <div className="lb-nav" key={i}>
+              <BookOpen size={14} />
+              <i className="lb-bar" style={{ width: 70 - i * 14 }} />
+            </div>
+          ))}
+          <div className="lb-h" />
+          {[0, 1].map((i) => (
+            <div className="lb-nav" key={i}>
+              <Hash size={14} />
+              <i className="lb-bar" style={{ width: 44 + i * 10 }} />
+            </div>
+          ))}
+        </div>
+        <div className="lb-list">
+          <div className="lb-head">
+            <i className="lb-bar lb-strong" style={{ width: 64 }} />
+            <i className="lb-bar" style={{ width: 96 }} />
+          </div>
+          {rows.map((t, i) => (
+            <div className={`lb-row ${i === 1 ? 'is-on' : ''}`} key={t}>
+              <Link2 size={14} />
+              <span>
+                <b>{t}</b>
+                <i className="lb-bar" style={{ width: 60 + ((i * 23) % 50) }} />
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="lb-doc">
+          <div className="lb-doc-bar">
+            <FileText size={14} />
+            <i className="lb-bar" style={{ width: 160 }} />
+          </div>
+          <div className="lb-article">
+            <b className="lb-title">KV Cache 学习笔记</b>
+            {[100, 92, 97, 60].map((w, i) => (
+              <i className="lb-line" key={i} style={{ width: `${w}%` }} />
+            ))}
+            <div className="lb-code">
+              {[70, 84, 40].map((w, i) => (
+                <i className="lb-line" key={i} style={{ width: `${w}%` }} />
+              ))}
+            </div>
+            {[95, 88, 72].map((w, i) => (
+              <i className="lb-line" key={i} style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

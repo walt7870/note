@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor as TEditor } from '@tiptap/react';
 import {
-  Archive, ArchiveRestore, ArrowLeft, FolderInput, Lightbulb, PenLine, Trash2,
+  AlertCircle, Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, CloudOff, FolderInput, Lightbulb, PenLine, RefreshCw, Trash2, X,
 } from 'lucide-react';
 import { api, ApiError, errorMessage, resolveAssetUrl } from '../api/client';
 import { KIND_LABELS, STATUS_LABELS, type ClassifySuggestion, type Note, type Status } from '../api/types';
@@ -10,7 +10,7 @@ import { fullTime, relTime, uuid } from '../lib/format';
 import { renderMarkdownSafe } from '../lib/markdown';
 import { attachmentMap, toDisplay, toStored } from '../lib/attachments';
 import { href, navigate } from '../lib/router';
-import { Editor } from './Editor';
+import { Editor, type Outline } from './Editor';
 import { Dialog } from './Dialog';
 import { Menu } from './Menu';
 import { MoveDialog } from './MoveDialog';
@@ -36,10 +36,17 @@ function summaryOf(n: Note) {
   return { ...rest, excerpt: n.excerpt || body_md.slice(0, 160) };
 }
 
+export interface Crumb {
+  label: string;
+  href?: string;
+}
+
 interface Props {
   id: string;
   onBack?: () => void;
   backLabel?: string;
+  /** 知识库里的目录路径（不含知识库名和本篇），用于面包屑。 */
+  trail?: Crumb[];
 }
 
 export function NoteView(props: Props) {
@@ -61,28 +68,41 @@ export function NoteView(props: Props) {
 
   if (loadError) {
     return (
-      <div className="pane-state">
-        {props.onBack && <BackButton onBack={props.onBack} label={props.backLabel} />}
-        <p className="state-title">{loadError.notFound ? '这条笔记不存在或已被删除' : '笔记加载失败'}</p>
-        {!loadError.notFound && <p className="muted">{loadError.msg}</p>}
-        {!loadError.notFound && (
-          <button className="btn" onClick={() => setReloadKey((k) => k + 1)}>
-            重试
-          </button>
-        )}
+      <div className="note-view">
+        <div className="doc-bar">{props.onBack && <BackButton onBack={props.onBack} label={props.backLabel} />}</div>
+        <div className="empty-state" role="alert">
+          <span className="empty-ic">
+            <AlertCircle size={26} aria-hidden />
+          </span>
+          <p className="empty-t">{loadError.notFound ? '这条笔记不存在或已被删除' : '笔记加载失败'}</p>
+          <p className="empty-d">{loadError.notFound ? '它可能已被移到回收站。' : loadError.msg}</p>
+          {!loadError.notFound && (
+            <button className="btn" onClick={() => setReloadKey((k) => k + 1)}>
+              <RefreshCw size={15} aria-hidden />
+              重试
+            </button>
+          )}
+        </div>
       </div>
     );
   }
   if (!note) {
     return (
       <div className="note-view">
-        <div className="note-bar">{props.onBack && <BackButton onBack={props.onBack} label={props.backLabel} />}</div>
-        <div className="note-scroll">
-          <div className="note-content" aria-busy="true">
-            <div className="skeleton skeleton-title" />
-            <div className="skeleton skeleton-line" />
-            <div className="skeleton skeleton-line" />
-            <div className="skeleton skeleton-line short" />
+        <div className="doc-bar">
+          {props.onBack && <BackButton onBack={props.onBack} label={props.backLabel} />}
+          <span className="skeleton" style={{ width: 180, height: 12 }} />
+        </div>
+        <div className="doc-scroll">
+          <div className="doc-layout">
+            <div className="article" aria-busy="true" aria-label="正在加载">
+              <div className="skeleton skeleton-title" />
+              <div className="skeleton skeleton-meta" />
+              <div className="skeleton skeleton-line" />
+              <div className="skeleton skeleton-line" />
+              <div className="skeleton skeleton-line" />
+              <div className="skeleton skeleton-line short" />
+            </div>
           </div>
         </div>
       </div>
@@ -93,14 +113,14 @@ export function NoteView(props: Props) {
 
 function BackButton({ onBack, label = '返回' }: { onBack: () => void; label?: string }) {
   return (
-    <button className="btn btn-text back-btn" onClick={onBack} aria-label={label}>
+    <button className="btn btn-ghost back-btn" onClick={onBack} aria-label={`返回${label === '返回' ? '' : '「' + label + '」'}`}>
       <ArrowLeft size={18} aria-hidden />
-      <span>{label}</span>
+      <span className="back-label">{label}</span>
     </button>
   );
 }
 
-function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
+function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: Note }) {
   const toast = useToast();
   const { spaces } = useData();
   const [note, setNote] = useState<Note>(initial);
@@ -122,6 +142,15 @@ function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
   const [applying, setApplying] = useState<number | null>(null);
 
   const editorRef = useRef<TEditor | null>(null);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const [outline, setOutline] = useState<Outline | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const jumpTo = (pos: number) => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    const el = ed.view.nodeDOM(pos) as HTMLElement | null;
+    el?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  };
   const versionRef = useRef(initial.version);
   const baseRef = useRef<Base>({ title: initial.title, body_md: initial.body_md, tags: initial.tags });
   const bodyDirty = useRef(false);
@@ -499,39 +528,58 @@ function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
     error: '保存失败',
     conflict: '有冲突，未保存',
   };
+  const saveIcon =
+    saveState === 'saved' ? <Check size={14} aria-hidden /> : saveState === 'saving' ? <span className="spinner spinner-xs" aria-hidden /> : saveState === 'error' || saveState === 'conflict' ? <CloudOff size={14} aria-hidden /> : null;
   const canFile = note.status === 'inbox' || !note.space_id;
 
   return (
-    <article className="note-view">
-      <div className="note-bar">
+    <article className="note-view" aria-label={title || '无标题'}>
+      <div className="doc-bar">
         {onBack && <BackButton onBack={onBack} label={backLabel} />}
-        <div className="note-crumb">
+        <nav className="crumb" aria-label="位置">
           {space ? (
             <a href={href(`/space/${space.id}`)} className="crumb-link">
               {space.name}
             </a>
           ) : (
-            <span className="muted">{STATUS_LABELS[note.status]}</span>
+            <span>{STATUS_LABELS[note.status]}</span>
           )}
-        </div>
+          {(trail ?? []).map((c, i) => (
+            <span key={i} className="crumb-part">
+              <ChevronRight size={14} aria-hidden />
+              {c.href ? (
+                <a href={c.href} className="crumb-link">
+                  {c.label}
+                </a>
+              ) : (
+                <span>{c.label}</span>
+              )}
+            </span>
+          ))}
+          <span className="crumb-part crumb-current">
+            <ChevronRight size={14} aria-hidden />
+            <b>{title || '无标题'}</b>
+          </span>
+        </nav>
         <span className={`save-state save-${saveState}`} aria-live="polite">
+          {saveIcon}
           {saveText[saveState]}
         </span>
         {!isFolder && (
           <div className="note-actions">
-            <button className={`btn ${canFile ? 'btn-primary' : ''} btn-small`} onClick={() => setMoveOpen(true)}>
-              <FolderInput size={16} aria-hidden />
+            <button className={`btn ${canFile ? 'btn-primary' : ''}`} onClick={() => setMoveOpen(true)}>
+              <FolderInput size={15} aria-hidden />
               <span className="hide-narrow">{canFile ? '归入知识库' : '移动'}</span>
               <span className="show-narrow">{canFile ? '归入' : '移动'}</span>
             </button>
             {note.status === 'archived' ? (
-              <button className="btn btn-small" onClick={() => void doStatus('filed', '已取消归档')}>
-                <ArchiveRestore size={16} aria-hidden />
+              <button className="btn" onClick={() => void doStatus('filed', '已取消归档')} aria-label="取消归档" title="取消归档">
+                <ArchiveRestore size={15} aria-hidden />
                 <span className="hide-narrow">取消归档</span>
               </button>
             ) : (
-              <button className="btn btn-small" onClick={() => void doStatus('archived', '已归档')} aria-label="归档" title="归档">
-                <Archive size={16} aria-hidden />
+              <button className="btn" onClick={() => void doStatus('archived', '已归档')} aria-label="归档" title="归档">
+                <Archive size={15} aria-hidden />
                 <span className="hide-narrow">归档</span>
               </button>
             )}
@@ -562,189 +610,203 @@ function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
           </div>
         )}
       </div>
+      <div className="doc-toolbar" ref={setToolbarHost} />
 
-      <div className="note-scroll">
-        <div className="note-content">
-          {saveState === 'error' && (
-            <div className="banner banner-error" role="alert">
-              <span>
-                {saveError ?? '保存失败'}。内容仍保留在本页{saveError && /网络|连接/.test(saveError) ? '，联网后会自动重试' : ''}。
-              </span>
-              <button className="btn btn-small" onClick={() => void saveNow()}>
-                重试保存
-              </button>
-            </div>
-          )}
-          {actionError && (
-            <div className="banner banner-error" role="alert">
-              <span>{actionError}</span>
-              <button className="btn btn-small" onClick={() => setActionError(null)}>
-                知道了
-              </button>
-            </div>
-          )}
-
-          <textarea
-            className="note-title"
-            value={title}
-            rows={1}
-            placeholder="无标题"
-            aria-label="标题"
-            maxLength={200}
-            readOnly={saveState === 'conflict'}
-            onChange={(e) => {
-              setTitle(e.target.value.replace(/\n/g, ''));
-              markDirty();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                editorRef.current?.commands.focus('start');
-              }
-            }}
-            ref={(el) => {
-              if (el) {
-                el.style.height = 'auto';
-                el.style.height = el.scrollHeight + 'px';
-              }
-            }}
-          />
-          <div className="note-meta">
-            <span className="badge">{KIND_LABELS[note.kind]}</span>
-            <span className="muted">{STATUS_LABELS[note.status]}</span>
-            {note.visibility === 'blog-candidate' && <span className="badge badge-accent">博客素材</span>}
-            <span className="muted" title={'创建于 ' + fullTime(note.created_at)}>
-              更新于 {relTime(note.updated_at)}
-            </span>
-          </div>
-          {!isFolder && (
-            <TagInput
-              value={tags}
-              onChange={(t) => {
-                setTags(t);
-                tagsRef.current = t;
-                markDirty();
-              }}
-            />
-          )}
-
-          {classify && (
-            <section className="classify-panel" aria-label="智能建议">
-              <div className="classify-head">
-                <Lightbulb size={16} aria-hidden />
-                <strong>智能建议</strong>
-                <button className="btn btn-text btn-small push" onClick={() => setClassify(null)}>
-                  收起
+      <div className="doc-scroll" ref={scrollRef}>
+        <div className="doc-layout">
+          <div className="article">
+            {saveState === 'error' && (
+              <div className="banner banner-error" role="alert">
+                <AlertCircle size={16} aria-hidden />
+                <span className="banner-text">
+                  {saveError ?? '保存失败'}。内容仍保留在本页{saveError && /网络|连接/.test(saveError) ? '，联网后会自动重试' : ''}。
+                </span>
+                <button className="btn btn-small" onClick={() => void saveNow()}>
+                  重试保存
                 </button>
               </div>
-              {classify.state === 'loading' && <p className="muted">正在获取建议…</p>}
-              {classify.state === 'none' && <p className="muted">未配置分类服务。可以手动「归入知识库」并添加标签。</p>}
-              {classify.state === 'error' && (
-                <p className="field-error">
-                  获取建议失败：{classify.msg}{' '}
-                  <button className="btn btn-text btn-small" onClick={() => void runClassify()}>
-                    重试
-                  </button>
-                </p>
-              )}
-              {classify.state === 'ok' && classify.items.length === 0 && <p className="muted">没有合适的建议。</p>}
-              {classify.state === 'ok' &&
-                classify.items.map((s, i) => (
-                  <div className="suggestion" key={i}>
-                    <div className="suggestion-body">
-                      {s.space_id && <div>归入「{spaces?.find((x) => x.id === s.space_id)?.name ?? '未知知识库'}」</div>}
-                      {s.title && <div>标题改为「{s.title}」</div>}
-                      {s.tags.length > 0 && (
-                        <div className="tag-row">
-                          {s.tags.map((t) => (
-                            <span className="tag" key={t}>
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <p className="muted">{s.reason}</p>
-                    </div>
-                    <button className="btn btn-small" disabled={applying !== null} onClick={() => void applySuggestion(s, i)}>
-                      {applying === i ? '正在采用…' : '采用'}
-                    </button>
-                  </div>
-                ))}
-            </section>
-          )}
+            )}
+            {actionError && (
+              <div className="banner banner-error" role="alert">
+                <AlertCircle size={16} aria-hidden />
+                <span className="banner-text">{actionError}</span>
+                <button className="btn btn-small" onClick={() => setActionError(null)}>
+                  知道了
+                </button>
+              </div>
+            )}
 
-          {note.source && note.source.app !== 'manual' && (
-            <SourceCard
-              note={note}
-              canWrite
-              onRequested={() => {
-                setNote((o) => (o.source ? { ...o, source: { ...o.source, enrich_status: 'pending' } } : o));
-                setPollTick((t) => t + 1);
-              }}
-            />
-          )}
-
-          {isFolder ? (
-            <p className="muted">这是一个目录，可在左侧文档树中新建或移入文档。</p>
-          ) : (
-            <Editor
-              key={editorKey}
-              initialMarkdown={toDisplay(latestMd.current, atts.current)}
-              editable={saveState !== 'conflict'}
-              onReady={(ed) => {
-                // 编辑器卸载前先取出正文，避免最后几次按键还没进快照
-                if (!ed && editorRef.current && !editorRef.current.isDestroyed) readMd();
-                editorRef.current = ed;
-              }}
-              onUserChange={() => {
-                bodyDirty.current = true;
-                window.clearTimeout(mdTimer.current);
-                mdTimer.current = window.setTimeout(readMd, 250);
+            <textarea
+              className="note-title"
+              value={title}
+              rows={1}
+              placeholder="无标题"
+              aria-label="标题"
+              maxLength={200}
+              readOnly={saveState === 'conflict'}
+              onChange={(e) => {
+                setTitle(e.target.value.replace(/\n/g, ''));
                 markDirty();
               }}
-              onUploadImage={async (file) => {
-                const a = await api.upload(file, file.name, note.id).catch((e) => {
-                  throw new Error(errorMessage(e));
-                });
-                atts.current.set(a.id, a.url);
-                return resolveAssetUrl(a.url);
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  editorRef.current?.commands.focus('start');
+                }
               }}
-              onUploadError={(m) => setActionError('图片上传失败：' + m)}
+              ref={(el) => {
+                if (el) {
+                  el.style.height = 'auto';
+                  el.style.height = el.scrollHeight + 'px';
+                }
+              }}
             />
-          )}
-
-          {note.attachments.length > 0 && (
-            <section className="note-section">
-              <h3 className="section-title">附件</h3>
-              <div className="attachments">
-                {note.attachments.map((a) => (
-                  <a key={a.id} href={resolveAssetUrl(a.url)} target="_blank" rel="noopener noreferrer" className="attachment">
-                    {a.mime.startsWith('image/') ? <img src={resolveAssetUrl(a.url)} alt={a.name} loading="lazy" /> : <span>{a.name}</span>}
-                  </a>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {!isFolder && (
-            <section className="note-section">
-              <h3 className="section-title">被哪些项目用过</h3>
-              {note.usages.length === 0 ? (
-                <p className="muted">还没有项目登记使用过这篇。</p>
-              ) : (
-                <ul className="usage-list">
-                  {note.usages.map((u, i) => (
-                    <li key={i}>
-                      <span className="badge">{u.project}</span>
-                      <span className="usage-ref">{u.ref}</span>
-                      <span className="muted">
-                        {u.by} · {relTime(u.at)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+            <div className="note-meta">
+              <span title={'创建于 ' + fullTime(note.created_at)}>更新于 {relTime(note.updated_at)}</span>
+              {!isFolder && outline && <span className="num">{outline.chars.toLocaleString('zh-CN')} 字</span>}
+              <span className="chip">{KIND_LABELS[note.kind]}</span>
+              {note.status !== 'filed' && <span className="chip">{STATUS_LABELS[note.status]}</span>}
+              {note.visibility === 'blog-candidate' && <span className="chip chip-accent">博客素材</span>}
+              {!isFolder && (
+                <TagInput
+                  value={tags}
+                  onChange={(t) => {
+                    setTags(t);
+                    tagsRef.current = t;
+                    markDirty();
+                  }}
+                />
               )}
-            </section>
+            </div>
+
+            {classify && (
+              <section className="classify-panel" aria-label="智能建议">
+                <div className="classify-head">
+                  <Lightbulb size={16} aria-hidden />
+                  <strong>智能建议</strong>
+                  <button className="icon-btn icon-btn-sm push" aria-label="收起智能建议" onClick={() => setClassify(null)}>
+                    <X size={15} />
+                  </button>
+                </div>
+                {classify.state === 'loading' && (
+                  <p className="muted row-inline">
+                    <span className="spinner spinner-xs" aria-hidden />
+                    正在获取建议…
+                  </p>
+                )}
+                {classify.state === 'none' && <p className="muted">未配置分类服务。可以手动「归入知识库」并添加标签。</p>}
+                {classify.state === 'error' && (
+                  <p className="field-error">
+                    获取建议失败：{classify.msg}{' '}
+                    <button className="btn btn-text btn-small" onClick={() => void runClassify()}>
+                      重试
+                    </button>
+                  </p>
+                )}
+                {classify.state === 'ok' && classify.items.length === 0 && <p className="muted">没有合适的建议。</p>}
+                {classify.state === 'ok' &&
+                  classify.items.map((s, i) => (
+                    <div className="suggestion" key={i}>
+                      <div className="suggestion-body">
+                        {s.space_id && <div>归入「{spaces?.find((x) => x.id === s.space_id)?.name ?? '未知知识库'}」</div>}
+                        {s.title && <div>标题改为「{s.title}」</div>}
+                        {s.tags.length > 0 && (
+                          <div className="tag-row">
+                            {s.tags.map((t) => (
+                              <span className="chip chip-accent" key={t}>
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <p className="muted">{s.reason}</p>
+                      </div>
+                      <button className="btn btn-small" disabled={applying !== null} onClick={() => void applySuggestion(s, i)}>
+                        {applying === i ? '正在采用…' : '采用'}
+                      </button>
+                    </div>
+                  ))}
+              </section>
+            )}
+
+            {note.source && note.source.app !== 'manual' && (
+              <SourceCard
+                note={note}
+                canWrite
+                onRequested={() => {
+                  setNote((o) => (o.source ? { ...o, source: { ...o.source, enrich_status: 'pending' } } : o));
+                  setPollTick((t) => t + 1);
+                }}
+              />
+            )}
+
+            {isFolder ? (
+              <p className="muted">这是一个目录，可在左侧文档树中新建或移入文档。</p>
+            ) : (
+              <Editor
+                key={editorKey}
+                initialMarkdown={toDisplay(latestMd.current, atts.current)}
+                editable={saveState !== 'conflict'}
+                toolbarHost={toolbarHost}
+                onOutline={setOutline}
+                onReady={(ed) => {
+                  // 编辑器卸载前先取出正文，避免最后几次按键还没进快照
+                  if (!ed && editorRef.current && !editorRef.current.isDestroyed) readMd();
+                  editorRef.current = ed;
+                }}
+                onUserChange={() => {
+                  bodyDirty.current = true;
+                  window.clearTimeout(mdTimer.current);
+                  mdTimer.current = window.setTimeout(readMd, 250);
+                  markDirty();
+                }}
+                onUploadImage={async (file) => {
+                  const a = await api.upload(file, file.name, note.id).catch((e) => {
+                    throw new Error(errorMessage(e));
+                  });
+                  atts.current.set(a.id, a.url);
+                  return resolveAssetUrl(a.url);
+                }}
+                onUploadError={(m) => setActionError('图片上传失败：' + m)}
+              />
+            )}
+
+            {note.attachments.length > 0 && (
+              <section className="note-section">
+                <h3 className="section-title">附件</h3>
+                <div className="attachments">
+                  {note.attachments.map((a) => (
+                    <a key={a.id} href={resolveAssetUrl(a.url)} target="_blank" rel="noopener noreferrer" className="attachment">
+                      {a.mime.startsWith('image/') ? <img src={resolveAssetUrl(a.url)} alt={a.name} loading="lazy" /> : <span>{a.name}</span>}
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {!isFolder && (
+              <section className="note-section">
+                <h3 className="section-title">被哪些项目用过</h3>
+                {note.usages.length === 0 ? (
+                  <p className="muted">还没有项目登记使用过这篇。</p>
+                ) : (
+                  <ul className="usage-list">
+                    {note.usages.map((u, i) => (
+                      <li key={i}>
+                        <span className="chip">{u.project}</span>
+                        <span className="usage-ref">{u.ref}</span>
+                        <span className="muted">
+                          {u.by}，{relTime(u.at)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+          </div>
+          {!isFolder && outline && outline.headings.length >= 2 && (
+            <Toc outline={outline} scrollEl={scrollRef.current} onJump={(pos) => jumpTo(pos)} />
           )}
         </div>
       </div>
@@ -793,7 +855,8 @@ function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
             </p>
             {conflictError && (
               <p className="banner banner-error" role="alert">
-                {conflictError}
+                <AlertCircle size={16} aria-hidden />
+                <span className="banner-text">{conflictError}</span>
               </p>
             )}
             <div className="conflict-grid">
@@ -819,3 +882,46 @@ function LoadedNote({ initial, onBack, backLabel }: Props & { initial: Note }) {
   );
 }
 
+
+/** 右侧本页目录：宽屏显示，滚动时高亮当前小节。 */
+function Toc({ outline, scrollEl, onJump }: { outline: Outline; scrollEl: HTMLElement | null; onJump: (pos: number) => void }) {
+  const [active, setActive] = useState(0);
+  const items = outline.headings;
+  useEffect(() => {
+    if (!scrollEl) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const hs = [...scrollEl.querySelectorAll<HTMLElement>('.editor-surface > h1, .editor-surface > h2, .editor-surface > h3')];
+        const top = scrollEl.getBoundingClientRect().top + 24;
+        let idx = 0;
+        hs.forEach((h, i) => {
+          if (h.getBoundingClientRect().top <= top) idx = i;
+        });
+        setActive(idx);
+      });
+    };
+    onScroll();
+    scrollEl.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scrollEl.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(raf);
+    };
+  }, [scrollEl, items.length]);
+  const minLevel = Math.min(...items.map((h) => h.level));
+  return (
+    <nav className="toc" aria-label="本页目录">
+      <h3>本页目录</h3>
+      <ul>
+        {items.map((h, i) => (
+          <li key={h.pos} style={{ paddingLeft: (h.level - minLevel) * 12 }}>
+            <button type="button" className={i === active ? 'is-on' : ''} aria-current={i === active ? 'location' : undefined} onClick={() => onJump(h.pos)}>
+              {h.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}

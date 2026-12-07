@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, ChevronDown, ChevronRight, FilePlus2, FolderInput, FolderPlus, Pencil, Trash2,
+  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, ListFilter, Pencil, Plus, Trash2, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { Kind, TreeNode } from '../api/types';
@@ -9,7 +9,7 @@ import { Menu } from '../components/Menu';
 import { MoveDialog } from '../components/MoveDialog';
 import { KindIcon } from '../components/NoteRow';
 import { NoteView } from '../components/NoteView';
-import { ListState, PaneHeader, Split } from '../components/Split';
+import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
 import { useToast } from '../components/Toast';
 import { bumpNotes, onNoteUpdated, useData } from '../lib/data';
 import { uuid } from '../lib/format';
@@ -66,6 +66,7 @@ export function SpacePage({ route }: { route: Route }) {
   const [dlgError, setDlgError] = useState<string | null>(null);
   const [opError, setOpError] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; over?: string; pos?: DropPos } | null>(null);
+  const [filter, setFilter] = useState('');
 
   const load = useCallback(
     async (quiet = false) => {
@@ -244,18 +245,28 @@ export function SpacePage({ route }: { route: Route }) {
     void place(node, f.parent?.id ?? null, idx);
   };
 
+  const q = filter.trim().toLowerCase();
+  /** 筛选：保留标题命中的节点及其祖先目录，命中目录下的内容全部保留。 */
+  const filterTree = (nodes: TreeNode[]): TreeNode[] =>
+    nodes.flatMap((n) => {
+      if (n.title.toLowerCase().includes(q)) return [n];
+      const kids = filterTree(n.children);
+      return kids.length ? [{ ...n, children: kids }] : [];
+    });
+  const shown = tree && q ? filterTree(tree) : tree;
+  const countDocs = (nodes: TreeNode[]): number => nodes.reduce((a, n) => a + (n.kind === 'folder' ? 0 : 1) + countDocs(n.children), 0);
+
   const renderNodes = (nodes: TreeNode[], depth: number) => (
-    <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? '文档树' : undefined}>
+    <ul className={depth === 0 ? 'tree' : 'tree-children'} role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? '文档树' : undefined}>
       {nodes.map((n, i) => {
         const isFolder = n.kind === 'folder';
-        const open = expanded.has(n.id);
+        const open = expanded.has(n.id) || !!q;
         const over = drag?.over === n.id ? drag.pos : undefined;
         return (
           <li key={n.id} role="treeitem" aria-expanded={isFolder ? open : undefined} aria-selected={n.id === openId}>
             <div
-              className={`tree-row ${n.id === openId ? 'is-active' : ''} ${over ? 'drop-' + over : ''}`}
-              style={{ paddingLeft: 4 + depth * 16 }}
-              draggable
+              className={`node ${n.id === openId ? 'is-on' : ''} ${over ? 'drop-' + over : ''} ${drag?.id === n.id ? 'is-dragging' : ''}`}
+              draggable={!q}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', n.id);
@@ -276,43 +287,50 @@ export function SpacePage({ route }: { route: Route }) {
               }}
             >
               {isFolder ? (
-                <button className="icon-btn tree-toggle" aria-label={open ? `折叠「${n.title}」` : `展开「${n.title}」`} onClick={() => toggle(n.id)}>
-                  {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                <button className="caret" aria-label={open ? `折叠「${n.title}」` : `展开「${n.title}」`} onClick={() => toggle(n.id)}>
+                  {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                 </button>
               ) : (
-                <span className="tree-toggle-spacer" />
+                <span className="caret" aria-hidden />
               )}
               {isFolder ? (
-                <button className="tree-label" onClick={() => toggle(n.id)}>
+                <button className="node-label" onClick={() => toggle(n.id)}>
                   <KindIcon kind={n.kind} />
-                  <span className="tree-title">{n.title}</span>
-                  {n.children.length > 0 && <span className="muted tree-count">{n.children.length}</span>}
+                  <span className="t">{n.title}</span>
                 </button>
               ) : (
-                <a className="tree-label" href={href(`/space/${spaceId}/${n.id}`)} aria-current={n.id === openId ? 'page' : undefined}>
+                <a className="node-label" href={href(`/space/${spaceId}/${n.id}`)} aria-current={n.id === openId ? 'page' : undefined} title={n.title}>
                   <KindIcon kind={n.kind} />
-                  <span className="tree-title">{n.title || '无标题'}</span>
+                  <span className="t">{n.title || '无标题'}</span>
                 </a>
               )}
-              <Menu
-                className="tree-menu"
-                label={`「${n.title}」的操作`}
-                items={[
-                  isFolder && { label: '新建文档', icon: <FilePlus2 size={16} />, run: () => setCreating({ kind: 'doc', parent: n.id }) },
-                  isFolder && { label: '新建子目录', icon: <FolderPlus size={16} />, run: () => setCreating({ kind: 'folder', parent: n.id }) },
-                  { label: '重命名', icon: <Pencil size={16} />, run: () => setRenaming(n) },
-                  { label: '上移', icon: <ArrowUp size={16} />, disabled: i === 0, run: () => shift(n, -1) },
-                  { label: '下移', icon: <ArrowDown size={16} />, disabled: i === nodes.length - 1, run: () => shift(n, 1) },
-                  { label: '移动到…', icon: <FolderInput size={16} />, run: () => setMoving(n) },
-                  { label: '移到回收站', icon: <Trash2 size={16} />, danger: true, run: () => setDeleting(n) },
-                ]}
-              />
+              {over === 'inside' && <span className="drop-tag">放入目录</span>}
+              <span className="row-acts">
+                {isFolder && (
+                  <button className="icon-btn icon-btn-xs" aria-label={`在「${n.title}」中新建文档`} title="在此目录新建文档" onClick={() => setCreating({ kind: 'doc', parent: n.id })}>
+                    <Plus size={14} />
+                  </button>
+                )}
+                <Menu
+                  small
+                  label={`「${n.title}」的操作`}
+                  items={[
+                    isFolder && { label: '新建文档', icon: <FilePlus2 size={16} />, run: () => setCreating({ kind: 'doc', parent: n.id }) },
+                    isFolder && { label: '新建子目录', icon: <FolderPlus size={16} />, run: () => setCreating({ kind: 'folder', parent: n.id }) },
+                    { label: '重命名', icon: <Pencil size={16} />, run: () => setRenaming(n) },
+                    { label: '上移', icon: <ArrowUp size={16} />, disabled: i === 0 || !!q, run: () => shift(n, -1) },
+                    { label: '下移', icon: <ArrowDown size={16} />, disabled: i === nodes.length - 1 || !!q, run: () => shift(n, 1) },
+                    { label: '移动到…', icon: <FolderInput size={16} />, run: () => setMoving(n) },
+                    { label: '移到回收站', icon: <Trash2 size={16} />, danger: true, run: () => setDeleting(n) },
+                  ]}
+                />
+              </span>
             </div>
             {isFolder && open && n.children.length > 0 && renderNodes(n.children, depth + 1)}
             {isFolder && open && n.children.length === 0 && (
-              <div className="tree-empty muted" style={{ paddingLeft: 36 + depth * 16 }}>
-                空目录
-              </div>
+              <ul className="tree-children" role="group">
+                <li className="node-empty">空目录</li>
+              </ul>
             )}
           </li>
         );
@@ -324,18 +342,19 @@ export function SpacePage({ route }: { route: Route }) {
 
   if (spaces && !space) {
     return (
-      <div className="pane-state">
-        <p className="state-title">知识库不存在或已被删除</p>
+      <EmptyState icon={<BookOpen size={26} />} title="知识库不存在或已被删除" desc="可能在别的设备上删除了。">
         <a className="btn" href="#/spaces">
           查看全部知识库
         </a>
-      </div>
+      </EmptyState>
     );
   }
 
+  const docCount = tree ? countDocs(tree) : null;
+  const sub = [space?.description, docCount !== null ? `${docCount} 篇` : null].filter(Boolean).join('，');
   const listPane = (
     <>
-      <PaneHeader title={space?.name ?? '知识库'} sub={space?.description || undefined}>
+      <PaneHeader title={space?.name ?? '知识库'} sub={sub || undefined}>
         <Menu
           label="知识库操作"
           items={
@@ -348,26 +367,41 @@ export function SpacePage({ route }: { route: Route }) {
           }
         />
       </PaneHeader>
-      <div className="tree-toolbar">
-        <button className="btn btn-small" onClick={() => setCreating({ kind: 'doc', parent: null })}>
-          <FilePlus2 size={16} aria-hidden />
-          新建文档
-        </button>
-        <button className="btn btn-small" onClick={() => setCreating({ kind: 'folder', parent: null })}>
-          <FolderPlus size={16} aria-hidden />
-          新建目录
-        </button>
+      <div className="pane-tools">
+        <div className="pane-actions">
+          <button className="btn" onClick={() => setCreating({ kind: 'doc', parent: null })}>
+            <FilePlus2 size={15} aria-hidden />
+            新建文档
+          </button>
+          <button className="btn" onClick={() => setCreating({ kind: 'folder', parent: null })}>
+            <FolderPlus size={15} aria-hidden />
+            新建目录
+          </button>
+        </div>
+        {!!tree?.length && (
+          <label className="filter-input">
+            <ListFilter size={15} aria-hidden />
+            <span className="sr-only">在本知识库中筛选</span>
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="在本知识库中筛选" onKeyDown={(e) => e.key === 'Escape' && setFilter('')} />
+            {filter && (
+              <button className="icon-btn icon-btn-xs" aria-label="清空筛选" onClick={() => setFilter('')}>
+                <X size={14} />
+              </button>
+            )}
+          </label>
+        )}
       </div>
       {opError && (
-        <div className="banner banner-error" role="alert">
-          <span>{opError}</span>
+        <div className="banner banner-error banner-inset" role="alert">
+          <AlertCircle size={16} aria-hidden />
+          <span className="banner-text">{opError}</span>
           <button className="btn btn-small" onClick={() => setOpError(null)}>
             知道了
           </button>
         </div>
       )}
       <div
-        className="list-scroll tree-scroll"
+        className={`list-scroll tree-scroll ${drag ? 'is-dragging' : ''}`}
         onDragOver={(e) => drag && e.target === e.currentTarget && e.preventDefault()}
         onDrop={(e) => {
           // 拖到空白处：放到根目录末尾
@@ -383,20 +417,21 @@ export function SpacePage({ route }: { route: Route }) {
             onRetry={() => void load()}
             loading={!tree && !error}
             empty={
-              <>
-                <p className="state-title">这个知识库还是空的</p>
-                <p className="muted">新建一篇文档，或从收件箱把内容归入这里。</p>
-                <button className="btn btn-small btn-primary" onClick={() => setCreating({ kind: 'doc', parent: null })}>
+              <EmptyState icon={<FileText size={26} />} title="这个知识库还是空的" desc="新建一篇文档，或从收件箱把内容归入这里。">
+                <button className="btn btn-primary" onClick={() => setCreating({ kind: 'doc', parent: null })}>
+                  <FilePlus2 size={15} aria-hidden />
                   新建文档
                 </button>
-              </>
+              </EmptyState>
             }
           />
+        ) : shown && shown.length === 0 ? (
+          <p className="tree-none">没有标题包含「{filter.trim()}」的文档</p>
         ) : (
-          renderNodes(tree, 0)
+          renderNodes(shown ?? [], 0)
         )}
       </div>
-      <p className="field-hint tree-hint hide-touch">可以拖动调整顺序，拖到目录中间放入目录。</p>
+      {!!tree?.length && <p className="pane-foot hide-touch">{q ? '筛选时不能拖动排序' : '拖动可调整顺序，拖到目录上可放入目录'}</p>}
 
       <PromptDialog
         open={!!creating}
@@ -453,8 +488,17 @@ export function SpacePage({ route }: { route: Route }) {
     <Split
       hasDetail={!!openId}
       list={listPane}
-      empty={<p className="muted">从左侧文档树打开一篇文档</p>}
-      detail={openId && <NoteView id={openId} onBack={() => navigate(`/space/${spaceId}`)} backLabel={space?.name ?? '文档树'} />}
+      empty={<EmptyState compact icon={<FileText size={24} />} title="打开一篇文档" desc="从左侧文档树选择，或新建一篇。" />}
+      detail={
+        openId && (
+          <NoteView
+            id={openId}
+            onBack={() => navigate(`/space/${spaceId}`)}
+            backLabel={space?.name ?? '文档树'}
+            trail={(tree ? pathTo(tree, openId) ?? [] : []).map((id) => ({ label: findNode(tree!, id)?.title ?? '' }))}
+          />
+        )
+      }
     />
   );
 }

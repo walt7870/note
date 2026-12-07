@@ -4,13 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f7f8f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1b1d21" media="(prefers-color-scheme: dark)" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>笔记</title>
+    <script>
+      // 首屏不闪：先套用上次合并好的主题和明暗设置，再由 src/lib/theme.ts 异步拉取最新。
+      // 没有缓存时用样式表里的默认主题（crisp）。运行时变量用 :root:root，优先级高于默认变量，与加载顺序无关。
+      (function () {
+        try {
+          var d = document.documentElement;
+          var m = localStorage.getItem('note.themeMode');
+          if (m === 'light' || m === 'dark') d.setAttribute('data-theme', m);
+          var css = localStorage.getItem('note.theme.css');
+          if (css) {
+            var s = document.createElement('style');
+            s.id = 'theme-runtime';
+            s.textContent = css;
+            document.head.appendChild(s);
+          }
+          var c = JSON.parse(localStorage.getItem('note.theme.chrome') || 'null');
+          if (c) {
+            var metas = document.querySelectorAll('meta[name="theme-color"]');
+            for (var i = 0; i < metas.length; i++) {
+              var dark = m ? m === 'dark' : /dark/.test(metas[i].getAttribute('media') || '');
+              metas[i].setAttribute('content', dark ? c.dark : c.light);
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

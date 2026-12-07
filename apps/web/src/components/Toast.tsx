@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { useRoute } from '../lib/router';
 
 interface ToastItem {
@@ -31,6 +31,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="toast-region" role="status" aria-live="polite">
         {toast && (
           <div className={`toast ${toast.tone === 'error' ? 'toast-error' : ''}`}>
+            {toast.tone === 'error' ? <AlertCircle size={16} aria-hidden className="toast-ic" /> : <CheckCircle2 size={16} aria-hidden className="toast-ic" />}
             <span className="toast-text">{toast.text}</span>
             {toast.action && (
               <button
@@ -43,8 +44,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {toast.action.label}
               </button>
             )}
-            <button className="icon-btn" aria-label="关闭提示" onClick={() => setToast(null)}>
-              <X size={16} />
+            <button className="icon-btn icon-btn-sm toast-x" aria-label="关闭提示" onClick={() => setToast(null)}>
+              <X size={15} />
             </button>
           </div>
         )}

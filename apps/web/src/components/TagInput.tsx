@@ -23,9 +23,9 @@ export function TagInput({ value, onChange, label = '标签', compact }: Props) 
   return (
     <div className={`tag-input ${compact ? 'tag-input-compact' : ''}`}>
       {value.map((t) => (
-        <span key={t} className="tag tag-removable">
-          <span className="tag-text">{t}</span>
-          <button className="tag-x" aria-label={`移除标签 ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>
+        <span key={t} className="chip chip-accent chip-removable">
+          <span className="chip-text">{t}</span>
+          <button type="button" className="chip-x" aria-label={`移除标签 ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>
             <X size={12} />
           </button>
         </span>
@@ -33,7 +33,7 @@ export function TagInput({ value, onChange, label = '标签', compact }: Props) 
       <input
         className="tag-input-field"
         aria-label={label}
-        placeholder={value.length ? '添加标签' : '添加标签，回车确认'}
+        placeholder={value.length ? '+ 标签' : '添加标签，回车确认'}
         value={text}
         list={listId}
         onChange={(e) => {

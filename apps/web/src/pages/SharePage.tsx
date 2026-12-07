@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ImageIcon, Inbox } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ImageIcon, Link2 } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Note } from '../api/types';
 import { LocationPicker, type Location } from '../components/LocationPicker';
@@ -19,7 +19,7 @@ export function SharePage() {
   return (
     <div className="single-page">
       <div className="page-wrap share-wrap">
-        <PaneHeader title="保存分享" sub={shares.length > 1 ? `还有 ${shares.length - 1} 条待确认` : undefined} />
+        <PaneHeader title="保存分享" sub={shares.length > 1 ? `还有 ${shares.length - 1} 条待确认` : '把其他应用里的链接或文字存进笔记'} />
         {current ? (
           <ShareForm key={current.key} item={current} onDone={() => removeShare(current.key)} />
         ) : (
@@ -34,13 +34,13 @@ function ManualShare({ native }: { native: boolean }) {
   const [text, setText] = useState('');
   return (
     <div className="share-manual">
-      <p className="muted">
+      <p className="lead">
         {native ? '没有待处理的分享。也可以在这里粘贴链接或文字。' : '粘贴从其他 App 复制的链接或文字，保存后进入收件箱，链接会自动补全标题和摘要。'}
       </p>
       <label className="field">
         <span className="field-label">链接或文字</span>
         <textarea
-          className="input share-text"
+          className="input textarea share-text"
           rows={5}
           value={text}
           placeholder="例如：【标题】https://b23.tv/xxxx"
@@ -48,7 +48,7 @@ function ManualShare({ native }: { native: boolean }) {
         />
       </label>
       <button
-        className="btn btn-primary"
+        className="btn btn-primary btn-lg"
         disabled={!text.trim()}
         onClick={() => {
           addShares([{ text: text.trim(), files: [] }]);
@@ -147,11 +147,13 @@ function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void })
 
   if (step.state === 'done') {
     return (
-      <div className="share-done" role="status">
-        <Inbox size={28} aria-hidden />
-        <p className="state-title">已保存到{step.where}</p>
-        <p className="muted share-done-title">{step.note.title}</p>
-        <div className="row-gap">
+      <div className="empty-state share-done" role="status">
+        <span className="empty-ic empty-ic-ok">
+          <CheckCircle2 size={26} aria-hidden />
+        </span>
+        <p className="empty-t">已保存到{step.where}</p>
+        <p className="empty-d share-done-title">{step.note.title}</p>
+        <div className="empty-actions empty-actions-row">
           <a
             className="btn"
             href={href(step.note.space_id ? `/space/${step.note.space_id}/${step.note.id}` : `/inbox/${step.note.id}`)}
@@ -173,13 +175,16 @@ function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void })
       className="share-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        if (!busy) void save();
       }}
     >
       {link && (
         <div className="share-link">
-          <span className="field-label">识别到的链接</span>
-          <span className="mono-break">{link}</span>
+          <Link2 size={16} aria-hidden />
+          <div>
+            <span className="field-label">识别到的链接</span>
+            <span className="mono-break">{link}</span>
+          </div>
         </div>
       )}
       <label className="field">
@@ -194,9 +199,9 @@ function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void })
       </label>
       <label className="field">
         <span className="field-label">内容</span>
-        <textarea className="input share-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy || !!created} />
+        <textarea className="input textarea share-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy || !!created} />
       </label>
-      {created && <p className="field-hint">内容已提交，修改正文请保存后到笔记里编辑。</p>}
+      {created && <p className="hint">内容已提交，修改正文请保存后到笔记里编辑。</p>}
       {images.length > 0 && (
         <div className="field">
           <span className="field-label">图片 {images.length} 张</span>
@@ -224,14 +229,16 @@ function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void })
       <LocationPicker value={loc} onChange={setLoc} allowNone noneLabel="先放进收件箱" />
       {step.state === 'error' && (
         <p className="banner banner-error" role="alert">
-          {step.text}
+          <AlertCircle size={16} aria-hidden />
+          <span className="banner-text">{step.text}</span>
         </p>
       )}
       <div className="share-actions">
         <button type="button" className="btn" disabled={busy} onClick={onDone}>
           {created ? '跳过剩余步骤' : '放弃'}
         </button>
-        <button type="submit" className="btn btn-primary" disabled={busy || (!text.trim() && !images.length && !created)}>
+        <button type="submit" className="btn btn-primary" disabled={!busy && !text.trim() && !images.length && !created} aria-disabled={busy}>
+          {busy && <span className="spinner spinner-xs" aria-hidden />}
           {busy ? step.text : step.state === 'error' ? '重试' : loc.space_id ? '保存到知识库' : '保存到收件箱'}
         </button>
       </div>

@@ -1,16 +1,19 @@
 // 开发专用的模拟接口：按 docs/API.md 返回数据，只在 `vite`（serve）时挂载，不进入生产构建。
-// 数据在内存中，重启 dev 服务即恢复种子数据。密码：note
+// 数据在内存中，重启 dev 服务即恢复种子数据。账号见 accounts.ts（多用户与账号 v1）。
+// 简化：笔记、知识库等业务数据在 mock 里不按用户隔离（所有账号看到同一份种子数据）；个人主题按用户存。
 // 额外的调试入口（不属于 API.md）：
 //   POST /api/v1/__mock/classify?on=1|0   切换分类服务（默认关闭，返回 501）
 //   POST /api/v1/__mock/bump/:id          模拟别处修改笔记（version+1），用于测试 409 冲突
-//   POST /api/v1/__mock/reset             恢复种子数据
+//   POST /api/v1/__mock/reset             恢复种子数据（含清空站点与个人主题）
+// 主题接口按 API.md「主题模板（v1）」实现，校验用 packages/theme 的 validateTheme（规则与服务端一致）。
 import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { seed, type MockDb, type MockNote } from './seed.ts';
+import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf } from './accounts.ts';
+import { MAX_THEME_BYTES, validateTheme } from '../../../../packages/theme/src/index.ts';
 import type { App, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';
 
-const TOKEN = 'mock-token';
-const PASSWORD = 'note';
+let siteTheme: { value: unknown; at: string | null } = { value: null, at: null };
 
 let db: MockDb = seed();
 let classifyOn = false;
@@ -145,12 +148,24 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   await new Promise((r) => setTimeout(r, 120));
 
   if (path === '/health') return send(res, 200, { ok: true, version: 'mock' });
-  if (path === '/auth/login' && method === 'POST') {
-    const { password } = json();
-    if (password !== PASSWORD) return fail(res, 401, 'bad_password', 'invalid password');
-    return send(res, 200, { token: TOKEN, scopes: 'read,usage,write' });
+  const body = (() => {
+    try {
+      const v = json();
+      return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  })();
+  const sendTo = (status: number, b?: unknown) => send(res, status, b);
+  const failTo = (status: number, code: string, message: string) => fail(res, status, code, message);
+  if (handlePublic(path, method, body, sendTo, failTo)) return;
+  if (path === '/__mock/reset') {
+    db = seed();
+    siteTheme = { value: null, at: null };
+    resetAccounts();
+    return send(res, 200, { ok: true });
   }
-  if (path === '/__mock/reset') { db = seed(); return send(res, 200, { ok: true }); }
+  if (path === '/theme' && method === 'GET') return send(res, 200, { site: siteTheme.value, updated_at: siteTheme.at });
   if (path === '/__mock/classify') { classifyOn = url.searchParams.get('on') === '1'; return send(res, 200, { classifyOn }); }
 
   const auth = req.headers.authorization;
@@ -160,7 +175,53 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Content-Type', a.mime);
     return res.end(a.data);
   }
-  if (auth !== `Bearer ${TOKEN}`) return fail(res, 401, 'unauthorized', 'unauthorized');
+  const me = sessionOf(auth);
+  if (!me) return fail(res, 401, 'unauthorized', 'unauthorized');
+  const admin = me.scopes.includes('admin');
+  if (handleAuthed(path, method, body, me, sendTo, failTo)) return;
+
+  // ---- 主题模板 ----
+  const parseThemeBody = (allowNull: boolean): { ok: true; value: unknown } | { ok: false } => {
+    if (raw.length > MAX_THEME_BYTES) {
+      fail(res, 413, 'payload_too_large', '主题模板不能超过 16 KB');
+      return { ok: false };
+    }
+    let v: unknown;
+    try {
+      v = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      fail(res, 400, 'invalid_theme', '请求体不是合法的 JSON');
+      return { ok: false };
+    }
+    if (v === null && allowNull) return { ok: true, value: null };
+    const r = validateTheme(v);
+    if (!r.ok) {
+      fail(res, 400, 'invalid_theme', r.errors[0].message);
+      return { ok: false };
+    }
+    return { ok: true, value: r.value };
+  };
+  if (path === '/theme/site' && (method === 'PUT' || method === 'DELETE')) {
+    if (!admin) return fail(res, 403, 'forbidden', 'admin scope required');
+    if (method === 'DELETE') {
+      siteTheme = { value: null, at: now() };
+      return send(res, 204);
+    }
+    const r = parseThemeBody(false);
+    if (!r.ok) return;
+    siteTheme = { value: r.value, at: now() };
+    return send(res, 200, r.value);
+  }
+  if (path === '/prefs' && method === 'GET') {
+    const p = prefsByUser.get(me.user.id) ?? { value: null, at: null };
+    return send(res, 200, { theme: p.value, updated_at: p.at });
+  }
+  if (path === '/prefs/theme' && method === 'PUT') {
+    const r = parseThemeBody(true);
+    if (!r.ok) return;
+    prefsByUser.set(me.user.id, { value: r.value, at: now() });
+    return send(res, 200, r.value);
+  }
 
   let m: RegExpMatchArray | null;
 

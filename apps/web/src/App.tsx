@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, CloudOff, Hash, Inbox, LogOut, PenLine, Plus, Search, Share2, Pencil, Trash2 } from 'lucide-react';
-import { setUnauthorizedHandler } from './api/client';
+import { BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Trash2 } from 'lucide-react';
+import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
+import { UpdateBanner } from './components/UpdateBanner';
 import { startShareBridge, useShares } from './lib/bridge';
-import { refreshAll, useData } from './lib/data';
+import { bumpNotes, refreshAll, useData } from './lib/data';
 import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
-import { bumpNotes } from './lib/data';
 import { href, navigate, useRoute, type Route } from './lib/router';
-import { clearToken, getBaseUrl, getToken } from './lib/settings';
+import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
+import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPage, PUBLIC_SECTIONS, RegisterPage, ResetPage, VerifyPage } from './pages/auth/AccountPages';
 import { MemoPage } from './pages/MemoPage';
 import { NotePage } from './pages/NotePage';
 import { SearchPage } from './pages/SearchPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { SharePage } from './pages/SharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
@@ -21,6 +24,7 @@ import { TagPage } from './pages/TagPage';
 import { useSpaceActions } from './pages/spaceActions';
 
 const isPhone = () => window.matchMedia('(max-width: 699px)').matches;
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function App() {
   const route = useRoute();
@@ -28,6 +32,7 @@ export function App() {
   const [expired, setExpired] = useState(false);
 
   useEffect(() => {
+    startTheme();
     setUnauthorizedHandler(() => {
       setAuthed(false);
       setExpired(true);
@@ -38,32 +43,63 @@ export function App() {
 
   useEffect(() => {
     if (!authed) return;
+    // 旧会话（单人版）或换了设备：本地没有用户信息时补取；顺带刷新昵称和角色
+    api.me().then(setUser, () => {
+      /* 401 由统一处理退出；断网时沿用缓存 */
+    });
     refreshAll();
+    void refreshPrefs();
     setOnSynced(() => bumpNotes());
     startOutbox();
     void flush();
   }, [authed]);
 
+  const signOut = () => {
+    clearToken();
+    clearPersonalTheme();
+    setExpired(false);
+    setAuthed(false);
+  };
+
+  // 注册、验证邮箱、找回、重置：登录与否都能打开，用同一套登录页外观
+  const pub = route.parts[0];
+  if (pub && PUBLIC_SECTIONS.includes(pub)) {
+    return (
+      <>
+        <UpdateBanner />
+        {pub === 'register' && <RegisterPage route={route} />}
+        {pub === 'verify' && <VerifyPage route={route} />}
+        {pub === 'forgot' && <ForgotPage />}
+        {pub === 'reset' && <ResetPage route={route} onSignedOut={signOut} />}
+      </>
+    );
+  }
+
   if (!authed) {
     return (
-      <LoginPage
-        expired={expired}
-        onLogin={() => {
-          setExpired(false);
-          setAuthed(true);
-          if (route.path === '/' || route.path === '/login') navigate(isPhone() ? '/memo' : '/inbox', true);
-        }}
-      />
+      <>
+        <UpdateBanner />
+        <LoginPage
+          expired={expired}
+          onLogin={() => {
+            setExpired(false);
+            setAuthed(true);
+            if (route.path === '/' || route.path === '/login') navigate(isPhone() ? '/memo' : '/inbox', true);
+          }}
+        />
+      </>
     );
   }
   return (
     <ToastProvider>
+      <UpdateBanner />
       <Shell
         route={route}
         onLogout={() => {
-          clearToken();
-          setExpired(false);
-          setAuthed(false);
+          // 先让服务端吊销本次会话；断网或失败也照样在本机退出
+          void api.logout().catch(() => {});
+          signOut();
+          navigate('/login', true);
         }}
       />
     </ToastProvider>
@@ -81,6 +117,18 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     if (shares.length && section !== 'share') navigate('/share');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shares.length]);
+  // ⌘K / Ctrl+K：去搜索并聚焦输入框
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (route.parts[0] !== 'search') navigate('/search');
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#search-input')?.focus());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [route.parts]);
 
   let page: React.ReactNode = null;
   switch (section) {
@@ -91,7 +139,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
       page = <MemoPage />;
       break;
     case 'spaces':
-      page = <SpacesPage onLogout={onLogout} />;
+      page = <SpacesPage />;
       break;
     case 'space':
       page = <SpacePage key={route.parts[1]} route={route} />;
@@ -108,6 +156,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'note':
       page = <NotePage route={route} />;
       break;
+    case 'settings':
+      page = <SettingsPage route={route} onLogout={onLogout} />;
+      break;
     default:
       page = null;
   }
@@ -121,92 +172,115 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
 
   return (
     <div className={`app ${inDetail ? 'in-detail' : ''}`}>
-      <Sidebar section={section} route={route} onLogout={onLogout} />
-      <main className="main">{page}</main>
+      <a className="skip-link" href="#main">
+        跳到主要内容
+      </a>
+      <Sidebar section={section} route={route} />
+      <main className="main" id="main" tabIndex={-1}>
+        {page}
+      </main>
       <BottomNav section={section} />
     </div>
   );
 }
 
-function SyncBadge({ compact }: { compact?: boolean }) {
+function SyncBadge() {
   const { items, syncing } = useOutbox();
   if (!items.length) return null;
+  const rejected = items.filter((i) => i.error).length;
   return (
-    <a className="sync-badge" href="#/memo" title={`${items.length} 条速记待同步`}>
-      <CloudOff size={14} aria-hidden />
-      {compact ? items.length : syncing ? `正在同步 ${items.length} 条` : `${items.length} 条待同步`}
+    <a className={`sync-badge ${rejected ? 'is-error' : ''}`} href="#/memo" title={`${items.length} 条速记待同步`}>
+      {syncing ? <RefreshCw size={15} aria-hidden className="spin" /> : <CloudOff size={15} aria-hidden />}
+      <span className="side-label">{syncing ? `正在同步 ${items.length} 条` : rejected ? `${rejected} 条同步失败` : `${items.length} 条待同步`}</span>
     </a>
   );
 }
 
-function Sidebar({ section, route, onLogout }: { section: string; route: Route; onLogout: () => void }) {
-  const { spaces, tags } = useData();
+const countText = (n: number, more = false) => (more || n > 99 ? '99+' : String(n));
+
+function Sidebar({ section, route }: { section: string; route: Route }) {
+  const { spaces, tags, inbox } = useData();
   const shares = useShares();
   const actions = useSpaceActions();
   const [allTags, setAllTags] = useState(false);
   const outbox = useOutbox();
-  const nav = [
-    { key: 'inbox', label: '收件箱', icon: <Inbox size={18} aria-hidden />, to: '/inbox' },
-    { key: 'memo', label: '速记', icon: <PenLine size={18} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
-    { key: 'search', label: '搜索', icon: <Search size={18} aria-hidden />, to: '/search' },
-    { key: 'share', label: '保存分享', icon: <Share2 size={18} aria-hidden />, to: '/share', badge: shares.length || undefined },
+  const nav: { key: string; label: string; icon: React.ReactNode; to: string; count?: string; badge?: number; kbd?: string }[] = [
+    { key: 'inbox', label: '收件箱', icon: <Inbox size={16} aria-hidden />, to: '/inbox', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
+    { key: 'memo', label: '速记', icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
+    { key: 'search', label: '搜索', icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
+    { key: 'share', label: '保存分享', icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
   ];
   const shownTags = allTags ? tags ?? [] : (tags ?? []).slice(0, 12);
   return (
     <nav className="sidebar" aria-label="主导航">
-      <div className="sidebar-brand">
-        <img src="./icon.svg" alt="" width={24} height={24} />
+      <a className="brand" href="#/inbox" aria-label="笔记，回到收件箱">
+        <span className="logo" aria-hidden>
+          笔
+        </span>
         <span className="rail-hide">笔记</span>
-      </div>
+      </a>
       <ul className="side-nav">
         {nav.map((n) => (
           <li key={n.key}>
-            <a className={`side-link ${section === n.key ? 'is-on' : ''}`} href={href(n.to)} aria-current={section === n.key ? 'page' : undefined} title={n.label}>
+            <a className={`nav ${section === n.key ? 'is-on' : ''}`} href={href(n.to)} aria-current={section === n.key ? 'page' : undefined} title={n.label}>
               {n.icon}
               <span className="side-label">{n.label}</span>
+              {n.count && <span className="count">{n.count}</span>}
               {n.badge && <span className="nav-badge">{n.badge}</span>}
+              {n.kbd && (
+                <kbd className="kbd" aria-label={`快捷键 ${n.kbd}`}>
+                  {n.kbd}
+                </kbd>
+              )}
             </a>
           </li>
         ))}
         <li className="rail-only">
-          <a className={`side-link ${section === 'spaces' || section === 'space' || section === 'tag' ? 'is-on' : ''}`} href="#/spaces" title="知识库">
-            <BookOpen size={18} aria-hidden />
+          <a className={`nav ${section === 'spaces' || section === 'space' || section === 'tag' ? 'is-on' : ''}`} href="#/spaces" title="知识库">
+            <BookOpen size={16} aria-hidden />
             <span className="side-label">知识库</span>
           </a>
         </li>
       </ul>
 
-      <div className="side-section rail-hide">
-        <div className="side-section-head">
-          <a href="#/spaces" className="side-section-title">
-            知识库
-          </a>
-          <button className="icon-btn" aria-label="新建知识库" title="新建知识库" onClick={actions.create}>
-            <Plus size={16} />
+      <div className="side-scroll rail-hide">
+        <div className="side-h">
+          <a href="#/spaces">知识库</a>
+          <button className="icon-btn icon-btn-xs" aria-label="新建知识库" title="新建知识库" onClick={actions.create}>
+            <Plus size={15} />
           </button>
         </div>
         <ul className="side-nav">
-          {spaces === null && <li className="muted side-note">正在加载…</li>}
+          {spaces === null &&
+            [0, 1, 2].map((i) => (
+              <li key={i} className="nav nav-skeleton" aria-hidden>
+                <span className="skeleton" style={{ width: 16, height: 16 }} />
+                <span className="skeleton" style={{ width: `${60 - i * 12}%`, height: 10 }} />
+              </li>
+            ))}
           {spaces?.length === 0 && (
-            <li className="side-note">
-              <button className="btn btn-text btn-small" onClick={actions.create}>
-                新建第一个知识库
+            <li>
+              <button className="nav nav-add" onClick={actions.create}>
+                <Plus size={16} aria-hidden />
+                <span className="side-label">新建第一个知识库</span>
               </button>
             </li>
           )}
           {spaces?.map((s) => (
             <li key={s.id} className="side-item">
               <a
-                className={`side-link ${section === 'space' && route.parts[1] === s.id ? 'is-on' : ''}`}
+                className={`nav ${section === 'space' && route.parts[1] === s.id ? 'is-on' : ''}`}
                 href={href(`/space/${s.id}`)}
                 title={s.name}
+                aria-current={section === 'space' && route.parts[1] === s.id ? 'page' : undefined}
               >
                 <BookOpen size={16} aria-hidden />
                 <span className="side-label">{s.name}</span>
-                <span className="side-count">{s.note_count}</span>
+                <span className="count">{s.note_count}</span>
               </a>
               <Menu
-                className="side-menu"
+                className="row-menu"
+                small
                 label={`「${s.name}」的操作`}
                 items={[
                   { label: '改名', icon: <Pencil size={16} />, run: () => actions.rename(s) },
@@ -216,70 +290,90 @@ function Sidebar({ section, route, onLogout }: { section: string; route: Route; 
             </li>
           ))}
         </ul>
+
+        {tags && tags.length > 0 && (
+          <>
+            <div className="side-h">
+              <span>标签</span>
+            </div>
+            <ul className="side-nav">
+              {shownTags.map((t) => (
+                <li key={t.name}>
+                  <a
+                    className={`nav ${section === 'tag' && route.parts[1] === t.name ? 'is-on' : ''}`}
+                    href={href(`/tag/${encodeURIComponent(t.name)}`)}
+                    title={t.name}
+                    aria-current={section === 'tag' && route.parts[1] === t.name ? 'page' : undefined}
+                  >
+                    <Hash size={16} aria-hidden />
+                    <span className="side-label">{t.name}</span>
+                    <span className="count">{t.count}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {tags.length > 12 && (
+              <button className="nav nav-more" onClick={() => setAllTags((v) => !v)} aria-expanded={allTags}>
+                <span className="side-label">{allTags ? '收起' : `全部 ${tags.length} 个标签`}</span>
+              </button>
+            )}
+          </>
+        )}
       </div>
 
-      {tags && tags.length > 0 && (
-        <div className="side-section rail-hide">
-          <div className="side-section-head">
-            <span className="side-section-title">标签</span>
-          </div>
-          <ul className="side-nav">
-            {shownTags.map((t) => (
-              <li key={t.name}>
-                <a
-                  className={`side-link side-link-small ${section === 'tag' && route.parts[1] === t.name ? 'is-on' : ''}`}
-                  href={href(`/tag/${encodeURIComponent(t.name)}`)}
-                  title={t.name}
-                >
-                  <Hash size={14} aria-hidden />
-                  <span className="side-label">{t.name}</span>
-                  <span className="side-count">{t.count}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {tags.length > 12 && (
-            <button className="btn btn-text btn-small side-more" onClick={() => setAllTags((v) => !v)}>
-              {allTags ? '收起' : `全部 ${tags.length} 个标签`}
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="sidebar-foot">
+      <div className="side-foot">
         <SyncBadge />
-        <div className="side-account rail-hide">
-          <span className="muted side-server" title={getBaseUrl()}>
-            {new URL(getBaseUrl()).host}
-          </span>
-          <button className="btn btn-text btn-small" onClick={onLogout}>
-            <LogOut size={14} aria-hidden />
-            退出
-          </button>
-        </div>
+        <UserFoot active={section === 'settings'} />
       </div>
       {actions.dialogs}
     </nav>
   );
 }
 
+/** 侧栏底部：当前用户（头像为昵称首字）+ 设置入口。图标栏模式下只留头像，点开进设置。 */
+function UserFoot({ active }: { active: boolean }) {
+  const user = useUser() ?? getUser();
+  const name = displayName(user);
+  return (
+    <div className="user-foot">
+      <a className={`user-chip ${active ? 'is-on' : ''}`} href="#/settings/account" title={user ? `${name}（${user.email}）` : '账号'} aria-label={user ? `账号：${name}` : '账号'}>
+        <span className="avatar" aria-hidden>
+          {initialOf(user)}
+        </span>
+        <span className="user-text side-label">
+          <span className="user-name">{name || '正在读取…'}</span>
+          {user && <span className="user-mail">{user.email}</span>}
+        </span>
+      </a>
+      <a className={`icon-btn user-gear rail-hide ${active ? 'is-on' : ''}`} href="#/settings" title="设置" aria-label="设置" aria-current={active ? 'page' : undefined}>
+        <Settings size={17} />
+      </a>
+    </div>
+  );
+}
+
 function BottomNav({ section }: { section: string }) {
   const outbox = useOutbox();
+  const { inbox } = useData();
   const items = [
-    { key: ['inbox'], label: '收件箱', icon: <Inbox size={22} aria-hidden />, to: '/inbox' },
-    { key: ['memo'], label: '速记', icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
-    { key: ['spaces', 'space', 'tag'], label: '知识库', icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
+    { key: ['inbox'], label: '收件箱', icon: <Inbox size={22} aria-hidden />, to: '/inbox', badge: inbox?.count ? countText(inbox.count, inbox.more) : undefined },
+    { key: ['memo'], label: '速记', icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
+    { key: ['spaces', 'space', 'tag', 'settings'], label: '知识库', icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: '搜索', icon: <Search size={22} aria-hidden />, to: '/search' },
   ];
   return (
-    <nav className="bottom-nav" aria-label="主导航">
+    <nav className="tabbar" aria-label="主导航">
       {items.map((n) => {
         const on = n.key.includes(section);
         return (
-          <a key={n.label} className={`bottom-link ${on ? 'is-on' : ''}`} href={href(n.to)} aria-current={on ? 'page' : undefined}>
-            <span className="bottom-icon">
+          <a key={n.label} className={`tab ${on ? 'is-on' : ''}`} href={href(n.to)} aria-current={on ? 'page' : undefined}>
+            <span className="tab-ic">
               {n.icon}
-              {n.badge && <span className="nav-badge nav-badge-dot">{n.badge}</span>}
+              {n.badge && (
+                <span className={`badge ${n.warn ? 'badge-warn' : ''}`} aria-label={n.warn ? `${n.badge} 条待同步` : `${n.badge} 条`}>
+                  {n.badge}
+                </span>
+              )}
             </span>
             <span>{n.label}</span>
           </a>

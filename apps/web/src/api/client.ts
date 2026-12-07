@@ -1,5 +1,7 @@
 import { clearToken, getBaseUrl, getToken } from '../lib/settings';
+import type { Theme } from '@note/theme';
 import type {
+  AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
   Attachment, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
 } from './types';
 
@@ -21,7 +23,18 @@ const CODE_TEXT: Record<string, string> = {
   move_cycle: '不能移动到它自己或它的子目录里',
   classifier_not_configured: '未配置分类服务',
   classifier_failed: '分类服务暂时不可用，请稍后重试',
-  invalid_password: '密码不正确',
+  invalid_credentials: '邮箱或密码不正确',
+  email_not_verified: '邮箱还没有验证，请先点开验证邮件里的链接',
+  account_disabled: '这个账号已被管理员停用',
+  invalid_invite: '邀请码无效、已用完或已过期',
+  registration_closed: '本站暂不开放注册',
+  invalid_email: '邮箱格式不正确',
+  invalid_token: '链接无效或已经使用过',
+  token_expired: '链接已过期',
+  wrong_password: '当前密码不正确',
+  rate_limited: '尝试次数太多，请稍后再试',
+  last_admin: '至少要保留一个管理员',
+  cannot_disable_self: '不能停用自己的账号',
   payload_too_large: '文件太大，单个图片最大 10 MB',
   unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
 };
@@ -137,9 +150,37 @@ export interface ListQuery {
   cursor?: string | null;
 }
 
+const pub = async <T>(method: string, path: string, body?: unknown, baseUrl?: string) =>
+  (await request<T>(path, { method, body, baseUrl, auth: false })).data;
+
 export const api = {
-  login: (baseUrl: string, password: string) =>
-    request<{ token: string; scopes: string }>('/auth/login', { method: 'POST', body: { password }, baseUrl, auth: false }).then((r) => r.data),
+  // ---- 账号（公开） ----
+  authConfig: (baseUrl?: string) => pub<AuthConfig>('GET', '/auth/config', undefined, baseUrl),
+  login: (baseUrl: string, email: string, password: string) => pub<LoginResult>('POST', '/auth/login', { email, password }, baseUrl),
+  register: (body: { email: string; password: string; invite_code?: string; display_name?: string }, baseUrl?: string) =>
+    pub<{ status: string }>('POST', '/auth/register', body, baseUrl),
+  verifyEmail: (token: string) => pub<unknown>('POST', '/auth/verify-email', { token }),
+  resendVerification: (email: string, baseUrl?: string) => pub<unknown>('POST', '/auth/resend-verification', { email }, baseUrl),
+  forgotPassword: (email: string, baseUrl?: string) => pub<unknown>('POST', '/auth/forgot-password', { email }, baseUrl),
+  resetPassword: (token: string, password: string) => pub<unknown>('POST', '/auth/reset-password', { token, password }),
+  // ---- 当前用户 ----
+  me: () => get<User>('/me'),
+  patchMe: (body: { display_name: string }) => send<User>('PATCH', '/me', body),
+  changePassword: (current_password: string, new_password: string) => send<unknown>('POST', '/me/password', { current_password, new_password }),
+  logout: () => send<unknown>('POST', '/auth/logout'),
+  listTokens: () => get<ApiTokenInfo[]>('/me/tokens'),
+  createToken: (name: string, scopes: TokenScope[]) => send<ApiTokenInfo & { token: string }>('POST', '/me/tokens', { name, scopes }),
+  revokeToken: (id: string) => send<unknown>('DELETE', `/me/tokens/${encodeURIComponent(id)}`),
+  // ---- 管理员 ----
+  listInvites: () => get<Invite[]>('/admin/invites'),
+  createInvite: (body: { max_uses?: number; expires_in_days?: number; note?: string }) => send<Invite>('POST', '/admin/invites', body),
+  revokeInvite: (id: string) => send<unknown>('DELETE', `/admin/invites/${encodeURIComponent(id)}`),
+  listUsers: () => get<AdminUser[]>('/admin/users'),
+  patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean }) =>
+    send<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(id)}`, body),
+  siteSettings: () => get<SiteSettings>('/admin/settings'),
+  putSiteSettings: (body: Partial<SiteSettings>) => send<SiteSettings>('PUT', '/admin/settings', body),
+
   health: (baseUrl: string) => request<{ ok: boolean; version: string }>('/health', { baseUrl, auth: false }).then((r) => r.data),
 
   listNotes: (q: ListQuery) => get<NoteList>('/notes', q as RequestOptions['query']),
@@ -161,6 +202,14 @@ export const api = {
   tree: (id: string) => get<TreeNode[]>(`/spaces/${encodeURIComponent(id)}/tree`),
 
   tags: () => get<TagCount[]>('/tags'),
+
+  // 主题模板：GET /theme 公开，登录页也会请求；失败由调用方静默回退，不触发登出。
+  siteTheme: (baseUrl?: string) =>
+    request<{ site: Theme | null; updated_at: string | null }>('/theme', { auth: false, baseUrl }).then((r) => r.data),
+  putSiteTheme: (t: Theme) => send<Theme>('PUT', '/theme/site', t),
+  deleteSiteTheme: () => send<unknown>('DELETE', '/theme/site'),
+  prefs: () => get<{ theme: Theme | null; updated_at: string | null }>('/prefs'),
+  putPrefsTheme: (t: Theme | null) => send<Theme | null>('PUT', '/prefs/theme', t),
   share: (body: SharePayload) => send<Note>('POST', '/share', body),
   upload: (file: Blob, name: string, noteId?: string) => {
     const fd = new FormData();

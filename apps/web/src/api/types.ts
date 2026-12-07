@@ -147,3 +147,62 @@ export const STATUS_LABELS: Record<Status, string> = {
   archived: '已归档',
   trash: '回收站',
 };
+
+// ---- 多用户与账号（v1） ----
+export type Role = 'admin' | 'member';
+export type Registration = 'invite' | 'open' | 'closed';
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: Role;
+  created_at: string;
+}
+
+export interface AdminUser extends User {
+  status: 'active' | 'disabled';
+  email_verified_at: string | null;
+  last_login_at: string | null;
+}
+
+export interface AuthConfig {
+  registration: Registration;
+  site_name: string;
+  mail_enabled: boolean;
+}
+
+export interface LoginResult {
+  token: string;
+  scopes: string;
+  expires_at: string;
+  user: User;
+}
+
+export type TokenScope = 'read' | 'usage' | 'write';
+
+export interface ApiTokenInfo {
+  id: string;
+  name: string;
+  scopes: TokenScope[] | string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface Invite {
+  id: string;
+  code: string;
+  invite_url: string;
+  max_uses: number;
+  uses: number;
+  note?: string | null;
+  created_at: string;
+  expires_at: string;
+  revoked_at?: string | null;
+  used_by?: { email: string; at: string }[];
+}
+
+export interface SiteSettings {
+  registration: Registration;
+  site_name: string;
+}

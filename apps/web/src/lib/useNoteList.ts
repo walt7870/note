@@ -12,6 +12,8 @@ export function useNoteList(query: ListQuery | null) {
   const [loadingMore, setLoadingMore] = useState(false);
   const { rev } = useData();
   const seq = useRef(0);
+  const shown = useRef<NoteSummary[] | null>(null);
+  shown.current = items;
   // 目录节点只在文档树里出现，列表里过滤掉（服务端未指定 kind 时也可能返回目录）。
   const visible = (xs: NoteSummary[]) => (query?.kind === 'folder' ? xs : xs.filter((x) => x.kind !== 'folder'));
 
@@ -31,7 +33,8 @@ export function useNoteList(query: ListQuery | null) {
         setError(null);
       } catch (e) {
         if (my !== seq.current) return;
-        if (!quiet) setError(errorMessage(e));
+        // 静默刷新可能顶替了首屏加载（数据版本变化时）：此时还没有内容可显示，也要给出错误和重试
+        if (!quiet || shown.current === null) setError(errorMessage(e));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

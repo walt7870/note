@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CloudOff, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, PenLine, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { api, ApiError, errorMessage, NetworkError } from '../api/client';
 import type { NewNote } from '../api/types';
 import { NoteRow } from '../components/NoteRow';
-import { ListState, PaneHeader } from '../components/Split';
+import { EmptyState, ListState, PaneHeader } from '../components/Split';
 import { TagInput } from '../components/TagInput';
 import { bumpNotes } from '../lib/data';
 import { relTime, uuid } from '../lib/format';
@@ -71,8 +71,8 @@ export function MemoPage() {
 
   return (
     <div className="single-page">
-      <div className="memo-wrap">
-        <PaneHeader title="速记" />
+      <div className="page-wrap memo-wrap">
+        <PaneHeader title="速记" sub="记下的内容先进收件箱，稍后再整理。" />
         <div className="memo-box">
           <label htmlFor="memo-input" className="sr-only">
             速记内容
@@ -100,15 +100,22 @@ export function MemoPage() {
           />
           <div className="memo-foot">
             <TagInput value={tags} onChange={setTags} compact />
-            <button className="btn btn-primary memo-send" onClick={() => void save()} disabled={saving || !text.trim()}>
-              <Send size={16} aria-hidden />
+            <button className="btn btn-primary memo-send" onClick={() => void save()} disabled={!text.trim()} aria-disabled={saving}>
+              {saving ? <span className="spinner spinner-xs" aria-hidden /> : <Send size={15} aria-hidden />}
               {saving ? '保存中…' : '保存'}
             </button>
           </div>
         </div>
-        <p className="field-hint">回车保存，Shift + 回车换行。标签会保留给下一条。</p>
+        <p className="hint memo-hint">
+          <kbd className="kbd">回车</kbd> 保存，<kbd className="kbd">Shift</kbd> + <kbd className="kbd">回车</kbd> 换行。标签会保留给下一条。
+        </p>
         <div aria-live="polite">
-          {result && <p className={`memo-result memo-${result.tone}`}>{result.text}</p>}
+          {result && (
+            <p className={`memo-result memo-${result.tone}`} role={result.tone === 'error' ? 'alert' : undefined}>
+              {result.tone === 'ok' ? <Check size={15} aria-hidden /> : result.tone === 'queued' ? <CloudOff size={15} aria-hidden /> : <AlertCircle size={15} aria-hidden />}
+              {result.text}
+            </p>
+          )}
         </div>
 
         {pending.length > 0 && (
@@ -116,10 +123,10 @@ export function MemoPage() {
             <div className="outbox-head">
               <CloudOff size={16} aria-hidden />
               <strong>待同步 {pending.length} 条</strong>
-              <span className="muted">{outbox.syncing ? '正在上传…' : '联网后自动上传'}</span>
+              <span className="muted">{outbox.syncing ? '正在上传…' : '已存在本机，联网后自动上传'}</span>
               <button className="btn btn-small push" disabled={outbox.syncing} onClick={() => void flush()}>
-                <RefreshCw size={14} aria-hidden />
-                立即重试
+                <RefreshCw size={14} aria-hidden className={outbox.syncing ? 'spin' : undefined} />
+                {outbox.syncing ? '上传中' : '立即重试'}
               </button>
             </div>
             <ul className="outbox-list">
@@ -128,12 +135,13 @@ export function MemoPage() {
                   <span className="outbox-text">{p.payload.body_md}</span>
                   <span className="muted">{relTime(p.created_at)}</span>
                   {p.error && (
-                    <span className="field-error">
+                    <span className="outbox-error">
+                      <AlertCircle size={14} aria-hidden />
                       服务器拒绝：{p.error}
-                      <button className="btn btn-text btn-small" onClick={() => void retry(p.client_id)}>
+                      <button className="btn btn-ghost btn-small" onClick={() => void retry(p.client_id)}>
                         再试
                       </button>
-                      <button className="icon-btn" aria-label="丢弃这条" title="丢弃这条" onClick={() => void remove(p.client_id)}>
+                      <button className="icon-btn icon-btn-sm" aria-label="丢弃这条" title="丢弃这条" onClick={() => void remove(p.client_id)}>
                         <Trash2 size={14} />
                       </button>
                     </span>
@@ -151,7 +159,7 @@ export function MemoPage() {
               error={recent.error}
               onRetry={recent.reload}
               loading={!recent.items && !recent.error}
-              empty={<p className="muted">还没有速记。</p>}
+              empty={<EmptyState compact icon={<PenLine size={24} />} title="还没有速记" desc="在上面的输入框里写下第一条。" />}
             />
           ) : (
             <ul className="note-list">
