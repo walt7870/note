@@ -3,9 +3,10 @@
 
 use futures_util::future::BoxFuture;
 use note_server::app::{AppDeps, St};
-use note_server::auth::{RateLimiter, create_token};
+use note_server::auth::{RateLimiter, create_token, hash_password};
 use note_server::config::{Config, DEFAULT_CORS_ORIGINS, EnvSource};
 use note_server::db::Db;
+use note_server::mail::Mailer;
 use note_server::netguard::{FetchError, PageFetcher, SafeResponse};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -50,12 +51,31 @@ impl PageFetcher for MapFetcher {
     }
 }
 
+/// 测试账号的统一密码（哈希只算一次）。
+pub const PASSWORD: &str = "correct-horse-battery";
+
+pub fn password_hash() -> &'static str {
+    static H: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    H.get_or_init(|| hash_password(PASSWORD).unwrap())
+}
+
+/// 打开数据库前对数据目录做准备的回调。
+pub type Prepare = Box<dyn FnOnce(&std::path::Path) + Send>;
+
 #[derive(Default)]
 pub struct Opts {
-    pub password_hash: Option<String>,
     pub fetcher: Option<Arc<dyn PageFetcher>>,
     pub env: Option<HashMap<String, String>>,
     pub limiter: Option<Arc<RateLimiter>>,
+    pub account_limiter: Option<Arc<RateLimiter>>,
+    pub public_limiter: Option<Arc<RateLimiter>>,
+    /// 不给时用收集邮件的测试邮件器
+    pub mailer: Option<Mailer>,
+    pub public_url: Option<String>,
+    /// 不创建默认管理员（测试迁移、首个管理员等场景）
+    pub no_owner: bool,
+    /// 打开数据库之前对数据目录做准备（例如造一个旧版本的数据库）
+    pub prepare: Option<Prepare>,
     pub web_dist: Option<std::path::PathBuf>,
     pub base_path: Option<String>,
 }
@@ -82,6 +102,9 @@ pub struct TestEnv {
     pub st: St,
     pub client: reqwest::Client,
     pub full: String,
+    /// 默认用户（管理员 owner@example.com）的 id
+    pub uid: String,
+    pub mailer: Mailer,
     tokens: Mutex<HashMap<String, String>>,
     _stop: tokio::sync::oneshot::Sender<()>,
 }
@@ -103,20 +126,41 @@ impl TestEnv {
             host: "127.0.0.1".into(),
             base_path: o.base_path.unwrap_or_else(|| "/note".into()),
             data_dir: data_dir.clone(),
-            password_hash: o.password_hash,
+            legacy_password_hash: false,
+            public_url: o.public_url,
+            mail: Default::default(),
             cors_origins: DEFAULT_CORS_ORIGINS.iter().map(|s| s.to_string()).collect(),
             web_dist: o.web_dist.unwrap_or_else(|| data_dir.join("no-web")),
             signing_secret: "test-secret".into(),
             version: "0.0.0-test".into(),
         };
+        if let Some(f) = o.prepare {
+            f(&data_dir);
+        }
         let db = Db::open(&data_dir.join("note.db"), 4).unwrap();
-        let deps = AppDeps {
-            db,
-            config,
-            fetcher: Some(o.fetcher.unwrap_or_else(|| Arc::new(NoNetwork))),
-            env: Some(EnvSource::Map(o.env.unwrap_or_default())),
-            limiter: o.limiter,
+        let uid = if o.no_owner {
+            String::new()
+        } else {
+            let c = db.get().unwrap();
+            note_server::users::insert_user(
+                &c,
+                "owner@example.com",
+                password_hash(),
+                "站长",
+                "admin",
+                true,
+            )
+            .unwrap()
+            .id
         };
+        let mailer = o.mailer.unwrap_or_else(Mailer::capture);
+        let mut deps = AppDeps::new(db, config);
+        deps.fetcher = Some(o.fetcher.unwrap_or_else(|| Arc::new(NoNetwork)));
+        deps.env = Some(EnvSource::Map(o.env.unwrap_or_default()));
+        deps.limiter = o.limiter;
+        deps.account_limiter = o.account_limiter;
+        deps.public_limiter = o.public_limiter;
+        deps.mailer = Some(mailer.clone());
         let (addr, st, stop) = note_server::server::spawn_test_server(deps).await;
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -129,26 +173,99 @@ impl TestEnv {
             st,
             client,
             full: String::new(),
+            uid,
+            mailer,
             tokens: Mutex::new(HashMap::new()),
             _stop: stop,
         };
-        env.full = env.token(&["read", "usage", "write"]);
+        if !env.uid.is_empty() {
+            env.full = env.token(&["read", "usage", "write"]);
+        }
         env
     }
 
+    /// 默认用户的令牌（按 scope 组合缓存）。
     pub fn token(&self, scopes: &[&str]) -> String {
         let key = scopes.join(",");
         let mut map = self.tokens.lock().unwrap();
         if let Some(t) = map.get(&key) {
             return t.clone();
         }
-        let c = self.st.db.get().unwrap();
-        let s: Vec<String> = scopes.iter().map(|s| s.to_string()).collect();
-        let t = create_token(&c, &format!("test-{key}"), &s, "api", None)
-            .unwrap()
-            .token;
+        let t = self.token_for(&self.uid, scopes);
         map.insert(key, t.clone());
         t
+    }
+
+    /// 为任意用户签发 API 令牌。
+    pub fn token_for(&self, uid: &str, scopes: &[&str]) -> String {
+        let c = self.st.db.get().unwrap();
+        let s: Vec<String> = scopes.iter().map(|s| s.to_string()).collect();
+        create_token(
+            &c,
+            uid,
+            &format!("test-{}", scopes.join(",")),
+            &s,
+            "api",
+            None,
+        )
+        .unwrap()
+        .token
+    }
+
+    /// 直接在数据库里建一个已验证的用户（密码为 PASSWORD），返回 id。
+    pub fn create_user(&self, email: &str, role: &str) -> String {
+        let c = self.st.db.get().unwrap();
+        note_server::users::insert_user(&c, email, password_hash(), "", role, true)
+            .unwrap()
+            .id
+    }
+
+    /// 以指定令牌发请求（None 表示不带令牌）。
+    pub async fn req_as(
+        &self,
+        token: Option<&str>,
+        method: &str,
+        p: &str,
+        json: Option<Value>,
+    ) -> Res {
+        self.req_with(
+            method,
+            p,
+            ReqOpts {
+                token: Some(token),
+                json,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// 不带令牌的 POST（公开接口）。
+    pub async fn public_post(&self, p: &str, json: Value) -> Res {
+        self.req_as(None, "POST", p, Some(json)).await
+    }
+
+    /// 用邮箱密码登录，返回响应。
+    pub async fn login(&self, email: &str, password: &str) -> Res {
+        self.public_post(
+            "/auth/login",
+            serde_json::json!({"email": email, "password": password}),
+        )
+        .await
+    }
+
+    /// 从已收集的邮件里取最后一封发给 `to` 的链接令牌（`#/<kind>?token=...`）。
+    pub fn mail_token(&self, to: &str, kind: &str) -> Option<String> {
+        let mails = self.mailer.captured();
+        let m = mails.iter().rev().find(|m| m.to == to)?;
+        let marker = format!("#/{kind}?token=");
+        let i = m.text.find(&marker)? + marker.len();
+        Some(
+            m.text[i..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect(),
+        )
     }
 
     pub fn url(&self, p: &str) -> String {
@@ -273,4 +390,25 @@ pub fn ids(items: &[Value]) -> Vec<String> {
         .iter()
         .map(|x| x["id"].as_str().unwrap().to_string())
         .collect()
+}
+
+/// 运行管理命令（与 `note-server <args>` 相同的逻辑），`input` 作为标准输入。返回（退出码，标准输出，标准错误）。
+pub fn cli(data_dir: &std::path::Path, args: &[&str], input: &str) -> (i32, String, String) {
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let mut inp = std::io::Cursor::new(input.as_bytes().to_vec());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = {
+        let mut io = note_server::admin::Io {
+            input: &mut inp,
+            interactive: false,
+            out: &mut out,
+            err: &mut err,
+        };
+        note_server::admin::run_with(&args, data_dir, &mut io)
+    };
+    (
+        code,
+        String::from_utf8_lossy(&out).into_owned(),
+        String::from_utf8_lossy(&err).into_owned(),
+    )
 }

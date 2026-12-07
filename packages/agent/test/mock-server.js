@@ -7,6 +7,13 @@ export const TOKENS = {
   'tok-write-all-0003': ['read', 'usage', 'write'],
 };
 
+/** 令牌即用户：每个令牌属于一个账号（GET /me 返回）。 */
+export const TOKEN_USERS = {
+  'tok-read-usage-0001': { id: 'U1', email: 'me@example.com', display_name: '我', role: 'admin', created_at: '2026-12-01T00:00:00.000Z' },
+  'tok-read-only-0002': { id: 'U1', email: 'me@example.com', display_name: '我', role: 'admin', created_at: '2026-12-01T00:00:00.000Z' },
+  'tok-write-all-0003': { id: 'U2', email: 'other@example.com', display_name: '', role: 'member', created_at: '2026-12-01T00:00:00.000Z' },
+};
+
 function now() {
   return new Date().toISOString();
 }
@@ -72,6 +79,10 @@ export async function startMockServer(opts = {}) {
       return true;
     };
     const summary = ({ body_md, source, attachments, usages, ...rest }) => rest;
+    if (req.method === 'GET' && path === '/me') {
+      if (!need('read')) return;
+      return send(200, TOKEN_USERS[m[1]]);
+    }
     let mm;
     if (req.method === 'GET' && path === '/notes') {
       if (!need('read')) return;

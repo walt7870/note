@@ -17,7 +17,8 @@ export const INSTRUCTIONS = `note 是用户的个人笔记库（收藏的文章/
 3. 先用 search_notes 找候选（返回摘要和 id），再用 get_note 读全文；长正文会分页，按提示的 offset 继续读。
 4. 需要人审阅原文时用 export_markdown，它只能写到 ~/.cache/note/export/ 或 NOTE_EXPORT_DIRS 允许的目录，不能写进 git 仓库。
 5. 标签有命名空间约定：topic:xxx、series:<系列id>、blog:<分类>。
-6. 写操作还会被服务端按令牌 scope 拦截；遇到 401/403 时把提示告诉用户，不要反复重试。`;
+6. 写操作还会被服务端按令牌 scope 拦截；遇到 401/403 时把提示告诉用户，不要反复重试。
+7. 令牌属于某个账号：检索、读取、登记都只涉及该账号自己的笔记，看不到其他人的数据。`;
 
 const SEARCH_MAX = 50;
 const BODY_PAGE_DEFAULT = 6000;

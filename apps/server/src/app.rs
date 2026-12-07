@@ -5,7 +5,7 @@
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{ConnectInfo, Path, RawQuery, Request, State};
+use axum::extract::{Path, RawQuery, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -16,12 +16,11 @@ use std::sync::{Arc, LazyLock};
 use tokio::sync::Semaphore;
 
 use crate::attachments::{
-    MAX_ATTACHMENT_BYTES, attachment_path, detect_image_mime, get_attachment, remove_files,
-    sanitize_name, save_attachment, sha256_hex, sign_attachment, store_file, verify_attachment_sig,
+    MAX_ATTACHMENT_BYTES, attachment_path, detect_image_mime, get_attachment,
+    get_attachment_unscoped, remove_files, sanitize_name, save_attachment, sha256_hex,
+    sign_attachment, store_file, verify_attachment_sig,
 };
-use crate::auth::{
-    RateLimiter, TokenRecord, create_token, has_scope, verify_password, verify_token,
-};
+use crate::auth::{AuthContext, RateLimiter, has_scope, verify_token};
 use crate::classifier::{
     ClassifyFailure, ClassifyInput, SpaceBrief, describe_providers, load_classifier_config,
     pick_provider,
@@ -31,6 +30,7 @@ use crate::db::DbRef;
 use crate::enrich::Enricher;
 use crate::errors::{ApiError, ApiResult, bad_request, bad_request_code, json_response, not_found};
 use crate::jsutil::{js_number, js_trim, truncate, utf16_len};
+use crate::mail::Mailer;
 use crate::netguard::{PageFetcher, SafeFetchOptions, SafeFetcher, is_public_address};
 use crate::share::{derive_share_title, detect_app, extract_first_url, is_http_url, normalize_url};
 use crate::static_files::{URI_COMPONENT, serve_web};
@@ -41,9 +41,11 @@ use crate::theme::{
     theme_view, validate_theme,
 };
 use crate::types::{APPS, KINDS, STATUSES, VISIBILITIES};
+use crate::users::{prefs_view, put_user_setting};
 
-/// 密码登录的会话代表部署者本人，拥有全部 scope（见 docs/API.md「主题模板」一节）。
-pub const SESSION_SCOPES: [&str; 4] = ["read", "usage", "write", "admin"];
+/// 会话令牌的 scope：普通用户 read,usage,write，管理员另加 admin（docs/API.md「多用户与账号」）。
+pub const MEMBER_SESSION_SCOPES: [&str; 3] = ["read", "usage", "write"];
+pub const ADMIN_SESSION_SCOPES: [&str; 4] = ["read", "usage", "write", "admin"];
 pub const SESSION_TTL_DAYS: i64 = 90;
 /// 请求体上限：附件上限 + 256 KB 的 multipart 余量。
 pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
@@ -53,7 +55,15 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub store: Store,
     pub enricher: Enricher,
+    /// 登录失败按 IP 限速
     pub limiter: Arc<RateLimiter>,
+    /// 登录失败按账号（规范化后的邮箱，不论账号是否存在）限速
+    pub account_limiter: Arc<RateLimiter>,
+    /// 注册、找回密码、重发验证、验证、重置等公开接口按 IP 限速
+    pub public_limiter: Arc<RateLimiter>,
+    /// 每个收件邮箱的发信配额（超出后静默不发，响应不变）
+    pub mail_limiter: Arc<RateLimiter>,
+    pub mailer: Mailer,
     pub env: EnvSource,
     pub classifier_http: reqwest::Client,
     /// 同时进行的 scrypt 校验数（每次约 32 MB 内存）
@@ -70,13 +80,32 @@ pub struct AppDeps {
     pub fetcher: Option<Arc<dyn PageFetcher>>,
     pub env: Option<EnvSource>,
     pub limiter: Option<Arc<RateLimiter>>,
+    pub account_limiter: Option<Arc<RateLimiter>>,
+    pub public_limiter: Option<Arc<RateLimiter>>,
+    /// 不给时按 config.mail 构建
+    pub mailer: Option<Mailer>,
+}
+
+impl AppDeps {
+    pub fn new(db: DbRef, config: Config) -> Self {
+        AppDeps {
+            db,
+            config,
+            fetcher: None,
+            env: None,
+            limiter: None,
+            account_limiter: None,
+            public_limiter: None,
+            mailer: None,
+        }
+    }
 }
 
 // ---------- 输入校验小工具 ----------
 
-type Obj = Map<String, Value>;
+pub(crate) type Obj = Map<String, Value>;
 
-fn parse_json_obj(bytes: &[u8]) -> ApiResult<Obj> {
+pub(crate) fn parse_json_obj(bytes: &[u8]) -> ApiResult<Obj> {
     let bytes = bytes
         .strip_prefix(b"\xEF\xBB\xBF".as_slice())
         .unwrap_or(bytes);
@@ -86,24 +115,24 @@ fn parse_json_obj(bytes: &[u8]) -> ApiResult<Obj> {
     }
 }
 
-async fn read_bytes(body: Body) -> ApiResult<Bytes> {
+pub(crate) async fn read_bytes(body: Body) -> ApiResult<Bytes> {
     axum::body::to_bytes(body, BODY_LIMIT)
         .await
         .map_err(|_| ApiError::new(413, "payload_too_large", "请求体过大"))
 }
 
-async fn read_json(body: Body) -> ApiResult<Obj> {
+pub(crate) async fn read_json(body: Body) -> ApiResult<Obj> {
     parse_json_obj(&read_bytes(body).await?)
 }
 
-fn present(o: &Obj, key: &str) -> Option<Value> {
+pub(crate) fn present(o: &Obj, key: &str) -> Option<Value> {
     match o.get(key) {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.clone()),
     }
 }
 
-fn opt_str(o: &Obj, key: &str, max: usize) -> ApiResult<Option<String>> {
+pub(crate) fn opt_str(o: &Obj, key: &str, max: usize) -> ApiResult<Option<String>> {
     match present(o, key) {
         None => Ok(None),
         Some(Value::String(s)) => {
@@ -138,7 +167,7 @@ fn opt_enum(o: &Obj, key: &str, list: &[&str]) -> ApiResult<Option<String>> {
     }
 }
 
-fn opt_number(o: &Obj, key: &str) -> ApiResult<Option<f64>> {
+pub(crate) fn opt_number(o: &Obj, key: &str) -> ApiResult<Option<f64>> {
     match present(o, key) {
         None => Ok(None),
         Some(Value::Number(n)) => Ok(n.as_f64()),
@@ -163,18 +192,18 @@ fn opt_tags(o: &Obj) -> ApiResult<Option<Vec<String>>> {
     }
 }
 
-fn trimmed_nonempty(v: Option<String>) -> Option<String> {
+pub(crate) fn trimmed_nonempty(v: Option<String>) -> Option<String> {
     v.map(|s| js_trim(&s).to_string()).filter(|s| !s.is_empty())
 }
 
-fn parse_query(raw: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn parse_query(raw: Option<&str>) -> Vec<(String, String)> {
     url::form_urlencoded::parse(raw.unwrap_or("").as_bytes())
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect()
 }
 
 /// 同名参数取第一个（与 Hono 的 `c.req.query()` 一致）。
-fn q_first<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
+pub(crate) fn q_first<'a>(q: &'a [(String, String)], key: &str) -> Option<&'a str> {
     q.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
@@ -218,7 +247,13 @@ pub fn client_ip(remote: Option<SocketAddr>, headers: &HeaderMap) -> String {
 static BEARER: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)^Bearer\s+(\S+)$").unwrap());
 
-async fn authenticate(st: &St, headers: &HeaderMap, need: &'static str) -> ApiResult<TokenRecord> {
+/// 认证：令牌有效、所属用户为 active，且具备 `need` scope（`any` 表示任意有效令牌）。
+/// 返回的 AuthContext 带用户；后续所有数据访问都用 `auth.user.id` 限定范围。
+pub(crate) async fn authenticate(
+    st: &St,
+    headers: &HeaderMap,
+    need: &'static str,
+) -> ApiResult<AuthContext> {
     let h = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -231,7 +266,7 @@ async fn authenticate(st: &St, headers: &HeaderMap, need: &'static str) -> ApiRe
     let Some(rec) = rec else {
         return Err(ApiError::new(401, "unauthorized", "缺少或无效的访问令牌"));
     };
-    if !has_scope(&rec.scopes, need) {
+    if need != "any" && !has_scope(&rec.scopes, need) {
         return Err(ApiError::new(
             403,
             "forbidden",
@@ -241,11 +276,11 @@ async fn authenticate(st: &St, headers: &HeaderMap, need: &'static str) -> ApiRe
     Ok(rec)
 }
 
-fn ok_json(status: u16, v: &Value) -> Response {
+pub(crate) fn ok_json(status: u16, v: &Value) -> Response {
     json_response(status, v)
 }
 
-fn no_content() -> Response {
+pub(crate) fn no_content() -> Response {
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -322,61 +357,12 @@ async fn health(State(st): State<St>) -> Response {
     ok_json(200, &json!({ "ok": true, "version": st.config.version }))
 }
 
-async fn login(State(st): State<St>, req: Request) -> ApiResult<Response> {
-    let remote = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|c| c.0);
-    let ip = client_ip(remote, req.headers());
-    let wait = st.limiter.retry_after(&ip);
-    if wait > 0 {
-        let mut res = ApiError::new(
-            429,
-            "rate_limited",
-            format!("尝试次数过多，请 {} 分钟后再试", (wait + 59) / 60),
-        )
-        .into_response();
-        res.headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from(wait));
-        return Ok(res);
-    }
-    let body = read_json(req.into_body()).await?;
-    let password = opt_str(&body, "password", 1024)?.unwrap_or_default();
-    let Some(hash) = st.config.password_hash.clone() else {
-        return Err(ApiError::new(
-            501,
-            "login_disabled",
-            "服务端未配置登录密码（NOTE_PASSWORD_HASH）",
-        ));
-    };
-    let ok = if password.is_empty() {
-        false
-    } else {
-        let _permit = st.scrypt_gate.acquire().await.map_err(ApiError::internal)?;
-        tokio::task::spawn_blocking(move || verify_password(&password, &hash)).await?
-    };
-    if !ok {
-        st.limiter.record(&ip);
-        return Err(ApiError::new(401, "invalid_password", "密码错误"));
-    }
-    let name = format!("web 登录 {ip}");
-    let scopes: Vec<String> = SESSION_SCOPES.iter().map(|s| s.to_string()).collect();
-    let t = st
-        .db
-        .run(move |c| create_token(c, &name, &scopes, "session", Some(SESSION_TTL_DAYS)))
-        .await?;
-    Ok(ok_json(
-        200,
-        &json!({ "token": t.token, "scopes": t.scopes, "expires_at": t.expires_at }),
-    ))
-}
-
 async fn list_notes(
     State(st): State<St>,
     headers: HeaderMap,
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
     let q = parse_query(raw.as_deref());
     let list = |key: &str| -> Option<Vec<String>> {
         q_first(&q, key).filter(|v| !v.is_empty()).map(|v| {
@@ -410,7 +396,10 @@ async fn list_notes(
         cursor: q_nonempty(&q, "cursor"),
     };
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.list_notes(c, &params)).await?;
+    let v = st
+        .db
+        .run(move |c| store.list_notes(c, &uid, &params))
+        .await?;
     Ok(ok_json(200, &v))
 }
 
@@ -442,7 +431,7 @@ fn parse_source_input(v: Option<&Value>) -> ApiResult<Option<SourceInput>> {
 }
 
 async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let Some(kind) = opt_enum(&b, "kind", &KINDS)? else {
         return Err(bad_request("kind 必填"));
@@ -462,7 +451,10 @@ async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> Ap
         client_id: opt_str(&b, "client_id", 200)?.filter(|s| !s.is_empty()),
     };
     let store = st.store.clone();
-    let (note, created) = st.db.run(move |c| store.create_note(c, &input)).await?;
+    let (note, created) = st
+        .db
+        .run(move |c| store.create_note(c, &uid, &input))
+        .await?;
     if created
         && note
             .pointer("/source/enrich_status")
@@ -481,9 +473,12 @@ async fn get_note(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.must_get_note(c, &id)).await?;
+    let v = st
+        .db
+        .run(move |c| store.must_get_note(c, &uid, &id))
+        .await?;
     Ok(ok_json(200, &v))
 }
 
@@ -493,7 +488,7 @@ async fn patch_note(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let version = match b.get("version").and_then(Value::as_f64) {
         Some(v) if v.is_finite() && v.fract() == 0.0 => v,
@@ -509,7 +504,10 @@ async fn patch_note(
         kind: opt_enum(&b, "kind", &KINDS)?,
     };
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.patch_note(c, &id, &patch)).await?;
+    let v = st
+        .db
+        .run(move |c| store.patch_note(c, &uid, &id, &patch))
+        .await?;
     Ok(ok_json(200, &v))
 }
 
@@ -519,17 +517,17 @@ async fn delete_note(
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let q = parse_query(raw.as_deref());
     let purge = matches!(q_first(&q, "purge"), Some("1") | Some("true"));
     let store = st.store.clone();
     if purge {
-        let shas = st.db.run(move |c| store.purge_note(c, &id)).await?;
+        let shas = st.db.run(move |c| store.purge_note(c, &uid, &id)).await?;
         let dir = st.config.data_dir.clone();
         tokio::task::spawn_blocking(move || remove_files(&dir, &shas)).await?;
         return Ok(no_content());
     }
-    let v = st.db.run(move |c| store.trash_note(c, &id)).await?;
+    let v = st.db.run(move |c| store.trash_note(c, &uid, &id)).await?;
     Ok(ok_json(200, &v))
 }
 
@@ -539,7 +537,7 @@ async fn move_note(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     if !b.contains_key("space_id") {
         return Err(bad_request("space_id 必填（可为 null）"));
@@ -550,7 +548,7 @@ async fn move_note(
     let store = st.store.clone();
     let v = st
         .db
-        .run(move |c| store.move_note(c, &id, space_id, parent_id, sort_order))
+        .run(move |c| store.move_note(c, &uid, &id, space_id, parent_id, sort_order))
         .await?;
     Ok(ok_json(200, &v))
 }
@@ -562,6 +560,7 @@ async fn add_usage(
     body: Body,
 ) -> ApiResult<Response> {
     let auth = authenticate(&st, &headers, "usage").await?;
+    let uid = auth.user.id.clone();
     let b = read_json(body).await?;
     let Some(project) = trimmed_nonempty(opt_str(&b, "project", 200)?) else {
         return Err(bad_request("project 必填"));
@@ -569,11 +568,11 @@ async fn add_usage(
     let reference = opt_str(&b, "ref", 1000)?
         .map(|s| js_trim(&s).to_string())
         .unwrap_or_default();
-    let by = trimmed_nonempty(opt_str(&b, "by", 200)?).unwrap_or(auth.name);
+    let by = trimmed_nonempty(opt_str(&b, "by", 200)?).unwrap_or(auth.token.name);
     let store = st.store.clone();
     let v = st
         .db
-        .run(move |c| store.add_usage(c, &id, &project, &reference, &by))
+        .run(move |c| store.add_usage(c, &uid, &id, &project, &reference, &by))
         .await?;
     Ok(ok_json(201, &v))
 }
@@ -583,12 +582,12 @@ async fn enrich_note(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let store = st.store.clone();
     let nid = id.clone();
     st.db
         .run(move |c| {
-            store.must_get_note(c, &nid)?;
+            store.must_get_note(c, &uid, &nid)?;
             let s = store.get_source_row(c, &nid)?;
             let has_url = s.as_ref().is_some_and(|s| {
                 s.original_url.as_deref().is_some_and(|u| !u.is_empty())
@@ -616,9 +615,10 @@ async fn classify_note(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let store = st.store.clone();
-    let note = st.db.run(move |c| store.must_get_note(c, &id)).await?;
+    let u2 = uid.clone();
+    let note = st.db.run(move |c| store.must_get_note(c, &u2, &id)).await?;
     let mut wanted: Option<String> = None;
     let is_json = headers
         .get(header::CONTENT_TYPE)
@@ -657,7 +657,7 @@ async fn classify_note(
         .db
         .run(move |c| {
             let spaces: Vec<SpaceBrief> = store
-                .list_spaces(c)?
+                .list_spaces(c, &uid)?
                 .into_iter()
                 .map(|s| SpaceBrief {
                     id: s["id"].as_str().unwrap_or("").into(),
@@ -666,7 +666,7 @@ async fn classify_note(
                 })
                 .collect();
             let tags: Vec<String> = store
-                .list_tags(c)?
+                .list_tags(c, &uid)?
                 .as_array()
                 .map(|a| {
                     a.iter()
@@ -693,14 +693,14 @@ async fn classify_note(
 }
 
 async fn list_spaces(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.list_spaces(c)).await?;
+    let v = st.db.run(move |c| store.list_spaces(c, &uid)).await?;
     Ok(ok_json(200, &Value::Array(v)))
 }
 
 async fn create_space(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let Some(name) = trimmed_nonempty(opt_str(&b, "name", 100)?) else {
         return Err(bad_request("name 必填"));
@@ -710,7 +710,7 @@ async fn create_space(State(st): State<St>, headers: HeaderMap, body: Body) -> A
     let store = st.store.clone();
     let v = st
         .db
-        .run(move |c| store.create_space(c, &name, &description, icon.as_deref()))
+        .run(move |c| store.create_space(c, &uid, &name, &description, icon.as_deref()))
         .await?;
     Ok(ok_json(201, &v))
 }
@@ -721,7 +721,7 @@ async fn patch_space(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let name = opt_str(&b, "name", 100)?.map(|s| js_trim(&s).to_string());
     if name.as_deref() == Some("") {
@@ -740,6 +740,7 @@ async fn patch_space(
         .run(move |c| {
             store.update_space(
                 c,
+                &uid,
                 &id,
                 name.as_deref(),
                 description.as_deref(),
@@ -756,9 +757,9 @@ async fn delete_space(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let store = st.store.clone();
-    st.db.run(move |c| store.delete_space(c, &id)).await?;
+    st.db.run(move |c| store.delete_space(c, &uid, &id)).await?;
     Ok(no_content())
 }
 
@@ -767,9 +768,9 @@ async fn space_tree(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.tree(c, &id)).await?;
+    let v = st.db.run(move |c| store.tree(c, &uid, &id)).await?;
     Ok(ok_json(200, &v))
 }
 
@@ -779,7 +780,7 @@ async fn reorder_space(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let parent_id = opt_nullable_id(&b, "parent_id")?.flatten();
     let ids: Vec<String> = match b.get("ids") {
@@ -801,20 +802,20 @@ async fn reorder_space(
     let store = st.store.clone();
     let v = st
         .db
-        .run(move |c| store.reorder(c, &id, parent_id.as_deref(), &ids))
+        .run(move |c| store.reorder(c, &uid, &id, parent_id.as_deref(), &ids))
         .await?;
     Ok(ok_json(200, &v))
 }
 
 async fn list_tags(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
     let store = st.store.clone();
-    let v = st.db.run(move |c| store.list_tags(c)).await?;
+    let v = st.db.run(move |c| store.list_tags(c, &uid)).await?;
     Ok(ok_json(200, &v))
 }
 
 async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let text = opt_str(&b, "text", 100_000)?.unwrap_or_default();
     let subject = opt_str(&b, "subject", 2000)?.unwrap_or_default();
@@ -827,7 +828,12 @@ async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResul
     }
     if let Some(cid) = client_id.clone() {
         let store = st.store.clone();
-        if let Some(existing) = st.db.run(move |c| store.find_by_client_id(c, &cid)).await? {
+        let u2 = uid.clone();
+        if let Some(existing) = st
+            .db
+            .run(move |c| store.find_by_client_id(c, &u2, &cid))
+            .await?
+        {
             return Ok(ok_json(200, &existing));
         }
     }
@@ -875,7 +881,10 @@ async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResul
         ..Default::default()
     };
     let store = st.store.clone();
-    let (note, created) = st.db.run(move |c| store.create_note(c, &input)).await?;
+    let (note, created) = st
+        .db
+        .run(move |c| store.create_note(c, &uid, &input))
+        .await?;
     if created && is_clip {
         if let Some(id) = note["id"].as_str() {
             st.enricher.schedule(id);
@@ -946,7 +955,7 @@ async fn upload_attachment(
     headers: HeaderMap,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let ct = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -977,8 +986,9 @@ async fn upload_attachment(
     let note_id = note_id.filter(|s| !s.is_empty());
     if let Some(nid) = note_id.clone() {
         let store = st.store.clone();
+        let u2 = uid.clone();
         st.db
-            .run(move |c| store.must_get_note(c, &nid).map(|_| ()))
+            .run(move |c| store.must_get_note(c, &u2, &nid).map(|_| ()))
             .await?;
     }
     let name = sanitize_name(file.name.as_deref(), mime);
@@ -991,18 +1001,20 @@ async fn upload_attachment(
     })
     .await??;
     let (sha, size) = sha;
+    let u2 = uid.clone();
     let row = st
         .db
-        .run(move |c| save_attachment(c, &sha, size, mime, &name, note_id.as_deref()))
+        .run(move |c| save_attachment(c, &u2, &sha, size, mime, &name, note_id.as_deref()))
         .await?;
-    let url = (st.store.attachment_url)(&row.id);
+    let url = (st.store.attachment_url)(&uid, &row.id);
     Ok(ok_json(
         201,
         &json!({ "id": row.id, "url": url, "mime": row.mime, "name": row.name, "size": row.size }),
     ))
 }
 
-/// 读取附件：带有效签名（`?exp=&sig=`）可直接访问，否则需要 read 令牌。
+/// 读取附件：带有效签名（`?exp=&sig=`，签名含所属用户 id）可直接访问；
+/// 否则需要 read 令牌，且只能读到令牌所属用户自己的附件记录。
 async fn get_attachment_file(
     State(st): State<St>,
     headers: HeaderMap,
@@ -1010,15 +1022,29 @@ async fn get_attachment_file(
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Response> {
     let q = parse_query(raw.as_deref());
-    if !verify_attachment_sig(
-        &st.config.signing_secret,
-        &id,
-        q_first(&q, "exp"),
-        q_first(&q, "sig"),
-    ) {
-        authenticate(&st, &headers, "read").await?;
+    let (exp, sig) = (
+        q_first(&q, "exp").map(String::from),
+        q_first(&q, "sig").map(String::from),
+    );
+    let mut row = None;
+    if exp.is_some() && sig.is_some() {
+        let aid = id.clone();
+        if let Some(r) = st.db.run(move |c| get_attachment_unscoped(c, &aid)).await? {
+            if verify_attachment_sig(
+                &st.config.signing_secret,
+                r.user_id.as_deref().unwrap_or(""),
+                &id,
+                exp.as_deref(),
+                sig.as_deref(),
+            ) {
+                row = Some(r);
+            }
+        }
     }
-    let row = st.db.run(move |c| get_attachment(c, &id)).await?;
+    if row.is_none() {
+        let uid = authenticate(&st, &headers, "read").await?.user.id;
+        row = st.db.run(move |c| get_attachment(c, &uid, &id)).await?;
+    }
     let Some(row) = row else {
         return Err(not_found("附件不存在"));
     };
@@ -1108,11 +1134,8 @@ async fn delete_site_theme(State(st): State<St>, headers: HeaderMap) -> ApiResul
 }
 
 async fn get_prefs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
-    authenticate(&st, &headers, "read").await?;
-    let v = st
-        .db
-        .run(|c| theme_view(c, PREFS_THEME_KEY, "theme"))
-        .await?;
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
+    let v = st.db.run(move |c| prefs_view(c, &uid)).await?;
     Ok(ok_json(200, &v))
 }
 
@@ -1122,7 +1145,7 @@ async fn put_prefs_theme(
     headers: HeaderMap,
     body: Body,
 ) -> ApiResult<Response> {
-    authenticate(&st, &headers, "write").await?;
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
     let raw = parse_json_bytes(&read_theme_bytes(body).await?)?;
     let theme = match raw {
         Value::Null => Value::Null,
@@ -1130,7 +1153,7 @@ async fn put_prefs_theme(
     };
     let saved = theme.clone();
     st.db
-        .run(move |c| put_setting(c, PREFS_THEME_KEY, &saved))
+        .run(move |c| put_user_setting(c, &uid, PREFS_THEME_KEY, &saved))
         .await?;
     Ok(ok_json(200, &theme))
 }
@@ -1216,8 +1239,8 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
     let api_prefix = format!("{}/api/v1", config.base_path);
     let secret = config.signing_secret.clone();
     let prefix = api_prefix.clone();
-    let store = Store::new(Arc::new(move |id: &str| {
-        let (exp, sig) = sign_attachment(&secret, id);
+    let store = Store::new(Arc::new(move |uid: &str, id: &str| {
+        let (exp, sig) = sign_attachment(&secret, uid, id);
         format!("{prefix}/attachments/{id}?exp={exp}&sig={sig}")
     }));
     let fetcher: Arc<dyn PageFetcher> = match deps.fetcher {
@@ -1225,6 +1248,10 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         None => Arc::new(SafeFetcher::new(SafeFetchOptions::default())?),
     };
     let enricher = Enricher::new(deps.db.clone(), store.clone(), fetcher, 2);
+    let mailer = match deps.mailer {
+        Some(m) => m,
+        None => Mailer::from_config(&config.mail)?,
+    };
     let classifier_http = reqwest::Client::builder()
         .no_proxy()
         .user_agent(concat!("note-server/", env!("CARGO_PKG_VERSION")))
@@ -1238,6 +1265,14 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         limiter: deps
             .limiter
             .unwrap_or_else(|| Arc::new(RateLimiter::new(10, 10 * 60_000))),
+        account_limiter: deps
+            .account_limiter
+            .unwrap_or_else(|| Arc::new(RateLimiter::new(10, 15 * 60_000))),
+        public_limiter: deps
+            .public_limiter
+            .unwrap_or_else(|| Arc::new(RateLimiter::new(30, 60 * 60_000))),
+        mail_limiter: Arc::new(RateLimiter::new(5, 60 * 60_000)),
+        mailer,
         env: deps.env.unwrap_or_default(),
         classifier_http,
         scrypt_gate: Semaphore::new(2),
@@ -1246,7 +1281,50 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
 
     let api = Router::new()
         .route("/health", get(health))
-        .route("/auth/login", post(login))
+        .route("/auth/config", get(crate::account::auth_config))
+        .route("/auth/register", post(crate::account::register))
+        .route("/auth/verify-email", post(crate::account::verify_email))
+        .route(
+            "/auth/resend-verification",
+            post(crate::account::resend_verification),
+        )
+        .route("/auth/login", post(crate::account::login))
+        .route("/auth/logout", post(crate::account::logout))
+        .route(
+            "/auth/forgot-password",
+            post(crate::account::forgot_password),
+        )
+        .route("/auth/reset-password", post(crate::account::reset_password))
+        .route(
+            "/me",
+            get(crate::account::get_me).patch(crate::account::patch_me),
+        )
+        .route("/me/password", post(crate::account::change_password))
+        .route(
+            "/me/tokens",
+            get(crate::account::list_my_tokens).post(crate::account::create_my_token),
+        )
+        .route(
+            "/me/tokens/{id}",
+            axum::routing::delete(crate::account::delete_my_token),
+        )
+        .route(
+            "/admin/invites",
+            get(crate::account::admin_list_invites).post(crate::account::admin_create_invite),
+        )
+        .route(
+            "/admin/invites/{id}",
+            axum::routing::delete(crate::account::admin_revoke_invite),
+        )
+        .route("/admin/users", get(crate::account::admin_list_users))
+        .route(
+            "/admin/users/{id}",
+            axum::routing::patch(crate::account::admin_patch_user),
+        )
+        .route(
+            "/admin/settings",
+            get(crate::account::admin_get_settings).put(crate::account::admin_put_settings),
+        )
         .route("/notes", get(list_notes).post(create_note))
         .route(
             "/notes/{id}",

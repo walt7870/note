@@ -1,5 +1,8 @@
 //! 附件：只收图片（按文件头魔数判断），单个最大 10 MB，按 SHA-256 去重存放在 数据目录/attachments/。
 //! 访问地址带短期签名（HMAC-SHA256），便于 `<img>` 直接引用。
+//!
+//! 多用户：磁盘文件按内容哈希跨用户共用，但附件记录（attachments 行）按用户区分，
+//! 签名里包含记录所属用户的 id；不带签名的请求只能读到令牌所属用户自己的记录。
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -74,6 +77,7 @@ pub struct AttachmentRow {
     pub name: String,
     pub size: i64,
     pub created_at: String,
+    pub user_id: Option<String>,
 }
 
 fn row_from(r: &rusqlite::Row) -> rusqlite::Result<AttachmentRow> {
@@ -85,10 +89,11 @@ fn row_from(r: &rusqlite::Row) -> rusqlite::Result<AttachmentRow> {
         name: r.get(4)?,
         size: r.get(5)?,
         created_at: r.get(6)?,
+        user_id: r.get(7)?,
     })
 }
 
-const COLS: &str = "id, note_id, sha256, mime, name, size, created_at";
+const COLS: &str = "id, note_id, sha256, mime, name, size, created_at, user_id";
 
 pub fn sanitize_name(name: Option<&str>, mime: &str) -> String {
     let base: String = name
@@ -135,10 +140,11 @@ pub fn store_file(data_dir: &Path, sha: &str, data: &[u8]) -> std::io::Result<()
     std::fs::rename(&tmp, &file)
 }
 
-/// 保存附件记录。调用前应已校验大小与魔数、写好文件。
-/// 同一内容挂在同一笔记（或都未挂）时直接返回已有记录。
+/// 保存附件记录。调用前应已校验大小与魔数、写好文件，并确认 note_id 属于 uid。
+/// 同一用户的同一内容挂在同一笔记（或都未挂）时直接返回已有记录；不同用户各自一条记录。
 pub fn save_attachment(
     c: &Connection,
+    uid: &str,
     sha: &str,
     size: usize,
     mime: &str,
@@ -147,8 +153,10 @@ pub fn save_attachment(
 ) -> ApiResult<AttachmentRow> {
     let existing = c
         .query_row(
-            &format!("SELECT {COLS} FROM attachments WHERE sha256 = ? AND note_id IS ? LIMIT 1"),
-            params![sha, note_id],
+            &format!(
+                "SELECT {COLS} FROM attachments WHERE user_id = ? AND sha256 = ? AND note_id IS ? LIMIT 1"
+            ),
+            params![uid, sha, note_id],
             row_from,
         )
         .optional()?;
@@ -163,15 +171,27 @@ pub fn save_attachment(
         name: name.to_string(),
         size: size as i64,
         created_at: now_iso(),
+        user_id: Some(uid.to_string()),
     };
     c.execute(
-        "INSERT INTO attachments (id, note_id, sha256, mime, name, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params![row.id, row.note_id, row.sha256, row.mime, row.name, row.size, row.created_at],
+        "INSERT INTO attachments (id, note_id, sha256, mime, name, size, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params![row.id, row.note_id, row.sha256, row.mime, row.name, row.size, row.created_at, uid],
     )?;
     Ok(row)
 }
 
-pub fn get_attachment(c: &Connection, id: &str) -> ApiResult<Option<AttachmentRow>> {
+/// 当前用户的附件记录；别人的返回 None。
+pub fn get_attachment(c: &Connection, uid: &str, id: &str) -> ApiResult<Option<AttachmentRow>> {
+    Ok(c.query_row(
+        &format!("SELECT {COLS} FROM attachments WHERE id = ? AND user_id = ?"),
+        params![id, uid],
+        row_from,
+    )
+    .optional()?)
+}
+
+/// 不分用户取记录，只用于校验签名（签名里含所属用户 id，校验通过才返回文件）。
+pub fn get_attachment_unscoped(c: &Connection, id: &str) -> ApiResult<Option<AttachmentRow>> {
     Ok(c.query_row(
         &format!("SELECT {COLS} FROM attachments WHERE id = ?"),
         [id],
@@ -189,24 +209,31 @@ pub fn remove_files(data_dir: &Path, shas: &[String]) {
 
 type HmacSha256 = Hmac<Sha256>;
 
-fn hmac(secret: &str, id: &str, exp: &str) -> String {
+/// 签名内容：`<用户 id>.<附件 id>.<过期时间>`（用户 id 为空表示尚未认领的旧附件）。
+fn hmac(secret: &str, uid: &str, id: &str, exp: &str) -> String {
     let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC 接受任意长度密钥");
-    mac.update(format!("{id}.{exp}").as_bytes());
+    mac.update(format!("{uid}.{id}.{exp}").as_bytes());
     URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
 }
 
 /// 签名：有效期按小时取整，同一小时内签出的地址相同，便于浏览器缓存。返回 (exp, sig)。
-pub fn sign_attachment_at(secret: &str, id: &str, now_ms: i64) -> (i64, String) {
+pub fn sign_attachment_at(secret: &str, uid: &str, id: &str, now_ms: i64) -> (i64, String) {
     let exp =
         ((now_ms as f64 / 1000.0 + SIGNATURE_TTL_SECONDS as f64) / 3600.0).ceil() as i64 * 3600;
-    (exp, hmac(secret, id, &exp.to_string()))
+    (exp, hmac(secret, uid, id, &exp.to_string()))
 }
 
-pub fn sign_attachment(secret: &str, id: &str) -> (i64, String) {
-    sign_attachment_at(secret, id, now_ms())
+pub fn sign_attachment(secret: &str, uid: &str, id: &str) -> (i64, String) {
+    sign_attachment_at(secret, uid, id, now_ms())
 }
 
-pub fn verify_attachment_sig(secret: &str, id: &str, exp: Option<&str>, sig: Option<&str>) -> bool {
+pub fn verify_attachment_sig(
+    secret: &str,
+    uid: &str,
+    id: &str,
+    exp: Option<&str>,
+    sig: Option<&str>,
+) -> bool {
     let (Some(exp), Some(sig)) = (exp, sig) else {
         return false;
     };
@@ -217,7 +244,7 @@ pub fn verify_attachment_sig(secret: &str, id: &str, exp: Option<&str>, sig: Opt
     if !(e.is_finite() && e.fract() == 0.0) || e * 1000.0 < now_ms() as f64 {
         return false;
     }
-    let expected = hmac(secret, id, &js_num_to_string(e));
+    let expected = hmac(secret, uid, id, &js_num_to_string(e));
     expected.len() == sig.len() && bool::from(expected.as_bytes().ct_eq(sig.as_bytes()))
 }
 
@@ -265,32 +292,50 @@ mod tests {
 
     #[test]
     fn signatures() {
-        let (exp, sig) = sign_attachment("s", "ID");
+        let (exp, sig) = sign_attachment("s", "U", "ID");
         assert_eq!(exp % 3600, 0);
         assert!(verify_attachment_sig(
             "s",
+            "U",
+            "ID",
+            Some(&exp.to_string()),
+            Some(&sig)
+        ));
+        // 换一个用户，签名不成立
+        assert!(!verify_attachment_sig(
+            "s",
+            "U2",
             "ID",
             Some(&exp.to_string()),
             Some(&sig)
         ));
         assert!(!verify_attachment_sig(
             "s",
+            "U",
             "ID2",
             Some(&exp.to_string()),
             Some(&sig)
         ));
         assert!(!verify_attachment_sig(
             "other",
+            "U",
             "ID",
             Some(&exp.to_string()),
             Some(&sig)
         ));
-        assert!(!verify_attachment_sig("s", "ID", Some("1000"), Some(&sig)));
-        assert!(!verify_attachment_sig("s", "ID", None, Some(&sig)));
-        // 过期的签名
-        let (old, old_sig) = sign_attachment_at("s", "ID", 0);
         assert!(!verify_attachment_sig(
             "s",
+            "U",
+            "ID",
+            Some("1000"),
+            Some(&sig)
+        ));
+        assert!(!verify_attachment_sig("s", "U", "ID", None, Some(&sig)));
+        // 过期的签名
+        let (old, old_sig) = sign_attachment_at("s", "U", "ID", 0);
+        assert!(!verify_attachment_sig(
+            "s",
+            "U",
             "ID",
             Some(&old.to_string()),
             Some(&old_sig)

@@ -39,6 +39,8 @@ encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 multer = "3"
 rpassword = "7"
+# 发信：只用 rustls（aws-lc-rs，与 reqwest 相同的加密后端），不依赖 OpenSSL，musl 可交叉编译
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 

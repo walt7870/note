@@ -2,7 +2,6 @@
 
 mod common;
 use common::*;
-use note_server::auth::hash_password;
 use serde_json::{Value, json};
 
 fn sample() -> Value {
@@ -41,17 +40,25 @@ async fn send(
     .await
 }
 
+/// 读取存储的原始 JSON：站点模板在 settings 表，个人模板（prefs.*）在默认用户的 user_settings 里。
 fn stored(env: &TestEnv, key: &str) -> Option<String> {
     use rusqlite::OptionalExtension;
-    env.st
-        .db
-        .get()
-        .unwrap()
-        .query_row("SELECT value FROM settings WHERE key = ?", [key], |r| {
-            r.get(0)
-        })
-        .optional()
-        .unwrap()
+    let c = env.st.db.get().unwrap();
+    if key.starts_with("prefs.") {
+        return c
+            .query_row(
+                "SELECT value FROM user_settings WHERE user_id = ? AND key = ?",
+                [env.uid.as_str(), key],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap();
+    }
+    c.query_row("SELECT value FROM settings WHERE key = ?", [key], |r| {
+        r.get(0)
+    })
+    .optional()
+    .unwrap()
 }
 
 #[tokio::test]
@@ -168,25 +175,12 @@ async fn scopes() {
     assert_eq!(send(&env, "POST", "/theme", None, None).await.status, 404);
 }
 
+/// 管理员登录得到的会话带 admin，可改站点模板；普通用户的会话没有 admin。
 #[tokio::test]
-async fn password_session_is_admin() {
-    let env = TestEnv::new(Opts {
-        password_hash: Some(hash_password("pw").unwrap()),
-        ..Default::default()
-    })
-    .await;
-    let login = env
-        .req_with(
-            "POST",
-            "/auth/login",
-            ReqOpts {
-                token: Some(None),
-                json: Some(json!({"password": "pw"})),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(login.status, 200);
+async fn admin_session_is_admin_member_is_not() {
+    let env = TestEnv::new(Opts::default()).await;
+    let login = env.login("owner@example.com", PASSWORD).await;
+    assert_eq!(login.status, 200, "{}", login.text);
     assert_eq!(
         login.data["scopes"],
         json!(["read", "usage", "write", "admin"])
@@ -219,6 +213,20 @@ async fn password_session_is_admin() {
         )
         .unwrap();
     assert_eq!(scopes, "read,usage,write,admin");
+
+    env.create_user("member@example.com", "member");
+    let m = env.login("member@example.com", PASSWORD).await;
+    assert_eq!(m.data["scopes"], json!(["read", "usage", "write"]));
+    let ms = m.data["token"].as_str().unwrap().to_string();
+    let r = send(
+        &env,
+        "PUT",
+        "/theme/site",
+        Some(&ms),
+        Some(sample().to_string().into_bytes()),
+    )
+    .await;
+    assert_eq!(r.status, 403);
 }
 
 #[tokio::test]

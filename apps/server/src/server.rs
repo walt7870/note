@@ -13,6 +13,11 @@ pub async fn serve_on(
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<St, String> {
     let (app, st) = build_app(deps)?;
+    // 预先生成登录计时用的假哈希，避免第一次「账号不存在」的登录多花一次哈希时间
+    let _ = tokio::task::spawn_blocking(|| {
+        crate::auth::dummy_hash();
+    })
+    .await;
     if let Err(e) = st.enricher.resume_pending().await {
         tracing::warn!("恢复未完成的补全失败：{e}");
     }

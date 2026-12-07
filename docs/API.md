@@ -249,3 +249,76 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 - 链接形如 `<NOTE_PUBLIC_URL>#/verify?token=…`、`#/reset?token=…`、`#/register?invite=…`。
 - 未配置 SMTP 时 `mail_enabled=false`：注册后由管理员在用户列表里手动标记已验证；找回密码不可用。开发环境可设 `NOTE_MAIL_LOG=1`，把邮件内容打印到日志而不发送。
 - 邮件正文中文、纯文本加简单 HTML，不带追踪像素。
+
+### 实现补充（Rust 服务端 apps/server，2026-12-07）
+
+以下是约定之外的实现细节，以及与上面约定有出入的地方。
+
+**数据与迁移**
+
+- 数据库结构 v3：新增 `users`、`invites`、`email_tokens`（只存 SHA-256）、`user_settings`（个人模板 `prefs.*` 改存这里，按用户）；`spaces`、`notes`、`note_tags`、`usages`、`attachments`、`tokens` 加 `user_id`。`notes` 重建一次以把 `client_id` 的唯一约束改为 `(user_id, client_id)`，`seq` 原样保留，全文索引不用重建。升级后旧数据全部无主（`user_id` 为空），旧令牌在被认领前无效。
+- 第一个管理员（数据库里还没有任何管理员时用 `user create --admin` 创建的那个）认领全部无主数据、令牌和个人模板，并打印各类数量；之后再建管理员不会认领。旧二进制拒绝打开 v3 数据库，回滚需要恢复升级前的备份（`deploy.sh` 切换前自动备份）。
+
+**隔离**
+
+- 每条 SQL 都带 `user_id` 条件：列表与全文检索、详情、修改、移动（成环检查与子树更新）、回收站、彻底删除、知识库与树、排序、标签、使用登记、分享的 `client_id` 幂等、附件上传/去重/下载、来源补全与分类触发、个人模板、小红书导入。
+- 与约定的一处差别：资源 id 出现在**路径**里时，别人的资源返回 404；出现在**请求体**里时（`space_id`、`parent_id`、reorder 的 `ids`），别人的 id 与不存在的 id 一样返回 400（`invalid_space`、`invalid_parent`、`invalid_reorder`），同样不暴露是否存在。
+- 附件签名改为对 `用户 id.附件 id.过期时间` 做 HMAC，升级前签发的附件 URL 失效（每次读笔记都会重新签名，客户端不受影响）。磁盘文件按内容哈希跨用户共用；彻底删除时只在没有任何用户的记录引用该哈希时才删文件。
+- 管理员的会话只多 `admin` 接口，读不到其他用户的笔记。
+
+**账号与安全**
+
+- 限速（进程内存，重启清零）：登录按 IP 10 分钟 10 次失败、按邮箱 15 分钟 10 次失败（不存在的邮箱同样计数），超出返回 429 与 `Retry-After`；注册、验证、重发、找回、重置这些公开接口按 IP 每小时 30 次；每个收件人每小时最多 5 封邮件（超出的静默丢弃，接口照常返回）。
+- 账号不存在时登录也做一次同参数的 scrypt（与真实校验共用同一个并发闸门），响应时间与密码错误一致。密码错误（含账号不存在）一律 401 `invalid_credentials`；只有密码正确后才返回 403 `account_disabled`（已停用）或 403 `email_not_verified`（未验证），所以这两个错误码不能用来探测账号是否存在。
+- 注册时邀请码在事务里用条件 UPDATE 原子计数；**邮箱已存在时邀请码同样计一次**，避免用剩余次数探测账号。`open` 模式忽略邀请码；`closed` 模式返回 403 `registration_closed`。邀请码输入不区分大小写，忽略空格和连字符。
+- 邮箱一律 trim + 小写后存储和比较，格式不对返回 400 `invalid_email`；密码不合规返回 400 `invalid_password`。
+- 验证与重置令牌：32 字节随机数，库里只存 SHA-256，一次性；重发验证、再次申请重置时，同类旧令牌作废。验证 24 小时、重置 30 分钟有效；过期返回 400 `token_expired`，不存在、已使用、已被新令牌取代返回 400 `invalid_token`（令牌是 32 字节随机数，区分两者不泄露账号信息）。重置成功同时把邮箱标记为已验证（能收到重置邮件即证明邮箱有效）。
+- 吊销规则：重置密码吊销该用户全部会话；`POST /me/password` 吊销除当前会话外的全部会话；当前密码错误返回 403 `wrong_password`。API 令牌在这两种情况下都保留。
+- 停用用户：其全部令牌（含 API 令牌）立即失效，会话同时被吊销；重新启用后 API 令牌恢复，需要重新登录网页。降级为 member 后，旧会话里的 `admin` scope 立即不再生效（令牌校验时按当前角色裁剪）。
+- `POST /auth/logout` 吊销请求所带的令牌（无论会话还是 API 令牌），204；`GET /me` 需要 `read`，所以只有 `usage` 的令牌读不到 `/me`。
+- 个人 API 令牌每人最多 50 个（409 `too_many_tokens`），scope 越界返回 400 `invalid_scope`；新令牌的 scope 也不能超过发起请求的令牌（网页会话有 read、usage、write，不受影响）。会话令牌不出现在 `GET /me/tokens`。
+- `display_name` 最多 50 字，`site_name` 1–40 字。
+- 个人偏好（`GET /prefs`、`PUT /prefs/theme`）按用户存储，互不可见；站点模板（`/theme/site`）全站共用，仅管理员可改。
+
+**错误码**（响应体 `{error: {code, message}}`）
+
+| code | HTTP | 场景 |
+|---|---|---|
+| `invalid_credentials` | 401 | 登录邮箱或密码错误（含账号不存在） |
+| `account_disabled` | 403 | 登录密码正确但账号已停用 |
+| `email_not_verified` | 403 | 登录密码正确但邮箱未验证 |
+| `rate_limited` | 429 | 登录、公开接口限速，带 `Retry-After` |
+| `registration_closed` | 403 | 注册方式为 `closed` |
+| `invalid_invite` | 400 | 邀请码缺失、错误、过期、已作废或已用完 |
+| `invalid_email` | 400 | 邮箱格式不对 |
+| `invalid_password` | 400 | 新密码不符合规则（注册、重置、修改） |
+| `wrong_password` | 403 | `POST /me/password` 当前密码错误 |
+| `token_expired` | 400 | 验证或重置链接已过期 |
+| `invalid_token` | 400 | 验证或重置链接无效、已使用或已被取代 |
+| `mail_disabled` | 501 | 未启用发信时找回密码 |
+| `invalid_scope`、`too_many_tokens` | 400、409 | 个人令牌 scope 越界、超过 50 个 |
+| `last_admin` | 409 | 降级或停用最后一个可用管理员 |
+| `cannot_disable_self` | 400 | 管理员停用自己 |
+| `unauthorized` | 401 | 缺少、无效、过期、已吊销的访问令牌，或令牌所属账号已停用（不区分原因） |
+
+**管理员接口**
+
+- `GET /admin/users` 每项：`id, email, display_name, role, status, email_verified, email_verified_at, created_at, last_login_at`。
+- `PATCH /admin/users/:id` 另接受 `email_verified: true|false`（未配发信时手动验证）。错误码：停用自己 400 `cannot_disable_self`，降级或停用最后一个可用管理员 409 `last_admin`。
+- 邀请：`{id, code, invite_url, max_uses, used_count, expires_at, note, created_by, created_at, revoked_at, status, used_by}`，`status` 为 `active | used_up | expired | revoked`，`used_by` 为 `[{email, at}]`（按时间先后，只记录实际新建的账号；用已存在的邮箱注册时 `used_count` 照样加一但不出现在 `used_by` 里，所以两者可能不相等）；参数越界 400。
+- 令牌列表（`GET /me/tokens`）每项：`{id, name, scopes, kind, created_at, expires_at, last_used_at}`；`last_used_at` 最多每分钟更新一次，从未使用为 `null`。
+
+**邮件**
+
+- 额外的环境变量：`NOTE_SMTP_TLS`（`starttls` | `tls` | `none`，465 端口默认 `tls`，其余默认 `starttls`；`none` 只用于本机回环）、`NOTE_SMTP_TLS_NAME`（用 IP 连接时校验证书的域名）、`NOTE_SMTP_TLS_INSECURE=1`（不校验证书）。密码文件读不到时服务拒绝启动。
+- 后台异步发送，失败只写日志，不影响接口响应。`NOTE_MAIL_LOG=1` 时 `mail_enabled` 也为 `true`（邮件打印到日志）。
+- 未启用发信时 `POST /auth/forgot-password` 返回 501 `mail_disabled`（其余情况总是 200）；注册照常，用户由管理员验证。
+- 未设置 `NOTE_PUBLIC_URL` 时，链接退化为 `BASE_PATH/#/verify?...` 这样的相对路径，启动日志会提示。
+
+**命令行**（`note-server <命令>`，以服务用户运行，数据目录取 `NOTE_DATA_DIR`）
+
+- `user create --email <邮箱> [--admin] [--name <显示名>]`（密码从标准输入读取，终端里提示输入两次；命令行建的账号直接视为已验证）、`user set-password <邮箱>`（账号不存在退出码 3）、`user list`、`user set-role <邮箱> admin|member`、`user disable|enable|verify <邮箱>`；
+- `invite create [--max-uses N] [--days N] [--note 文字]`、`invite list`、`invite revoke <id>`；
+- `settings get`、`settings set registration invite|open|closed`、`settings set site-name <名称>`；
+- `token create --user <邮箱> --name <名称> --scopes <...>`（`admin` 只能发给管理员）、`import-xhs <文件> --user <邮箱>`；
+- `password hash` 已移除。

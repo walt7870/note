@@ -15,7 +15,7 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
 /** 各路径所需 scope，用于 403 提示。 */
 function requiredScope(method, path) {
   if (path.endsWith('/usage') && method === 'POST') return 'usage';
-  if (path.startsWith('/classifier')) return 'admin';
+  if (path.startsWith('/classifier') || path.startsWith('/admin')) return 'admin';
   if (method === 'GET') return 'read';
   return 'write';
 }
@@ -47,9 +47,9 @@ export function describeHttpError(status, body, ctx) {
     case 400:
       return `请求参数有误${tail}`;
     case 401:
-      return `未认证或令牌无效/已过期。请运行 \`note login\` 重新配置令牌，或检查环境变量 NOTE_TOKEN${tail}`;
+      return `未认证或令牌无效/已过期/已吊销（账号被停用时令牌也会失效）。请在网页「设置 → API 令牌」新建令牌后运行 \`note login\`，或检查环境变量 NOTE_TOKEN${tail}`;
     case 403:
-      return `令牌权限不足：此操作需要 \`${requiredScope(ctx.method, ctx.path)}\` scope。请在服务端用 \`note-server token create --scopes ...\` 签发带该 scope 的令牌${tail}`;
+      return `令牌权限不足：此操作需要 \`${requiredScope(ctx.method, ctx.path)}\` scope。请在网页「设置 → API 令牌」新建带该 scope 的令牌，再运行 \`note login\`${tail}`;
     case 404:
       return `未找到：${ctx.path}${tail}`;
     case 409:
@@ -145,6 +145,11 @@ export class NoteClient {
 
   health() {
     return this.request('GET', '/health', { auth: false });
+  }
+
+  /** 当前令牌所属的用户（需要 read）。 @returns {Promise<{id:string,email:string,display_name:string,role:string,created_at:string}>} */
+  me() {
+    return this.request('GET', '/me');
   }
 
   /**

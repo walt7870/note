@@ -1,6 +1,6 @@
 # note-server（Rust 版）
 
-个人笔记服务端的 Rust 实现，接口与行为与早期 Node 版（已删除）兼容（Rust 版新增与改动见「Rust 版新增」）：同一数据库文件（v1 迁移 SQL 逐字一致；Rust 版另加 v2 `settings` 表，见「主题模板」）、同一密码哈希格式（`scrypt$N$r$p$盐$哈希`，两边互相可校验）、同一组环境变量、同一套管理命令输出。接口契约见 `../../docs/API.md`，部署见 `../../deploy/README.md`。
+个人笔记服务端的 Rust 实现，**多用户**（邮箱 + 密码登录、邀请码注册、邮箱验证、找回密码，数据按用户隔离，见「多用户」）。单人版时期的接口与行为与早期 Node 版（已删除）兼容（Rust 版新增与改动见「Rust 版新增」）：同一数据库文件（v1 迁移 SQL 逐字一致；Rust 版另加 v2 `settings` 表，见「主题模板」）、同一密码哈希格式（`scrypt$N$r$p$盐$哈希`，两边互相可校验）、同一组环境变量、同一套管理命令输出。接口契约见 `../../docs/API.md`，部署见 `../../deploy/README.md`。
 
 单个静态二进制 `note-server`，空闲常驻内存约 10 MB（Node 版约 90 MB）。
 
@@ -16,7 +16,8 @@ cargo fmt
 cargo zigbuild --release --target x86_64-unknown-linux-musl
 # 产物：target/x86_64-unknown-linux-musl/release/note-server
 
-NOTE_PASSWORD_HASH='...' ./target/release/note-server        # 等同于 note-server serve
+./target/release/note-server                                  # 等同于 note-server serve
+printf '%s' "$PW" | ./target/release/note-server user create --email me@example.com --admin   # 第一个管理员
 ```
 
 交叉编译需要 `zig`、`cargo-zigbuild` 和 `rustup target add x86_64-unknown-linux-musl`。TLS 使用 rustls（aws-lc-rs 后端），不依赖系统 OpenSSL；SQLite 随 rusqlite 静态编入（bundled，含 FTS5）。
@@ -27,7 +28,11 @@ NOTE_PASSWORD_HASH='...' ./target/release/note-server        # 等同于 note-se
 | `HOST` | `127.0.0.1` | systemd 部署时保持 `127.0.0.1`，由 openresty 反代 |
 | `BASE_PATH` | `/note` | 接口在 `BASE_PATH/api/v1`，Web 在 `BASE_PATH/`，下载目录在 `BASE_PATH/download/`；设为空字符串表示挂在根路径 |
 | `NOTE_DATA_DIR` | `./.data` | 数据库 `note.db`、`attachments/`、`downloads/`、`signing-secret`、`classifier.json`；相对路径按当前工作目录解析 |
-| `NOTE_PASSWORD_HASH` | 无 | `note-server password hash` 生成；不设时登录返回 501 |
+| `NOTE_PUBLIC_URL` | 无 | 站点公开地址（如 `https://www.niuwancheng.cn/note/`），邮件中验证、重置、邀请链接的前缀 |
+| `NOTE_SMTP_HOST`、`NOTE_SMTP_PORT`、`NOTE_SMTP_USER`、`NOTE_SMTP_PASS_FILE`、`NOTE_SMTP_FROM` | 无、587 | 发信；不设 HOST 时不发信。密码只从文件读，文件读不到时拒绝启动 |
+| `NOTE_SMTP_TLS`、`NOTE_SMTP_TLS_NAME`、`NOTE_SMTP_TLS_INSECURE` | 按端口 | `starttls`（默认）/ `tls`（465 默认）/ `none`（仅本机回环）；用 IP 连接时按 `TLS_NAME` 校验证书 |
+| `NOTE_MAIL_LOG` | 无 | 设为 `1` 时邮件只打印到日志、不发送（开发与测试） |
+| `NOTE_PASSWORD_HASH` | 无 | **已废弃**，不再用于登录；设置时启动日志提示 |
 | `NOTE_CORS_ORIGINS` | 无 | 逗号分隔，追加到默认允许列表 |
 | `WEB_DIST` | 见下 | 存在 `index.html` 时才提供 Web 静态文件 |
 | `NOTE_SIGNING_SECRET` | 自动生成 | 附件签名密钥，缺省时生成并保存到 `数据目录/signing-secret`（权限 600） |
@@ -42,18 +47,32 @@ NOTE_PASSWORD_HASH='...' ./target/release/note-server        # 等同于 note-se
 ```bash
 note-server                                   # 启动服务（同 serve）
 note-server serve
-note-server token create --name agent --scopes read,usage   # 令牌只显示一次
-note-server token list
+# 账号（密码一律从标准输入读取；在终端里运行会提示输入两次、不回显；不要把密码写在命令行参数里）
+printf '%s' "$PW" | note-server user create --email <邮箱> [--admin] [--name <显示名>]
+                                              # 第一个管理员认领单人版遗留的全部数据与令牌，并打印数量
+printf '%s' "$PW" | note-server user set-password <邮箱>    # 吊销其全部会话；账号不存在时退出码 3
+note-server user list                         # id、邮箱、角色、状态、验证、创建、最近登录、显示名（制表符分隔）
+note-server user set-role <邮箱> admin|member
+note-server user disable|enable|verify <邮箱>
+note-server invite create [--max-uses N] [--days N] [--note 文字]   # 最后一行输出邀请码
+note-server invite list
+note-server invite revoke <id>
+note-server settings get
+note-server settings set registration invite|open|closed
+note-server settings set site-name <名称>
+note-server token create --user <邮箱> --name agent --scopes read,usage   # 令牌只显示一次
+note-server token list                        # 含所属邮箱，无主令牌显示「（无主）」
 note-server token revoke <id>
-printf '%s' "$PW" | note-server password hash  # 终端里直接运行会提示输入（不回显）
 note-server backup /path/to/note-20261207.db   # VACUUM INTO，目标文件不能已存在
 note-server reindex                            # 改分词规则后重建全文索引
-note-server import-xhs /path/to/xiaohongshu-favorites.md    # 可重复执行，已导入的跳过
+note-server import-xhs /path/to/xiaohongshu-favorites.md --user <邮箱>   # 导入到该用户名下，可重复执行
 note-server theme get                          # 输出站点模板 JSON（未设置为 null），可重定向到文件
 note-server theme set /path/to/theme.json      # 与 PUT /theme/site 同一套校验，规范化后写入；- 表示读标准输入
 note-server theme reset                        # 清除站点模板，恢复内置默认
 note-server version
 ```
+
+`note-server password hash` 已移除（登录改为邮箱 + 密码）。
 
 管理命令直接打开 `NOTE_DATA_DIR` 下的数据库（WAL 模式，可与运行中的服务并发）。在服务器上必须以服务同一用户执行（`runuser -u note -- …`），否则 root 创建的 `-wal`/`-shm` 文件会让服务写入失败。
 
@@ -66,7 +85,10 @@ note-server version
 | `src/app.rs` | 路由、认证、CORS、请求体上限、参数校验、各接口处理函数 |
 | `src/store.rs` | 笔记、知识库、文档树、排序、标签、来源、使用登记、全文索引 |
 | `src/db.rs` | SQLite 连接池（WAL、busy_timeout）、迁移、IMMEDIATE 事务 |
-| `src/auth.rs` | scrypt 密码、令牌、scope、登录限速 |
+| `src/auth.rs` | scrypt 密码（含不存在账号用的等价哈希）、令牌（属于用户，校验时检查用户状态与角色）、scope、限速器 |
+| `src/users.rs` | 用户、邮箱与密码规则、邮件令牌（只存哈希）、邀请码（原子计数）、站点设置、个人设置、认领无主数据 |
+| `src/account.rs` | 注册、验证、登录、找回与重置密码、`/me`、个人令牌、管理员接口 |
+| `src/mail.rs` | 发信配置、lettre（rustls）SMTP、后台发送、中文邮件模板 |
 | `src/tokenize.rs` | 中日韩单字 + 二元组分词、FTS 查询、命中片段 |
 | `src/text.rs`、`src/jsutil.rs` | Markdown 转纯文本、摘要、标题推导；JS 语义（UTF-16 长度、`Number()`、`Date` 解析、时间格式） |
 | `src/share.rs` | 分享文本取链接、识别来源 app、推导标题 |
@@ -78,7 +100,7 @@ note-server version
 | `src/downloads.rs` | 公开下载目录：index、缓存、MIME、Content-Disposition、Range |
 | `src/import_xhs.rs` | 小红书收藏清单导入 |
 | `src/theme.rs` | 主题模板：白名单校验、规范化、`settings` 表读写 |
-| `src/admin.rs` | 管理命令 |
+| `src/admin.rs` | 管理命令（`run_with` 可注入输入输出，供测试调用） |
 | `tests/*.rs` | 集成测试（随机端口真实 HTTP），覆盖 Node 版全部测试用例 |
 
 ## 检索实现
@@ -87,9 +109,9 @@ note-server version
 
 ## 与 API.md 有出入或自行决定的地方（沿用 Node 版，逐条一致）
 
-1. **登录限速返回 429**（带 `Retry-After`），不在 API.md 列出的状态码内。规则：同一 IP 10 分钟内失败 10 次后拒绝，成功登录不计数。直连对端是本机或内网地址（经 openresty 反代）时才信任 `X-Real-IP` / `X-Forwarded-For`。
-2. **未配置密码时 `/auth/login` 返回 501**（`login_disabled`）。登录响应比约定多一个 `expires_at`。
-3. **`admin` scope 包含全部权限**；`read`、`usage`、`write` 互不包含，需要组合时写 `read,usage`。Web 密码登录的会话令牌是 `read,usage,write,admin`（2026-12-07 起，见「主题模板」）；之前签发的会话仍是 `read,usage,write`，不会被自动升级，需要重新登录才能改站点模板。
+1. **登录限速返回 429**（带 `Retry-After`）。多用户版起按 IP（10 分钟 10 次失败）和按邮箱（15 分钟 10 次失败）双重限速，成功登录不计数。直连对端是本机或内网地址（经 openresty 反代）时才信任 `X-Real-IP` / `X-Forwarded-For`。
+2. 单人版的「未配置密码时 `/auth/login` 返回 501」已随多用户版取消：登录改为 `{email, password}`。
+3. **`admin` scope 包含全部权限**；`read`、`usage`、`write` 互不包含，需要组合时写 `read,usage`。会话令牌：普通用户 `read,usage,write`，管理员另加 `admin`（按用户当前角色裁剪，降级后立即失效）。
 4. **分类服务上游失败返回 502**（`classifier_failed`）。`/classify` 可带可选请求体 `{provider}` 指定 provider（不存在则 404），响应为 `{provider, suggestions}`，比约定多一个 `provider` 字段。配置文件缺失或密钥环境变量未设置都返回 501。
 5. `/classifier/providers` 返回 `{default, providers: [{id, type, model, base_url, api_key_env, key_present}]}`，不含密钥。
 6. `GET /notes`：
@@ -108,21 +130,22 @@ note-server version
 11. `POST /notes/:id/move`：请求体必须包含 `space_id` 键（可为 null）；指定 `parent_id` 时必须指定 `space_id`；成环返回 **400**（`move_cycle`）；跨知识库移动时子孙节点随之迁移（各自 `version` 加一）；移到知识库外（`space_id: null`）不会把状态改回 inbox。
 12. `POST /notes/:id/usage`：`project` 必填，`by` 缺省为令牌名称，返回 201 和 `{project, ref, by, at}`。
 13. `POST /notes/:id/enrich`：笔记没有来源链接时返回 400（`no_source_url`）；成功返回 202 `{id, enrich_status: 'pending'}`。
-14. 知识库：`note_count` 不计回收站和目录节点；`DELETE` 只要还有回收站以外的节点（含目录）就返回 409，删除时回收站里的笔记移出该知识库；`DELETE` 成功返回 204。
-15. 文档树：不含回收站节点；父节点在回收站时，子节点提升到顶层显示。
-16. `POST /share`：
+14. 多用户版起，以上所有接口只作用于当前令牌所属用户的数据；路径里出现别人的 id 返回 404，请求体里出现别人的 `space_id`、`parent_id` 返回与不存在相同的 400。
+15. 知识库：`note_count` 不计回收站和目录节点；`DELETE` 只要还有回收站以外的节点（含目录）就返回 409，删除时回收站里的笔记移出该知识库；`DELETE` 成功返回 204。
+16. 文档树：不含回收站节点；父节点在回收站时，子节点提升到顶层显示。
+17. `POST /share`：
     - 链接优先取 `url` 字段，其次 `text`、`subject` 中的第一个链接；`app` 字段合法时覆盖按域名识别的结果；
     - 有链接时 `kind=clip`、正文为空、标题取 `subject` 或去掉链接和各 app 分享套话后的文本（最多 60 字）；无链接时 `kind=memo`、`source.app=manual`、正文为分享文本；
     - `raw_payload` 保存 `text`（为空时保存 `subject` 或 `url`）原文；
     - `text`、`subject`、`url` 都为空时返回 400。
-17. 附件：
+18. 附件：
     - 接受 JPEG、PNG、GIF、WebP、AVIF、HEIC/HEIF、BMP，类型以文件头魔数为准，客户端声明的类型忽略；不接受 SVG；
-    - 去重规则：同一内容、同一 `note_id`（或都未关联）时返回已有记录；不同笔记复用同一份文件、各自一条记录；
-    - `url` 形如 `/note/api/v1/attachments/<id>?exp=<秒>&sig=<HMAC>`，有效期 7 天（按小时取整，便于缓存），每次读取 `Note` 都会重新签发。正文里若要长期引用图片，建议存附件 id，由前端渲染时换成 `attachments[].url`；
+    - 去重规则：同一用户、同一内容、同一 `note_id`（或都未关联）时返回已有记录；不同笔记、不同用户复用同一份磁盘文件、各自一条记录；
+    - `url` 形如 `/note/api/v1/attachments/<id>?exp=<秒>&sig=<HMAC>`（HMAC 覆盖用户 id、附件 id 与过期时间），有效期 7 天（按小时取整，便于缓存），每次读取 `Note` 都会重新签发。正文里若要长期引用图片，建议存附件 id，由前端渲染时换成 `attachments[].url`；
     - `note_id` 不存在返回 404。
-18. CORS：不在允许列表的来源不报错，只是不返回 `Access-Control-Allow-Origin`；允许的来源在错误响应（401/409/429 等）上同样带该头。
-19. 未知的 `/note/api/*` 路径返回 JSON 404；`/note` 301 到 `/note/`；`BASE_PATH` 下无扩展名的未知路径回退到 `index.html`。
-20. 请求体上限约 10.25 MB（超出返回 413）。
+19. CORS：不在允许列表的来源不报错，只是不返回 `Access-Control-Allow-Origin`；允许的来源在错误响应（401/409/429 等）上同样带该头。
+20. 未知的 `/note/api/*` 路径返回 JSON 404；`/note` 301 到 `/note/`；`BASE_PATH` 下无扩展名的未知路径回退到 `index.html`。
+21. 请求体上限约 10.25 MB（超出返回 413）。
 
 ## Rust 版新增
 
@@ -132,10 +155,21 @@ note-server version
 4. CORS 默认白名单增加 Tauri 桌面端：`http://tauri.localhost`、`https://tauri.localhost`、`tauri://localhost`。
 5. 管理命令合并进同一个二进制；新增 `version` 子命令和 `NOTE_LOG` 日志级别。
 6. 主题模板接口（契约见 `docs/API.md`「主题模板（v1）」），细节见下一节。
+7. 多用户（数据库 v3），见下面「多用户」。
+
+## 多用户
+
+契约见 `docs/API.md`「多用户与账号（v1）」，实现细节与出入见同节「实现补充」。要点：
+
+- **迁移**：v3 新建 `users`、`invites`、`email_tokens`、`user_settings`，给 `spaces`、`notes`、`note_tags`、`usages`、`attachments`、`tokens` 加 `user_id`；`notes` 重建一次（保留 `seq`，`client_id` 改为按用户唯一）。这一步在 `foreign_keys = OFF` 下进行（重建表时避免触发 `ON DELETE CASCADE / SET NULL`），并在前后比较 `PRAGMA foreign_key_check`。升级后旧数据无主、旧令牌无效，直到 `user create --admin` 建出第一个管理员时全部归他。
+- **隔离**：`store.rs` 里按用户的函数都带 `uid` 参数，每条 SQL 都有 `user_id = ?`；只有补全队列、全文索引重建、来源读取等内部函数不带（模块文档列出了这些例外）。令牌校验时连表查用户，停用用户的令牌立即失效，无主令牌无效。
+- **账号安全**：不存在的账号也做一次等价 scrypt；登录、找回、重发验证都不暴露账号是否存在；邮件令牌只存 SHA-256、一次性、带过期；邀请码在事务里原子计数；重置/修改密码吊销会话。
+- **发信**：lettre + rustls（aws-lc-rs，与 reqwest 共用，不引入 ring 和 OpenSSL），在后台任务里发送，失败只写日志。
+- **测试**：`tests/isolation.rs`（两个用户互相越权，逐个接口：笔记列表的全部过滤与检索、详情、修改、移动、回收站、彻底删除、子节点创建、client_id 幂等、使用登记、补全、分类、知识库增删改与树与排序、标签、分享、附件上传/去重/下载/签名互换、个人模板、`/me`、令牌、管理员接口、登出；前后快照比较受害者数据完全不变；管理员读不到成员数据；共用磁盘文件不被别人的彻底删除删掉）、`tests/accounts.rs`（注册、验证、登录、限速、计时、找回与重置、`/me`、个人令牌、停用、降级、最后一个管理员、注册模式、邀请原子性、发信配额）、`tests/migration_cli.rs`（v2 数据库升级后认领、全部管理命令）、`db.rs` 的 `upgrade_from_v2_keeps_every_row`。
 
 ## 主题模板
 
-数据存在数据库 v2 迁移新增的 `settings` 表（`key` 主键、`value` 为 JSON 文本、`updated_at`）：`theme.site` 为站点模板，`prefs.theme` 为个人模板（单用户部署，只有一份）。
+站点模板存在数据库 v2 迁移新增的 `settings` 表（`key` 主键、`value` 为 JSON 文本、`updated_at`）的 `theme.site`；个人模板 `prefs.theme` 自 v3 起按用户存在 `user_settings` 表（升级时原有的一份随第一个管理员认领）。
 
 | 方法与路径 | scope | 行为 |
 |---|---|---|
@@ -160,7 +194,7 @@ note-server version
 
 ### admin 能调用的全部接口
 
-`admin` 包含其余全部 scope，因此密码登录会话（`read,usage,write,admin`）可以调用：
+`admin` 包含其余全部 scope，因此管理员的登录会话（`read,usage,write,admin`）可以调用（下面列的是单人版时期的接口；多用户版另加 `/admin/*` 账号管理接口，见 `docs/API.md`）：
 
 - 公开：`GET /health`、`POST /auth/login`、`GET /theme`；
 - read：`GET /notes`、`GET /notes/:id`、`GET /spaces`、`GET /spaces/:id/tree`、`GET /tags`、`GET /attachments/:id`、`GET /prefs`；
@@ -168,7 +202,7 @@ note-server version
 - write：`POST /notes`、`PATCH /notes/:id`、`DELETE /notes/:id`、`POST /notes/:id/move`、`POST /notes/:id/enrich`、`POST /notes/:id/classify`、`POST /spaces`、`PATCH /spaces/:id`、`DELETE /spaces/:id`、`POST /spaces/:id/reorder`、`POST /share`、`POST /attachments`、`PUT /prefs/theme`；
 - 仅 admin：`GET /classifier/providers`（返回 provider 的 id、类型、模型、base_url、密钥环境变量名及是否已设置，不返回密钥本身）、`PUT /theme/site`、`DELETE /theme/site`。
 
-相对原来的 `read,usage,write` 会话，新增的只有上面三个「仅 admin」接口：一个只读、不含密钥，两个只改界面样式。HTTP 接口里**没有**令牌管理（创建、列出、吊销都只能用服务器上的 `note-server token` 命令）、没有修改分类配置、密码或任何文件系统路径的接口，所以会话拿到 admin 不会获得新的危险能力。需要注意的一点：`PUT /theme/site` 是第一个会改变未登录访客所见内容（`GET /theme`、登录页）的写接口；内容只能是枚举、`#rrggbb` 颜色和数值范围，唯一的自由文本是 `name`（最多 40 字，可能含 `<`、`>`），客户端必须按纯文本渲染。给 agent 的令牌仍建议只开 `read,usage`。
+相对 `read,usage,write` 会话，新增的是上面三个「仅 admin」接口（一个只读、不含密钥，两个只改界面样式）和多用户版的 `/admin/invites`、`/admin/users`、`/admin/settings`。个人令牌由各用户通过 `/me/tokens` 管理（只能是 `read`、`usage`、`write` 的子集）；没有修改分类配置或任何文件系统路径的接口，管理员接口也读不到其他用户的笔记。需要注意的一点：`PUT /theme/site` 是第一个会改变未登录访客所见内容（`GET /theme`、登录页）的写接口；内容只能是枚举、`#rrggbb` 颜色和数值范围，唯一的自由文本是 `name`（最多 40 字，可能含 `<`、`>`），客户端必须按纯文本渲染。给 agent 的令牌仍建议只开 `read,usage`。
 
 ## 与 Node 版的细微差别
 
@@ -181,12 +215,12 @@ note-server version
 
 ## 已知限制
 
-- 补全队列和登录限速都在进程内存里，重启后限速计数清零；未完成的补全会在启动时重新排队。
+- 补全队列、登录限速与发信配额都在进程内存里，重启后计数清零；未完成的补全会在启动时重新排队；排队中的邮件在重启时丢失（用户可重发验证、重新申请重置）。
 - 小红书、抖音等短链大多需要登录或有风控，补全通常会失败（`enrich_status=failed`），只保留分享原文；不做任何绕过。
 - 检索按二元组做 AND 匹配，长查询可能命中词语分散的文档；高亮按子串匹配，拉丁词可能标出更长单词中的一部分。
-- 没有退出登录接口；会话令牌 90 天过期，可用 `note-server token revoke` 吊销。
+- 会话令牌 90 天过期，可用 `POST /auth/logout` 或 `note-server token revoke` 吊销。
 - 未关联笔记的附件不会自动清理。
 - 数据库备份（`VACUUM INTO`）不含附件文件。
-- 数据库升级到 v2（`settings` 表）后，只认识 v1 的旧版程序会因「schema 版本高于程序支持」拒绝启动；回滚旧版本前先恢复升级前的备份，或用 `sqlite3` 删除 `settings` 表并把 `schema_version` 改回 1。
+- 数据库升级后，旧版程序会因「schema 版本高于程序支持」拒绝启动；回滚旧版本前先恢复升级前的备份（`deploy.sh` 切换前自动备份为 `backups/pre-deploy-<时间戳>.db`）。v3 改动了表结构，不能手工改回。
 - 下载目录只支持单段 Range；多段 Range 按整个文件返回 200。
-- scrypt 校验限制为同时 2 个（每个约 32 MB 内存），防止低内存服务器被并发登录拖垮；超出的请求排队等待。
+- scrypt 校验与哈希限制为同时 2 个（每个约 32 MB 内存），防止低内存服务器被并发登录、注册拖垮；超出的请求排队等待。

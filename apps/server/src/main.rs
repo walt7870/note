@@ -60,29 +60,40 @@ async fn serve() -> Result<(), String> {
         .map_err(|e| format!("无法监听 {}:{}：{e}", config.host, config.port))?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     tracing::info!(
-        "note-server v{} 监听 http://{addr}{}/  数据目录 {}{}",
+        "note-server v{} 监听 http://{addr}{}/  数据目录 {}",
         config.version,
         config.base_path,
         config.data_dir.display(),
-        if config.password_hash.is_some() {
-            ""
-        } else {
-            "（未配置 NOTE_PASSWORD_HASH，Web 登录不可用）"
-        }
     );
+    if config.legacy_password_hash {
+        tracing::warn!(
+            "NOTE_PASSWORD_HASH 已废弃，不再用于登录（改为邮箱 + 密码）。请用 `note-server user create --email <邮箱> --admin` 创建管理员，然后从 note.env 删除这一行"
+        );
+    }
     if !config.web_dist.join("index.html").exists() {
         tracing::info!(
             "未找到 Web 构建产物 {}，只提供接口",
             config.web_dist.display()
         );
     }
-    let deps = AppDeps {
-        db,
-        config,
-        fetcher: None,
-        env: Some(env),
-        limiter: None,
-    };
+    let mailer = note_server::mail::Mailer::from_config(&config.mail)?;
+    tracing::info!("邮件：{}", mailer.describe());
+    if mailer.enabled() && config.public_url.is_none() {
+        tracing::warn!("未设置 NOTE_PUBLIC_URL，邮件里的链接只有相对路径，无法直接点击");
+    }
+    // 账号数量提示：还没有管理员时提示如何创建（单人版升级后的数据也要靠它认领）
+    {
+        let c = db.get().map_err(|e| e.message)?;
+        let admins = note_server::users::count_admins(&c).map_err(|e| e.message)?;
+        if admins == 0 {
+            tracing::warn!(
+                "还没有管理员账号：运行 `note-server user create --email <邮箱> --admin`（密码从标准输入读取）创建，已有的笔记与令牌会归到他名下"
+            );
+        }
+    }
+    let mut deps = AppDeps::new(db, config);
+    deps.env = Some(env);
+    deps.mailer = Some(mailer);
     note_server::server::serve_on(listener, deps, shutdown_signal()).await?;
     Ok(())
 }

@@ -11,11 +11,11 @@
 
 | 文件 | 用途 |
 |---|---|
-| `deploy.sh` | 本机执行：构建 Web、交叉编译、打包上传、首次迁移、安装 systemd 单元、切换版本、健康检查、失败回滚、保留 5 个版本 |
+| `deploy.sh` | 本机执行：构建 Web、交叉编译、打包上传、首次迁移、安装 systemd 单元、切换前备份、切换版本、健康检查、失败回滚（必要时恢复切换前的数据库）、保留 5 个版本 |
 | `note.service` | systemd 单元，`deploy.sh` 自动安装到 `/etc/systemd/system/note.service` |
 | `note.systemd.env` | 随 release 发布，固定 `HOST=127.0.0.1`、`PORT=18940`、`NOTE_DATA_DIR=/var/lib/note`、`WEB_DIST`，覆盖 `note.env` 里的同名项 |
-| `note.env.example` | 服务器 `/etc/note/note.env` 的模板（密码哈希、BASE_PATH、CORS、分类服务密钥） |
-| `set-password.sh` | 本机执行：本地哈希密码，写入远端 `note.env` 并重启服务 |
+| `note.env.example` | 服务器 `/etc/note/note.env` 的模板（BASE_PATH、公开地址、发信、CORS、分类服务密钥） |
+| `set-password.sh` | 本机终端执行：创建或重置管理员（邮箱 + 密码，密码只经标准输入传到远端）；第一个管理员认领单人版的全部数据 |
 | `backup.sh` | 每日备份，随 release 上传到 `/opt/note/current/deploy/backup.sh` |
 | `note-backup.cron` | 放到服务器 `/etc/cron.d/note-backup` |
 | `openresty-location.conf` | 放到服务器 `/etc/note/openresty-location.conf` |
@@ -41,11 +41,75 @@ rustup target add x86_64-unknown-linux-musl
 3. `chown -R note:note /var/lib/note`（docker 时代的文件属主是 root）；
 4. 安装 `note.service`，`daemon-reload`、`enable`，`systemctl restart note`。
 
-`note.env` 里的 `HOST=0.0.0.0`、`NOTE_DATA_DIR=/data` 不用改：`note.service` 在它之后读取 `note.systemd.env`，覆盖为 `127.0.0.1` 和 `/var/lib/note`。想保持整洁可以手工删掉这两行。密码哈希、签名密钥、令牌都沿用，已登录的客户端不受影响。
+`note.env` 里的 `HOST=0.0.0.0`、`NOTE_DATA_DIR=/data` 不用改：`note.service` 在它之后读取 `note.systemd.env`，覆盖为 `127.0.0.1` 和 `/var/lib/note`。想保持整洁可以手工删掉这两行。签名密钥、令牌都沿用（升级到多用户版后另见下一节）。
 
 迁移前建议先手工备份一次：`s jd 'cp -a /var/lib/note/note.db /root/note-before-rust.db'`（此时旧容器仍在运行，WAL 模式下复制可能缺最近几秒的写入；要求严格时用旧容器的 `docker exec note-server node src/admin.ts backup /data/backups/pre-rust.db`）。
 
 旧 release（`server/` 目录、没有 `bin/note-server`）不会作为回滚目标；它们会按「保留 5 个」规则逐步清理。
+
+## 升级到多用户版（单人版 → 邮箱 + 密码）
+
+多用户版把数据库结构升级到 v3：笔记、知识库、标签、附件、使用登记、令牌、个人模板都加上 `user_id`。升级时现有数据全部**无主**，旧令牌暂时失效，`NOTE_PASSWORD_HASH` 不再用于登录；创建第一个管理员时，无主数据和令牌全部归到他名下，旧令牌随即恢复（scope 不变）。
+
+旧版本的二进制打不开 v3 数据库，所以 `deploy.sh` 在切换前会用当前版本做一次在线备份 `/var/lib/note/backups/pre-deploy-<时间戳>.db`；新版健康检查失败时先直接回滚，仍不健康再恢复这份备份。
+
+步骤（按顺序）：
+
+1. （建议）先手工备份：`s jd /opt/note/current/deploy/backup.sh`。
+2. 更新 `/etc/note/note.env`（参考 `note.env.example`）：
+   - 加 `NOTE_PUBLIC_URL=https://www.niuwancheng.cn/note/`（邮件里的链接以它开头）；
+   - 发信（可选，下一步再配也行）：见下面「发信配置」；
+   - `NOTE_PASSWORD_HASH` 先留着也无妨（只会在日志里提示已废弃），确认能用邮箱登录后删除。
+3. 本机部署：`deploy/deploy.sh`。日志里会提示「还没有管理员账号」。此时网页登录不可用，旧的 agent 令牌返回 401。
+4. 在**本机终端窗口**（不要用 Claude Code 的 `!` 前缀或管道，脚本会拒绝）创建管理员：
+
+   ```bash
+   deploy/set-password.sh you@example.com
+   ```
+
+   密码输两次、不回显，经 ssh 标准输入交给远端 `note-server user create --email ... --admin`，不出现在任何命令行参数或日志里。输出里有一行「已把单人版遗留的数据归到 you@example.com 名下：知识库 1 个，笔记与目录 314 条，……令牌 1 个……」，核对数量与升级前一致。
+5. 用该邮箱登录网页；`note status` 应显示「当前用户：you@example.com」，旧的 agent 令牌恢复可用。
+6. 在网页的管理页面或命令行 `note-server invite create` 生成邀请码，发给同事注册。
+
+同一个脚本以后用于**重置**管理员密码（账号已存在时改为 `user set-password`，并吊销该账号所有已登录的网页会话；API 令牌不受影响）。
+
+### 发信配置（PMail）
+
+服务器上已有 PMail，监听 `127.0.0.1` 的 587（STARTTLS）与 465（TLS），发件账号 `noreply@niuwancheng.cn`。
+
+1. 密码写进单独的文件（只有一行），让 `note` 用户可读（`note.env` 本身仍是 600 root）：
+
+   ```bash
+   install -m 640 -o root -g note /dev/null /etc/note/smtp-pass
+   vi /etc/note/smtp-pass                       # 写入 noreply 邮箱的密码，不要放进 note.env
+   chown root:note /etc/note && chmod 750 /etc/note
+   ```
+
+2. `note.env` 里打开 `NOTE_SMTP_*` 几行（`HOST=127.0.0.1`、`PORT=587` + `TLS=starttls` 或 `PORT=465` + `TLS=tls`、`USER`、`FROM`、`PASS_FILE=/etc/note/smtp-pass`）。用 IP 连接时证书按 `NOTE_SMTP_TLS_NAME` 校验，填 PMail 证书上的域名；证书确实无法匹配时才设 `NOTE_SMTP_TLS_INSECURE=1`（只限本机回环）。
+3. `systemctl restart note`，`journalctl -u note -n 20` 里应有「邮件：SMTP 127.0.0.1:587（STARTTLS），发件人 …」。用网页「忘记密码」给自己发一封试试；发送失败只写日志（`journalctl -u note | grep 发送邮件`），不影响接口返回。
+
+密码文件读不到时新版拒绝启动；`deploy.sh` 在切换前检查 `note` 用户能否读到它，读不到就不切换。不配发信也能用：新注册的用户由管理员 `note-server user verify <邮箱>`（或网页管理页）手动标记验证，找回密码由管理员 `user set-password` 代为重置。
+
+调试时可设 `NOTE_MAIL_LOG=1`：邮件只打印到日志，不真正发送。
+
+### 账号管理命令
+
+都要以 `note` 用户运行并指定数据目录（下面记为 `NS`）：
+
+```bash
+NS='runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server'
+s jd "$NS user list"                                     # id、邮箱、角色、状态、是否验证、最近登录
+s jd "$NS user set-role <邮箱> admin|member"
+s jd "$NS user disable <邮箱>"                          # 立即吊销其全部会话，令牌立即失效
+s jd "$NS user enable <邮箱>"
+s jd "$NS user verify <邮箱>"                           # 未配发信时手动验证
+s jd "$NS invite create --max-uses 5 --days 7"          # 打印邀请码与注册链接
+s jd "$NS invite list"; s jd "$NS invite revoke <id>"
+s jd "$NS settings set registration invite|open|closed"
+s jd "$NS settings set site-name 笔记"
+```
+
+创建用户、重置密码需要输入密码，用 `deploy/set-password.sh`（管理员），或在服务器终端里交互运行 `$NS user create --email <邮箱>` / `$NS user set-password <邮箱>`（会提示输入两次）；不要把密码写在命令行里。
 
 ## 首次部署（全新服务器）
 
@@ -60,7 +124,7 @@ rustup target add x86_64-unknown-linux-musl
 
    `/var/lib/note` 由 `deploy.sh`（以及 systemd 的 `StateDirectory=note`）创建并设为 `note:note`。
 
-2. 写 `/etc/note/note.env`（参考 `note.env.example`），权限 600。密码用本机脚本写入（见第 5 步），不必手工粘贴。
+2. 写 `/etc/note/note.env`（参考 `note.env.example`），权限 600。发信见上面「发信配置」。
 
 3. 放 openresty 配置并在主配置里 include：
 
@@ -93,18 +157,16 @@ rustup target add x86_64-unknown-linux-musl
 
    检查：`curl -s https://www.niuwancheng.cn/note/api/v1/health` 应返回 `{"ok":true,...}`。
 
-5. 设置 Web 登录密码（本机执行；密码在本机输入并用 `note-server password hash` 哈希，服务器只收到哈希，写入 `note.env` 后自动 `systemctl restart note`，并核对进程实际读到的哈希）：
+5. 创建管理员（本机**终端窗口**执行；邮箱、密码在本机输入，经 ssh 标准输入交给远端 `note-server user create --admin`，不出现在命令行参数和日志里）：
 
    ```bash
-   deploy/set-password.sh
+   deploy/set-password.sh you@example.com
    ```
 
-   本机没有编译好的 `apps/server/target/release/note-server` 时会用 `cargo run --release` 现编。
-
-6. 创建长期令牌（只显示一次，用本机 `note login` 写入 `~/.config/note/config.json`）。管理命令必须以 `note` 用户运行，并指定数据目录：
+6. 创建长期令牌：登录网页，在「设置 → API 令牌」新建（只显示一次），用本机 `note login` 写入 `~/.config/note/config.json`。也可以在服务器上为指定用户签发。管理命令必须以 `note` 用户运行，并指定数据目录：
 
    ```bash
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token create --name agent-read --scopes read,usage'
+   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token create --user you@example.com --name agent-read --scopes read,usage'
    s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token list'
    s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token revoke <id>'
    ```
@@ -123,10 +185,10 @@ rustup target add x86_64-unknown-linux-musl
 
    ```bash
    s jd 'cat > /var/lib/note/xiaohongshu-favorites.md && chown note:note /var/lib/note/xiaohongshu-favorites.md' < ../xiaohongshu-favorites.md
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server import-xhs /var/lib/note/xiaohongshu-favorites.md'
+   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server import-xhs /var/lib/note/xiaohongshu-favorites.md --user you@example.com'
    ```
 
-   可重复执行，已导入的条目会跳过。
+   导入到指定用户名下；可重复执行，已导入的条目会跳过。
 
 ## openresty 检查与重载
 
@@ -157,8 +219,9 @@ s jd 'chown -R note:note /var/lib/note/downloads'
 
 ## 日常
 
-- 发布：`deploy/deploy.sh`。健康检查（20 秒内 `/note/api/v1/health`）失败会自动切回上一个 release（连同其单元文件）并重启服务。
-- 手动回滚：`ln -sfn /opt/note/releases/<旧版本> /opt/note/current && systemctl restart note`。
+- 发布：`deploy/deploy.sh`。切换前做一次在线备份 `backups/pre-deploy-<时间戳>.db`（保留最近 3 份）；健康检查（20 秒内 `/note/api/v1/health`）失败会自动切回上一个 release（连同其单元文件）并重启服务，仍不健康时把数据库恢复为切换前的备份（失败的数据库改名为 `note.db.failed-<时间戳>` 保留）。
+- 手动回滚：`ln -sfn /opt/note/releases/<旧版本> /opt/note/current && systemctl restart note`。跨越数据库结构升级（如多用户版 → 单人版）时，旧版本会拒绝打开新结构的数据库，需要先按下面「备份恢复」换回 `pre-deploy-*.db`（升级后的新数据会丢失）。
+- 忘记管理员密码：本机终端运行 `deploy/set-password.sh <邮箱>`。
 - 状态与日志：`systemctl status note`、`journalctl -u note -n 100 --no-pager`；调试时在 `note.env` 设 `NOTE_LOG=debug` 后重启。
 - 改 `note.env` 后：`systemctl restart note`。
 - 备份恢复：`gunzip -c /var/lib/note/backups/note-<时间>.db.gz > /tmp/note.db`，`systemctl stop note`，替换 `/var/lib/note/note.db`（同时删掉旧的 `note.db-wal`、`note.db-shm`），`chown note:note /var/lib/note/note.db`，`systemctl start note`。

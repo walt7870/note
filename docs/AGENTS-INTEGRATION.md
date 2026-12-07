@@ -27,26 +27,33 @@ which note note-mcp      # 确认两个命令都在 PATH 中
 
 ## 2. 配置令牌：`note login`
 
+服务端是多用户的：**令牌即用户**。每个令牌属于创建它的账号，CLI 与 MCP 用它检索、读取、登记的都只是这个账号自己的笔记，看不到别人的数据。
+
+### 创建令牌（网页）
+
+1. 用自己的邮箱和密码登录网页 `https://www.niuwancheng.cn/note/`（没有账号时向管理员要邀请码注册）；
+2. 打开「设置 → API 令牌」，新建令牌，名称写用途（如 `claude-mac`），scope 按下表勾选；
+3. 令牌只显示这一次，复制后立即用 `note login` 保存。不再使用的令牌在同一页面吊销。
+
+令牌也可以直接调接口创建：`POST /note/api/v1/me/tokens {"name": "...", "scopes": ["read", "usage"]}`（需要带 write 的会话或令牌，见 `docs/API.md`「多用户与账号」）。运维人员仍可在服务器上为指定用户签发：`note-server token create --user <邮箱> --name agent-mac --scopes read,usage`。
+
+### 保存令牌
+
 ```bash
 note login                         # 先问服务地址（回车用默认值），再读令牌（输入不回显）
 note login --base-url http://127.0.0.1:18940/note/api/v1   # 本地开发
 pass show note/agent | note login --base-url https://www.niuwancheng.cn/note/api/v1   # 从管道读令牌
-note status                        # 查看地址、令牌（只显示前 4 位）、服务端与认证状态
+note status                        # 查看地址、令牌（只显示前 4 位）、当前用户邮箱、服务端与认证状态
 ```
 
 - 配置写在 `~/.config/note/config.json`，内容为 `{"base_url": "...", "token": "..."}`；目录权限 700，文件权限 600。`note status` 发现权限过宽时会提示。
 - 环境变量 `NOTE_BASE_URL`、`NOTE_TOKEN` 优先于配置文件；`NOTE_CONFIG_DIR` 可以改配置目录（默认 `~/.config/note`，主要用于测试）。
 - 默认服务地址：`https://www.niuwancheng.cn/note/api/v1`。
 - 令牌不能作为命令行参数传入（会留在 shell 历史里）。不要把令牌写进 MCP 注册命令或任何仓库，`note-mcp` 会自己读取配置文件。
-- `login` 会先用令牌请求一次 `/notes?limit=1`：返回 401 时不保存；服务端连不上时照常保存，并给出提示。
+- `login` 会先用令牌请求一次 `/notes?limit=1`：返回 401 时不保存；服务端连不上时照常保存，并给出提示。校验通过后再请求 `/me`，显示令牌属于哪个邮箱。
+- 令牌失效的几种情况：在网页上吊销、账号被管理员停用（停用期间所有令牌立即失效，重新启用后 API 令牌恢复）、单人版升级后尚未创建管理员（旧令牌无主，创建第一个管理员后自动归他）。
 
 ### 令牌建议 scope
-
-在服务器上签发（只显示一次）：
-
-```bash
-note-server token create --name agent-mac --scopes read,usage
-```
 
 | 用途 | scope |
 |---|---|
@@ -54,7 +61,7 @@ note-server token create --name agent-mac --scopes read,usage
 | 需要让 agent 代记速记（`create_memo`） | `read,usage,write`，同时设置 `NOTE_MCP_WRITE=1` |
 | 只读脚本 | `read` |
 
-不要给 agent 用 `admin`。
+个人令牌只能选 `read`、`usage`、`write`；`admin` 只随管理员的网页会话签发，不要给 agent 用。
 
 ## 3. 注册到 Claude Code（用户级）
 

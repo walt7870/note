@@ -10,9 +10,13 @@
 #   3. 打包 bin/note-server、web/dist、deploy/{backup.sh,note.service,note.systemd.env,README.md}；
 #   4. 上传到 /opt/note/releases/<时间戳>；
 #   5. 远端：首次迁移（建 note 用户、停旧 docker 容器、数据目录改属主）、安装/更新 systemd 单元；
-#   6. 切换 /opt/note/current，systemctl restart note，健康检查；失败回滚到上一个 release
+#   6. 切换前：检查发信密码文件 note 用户能否读到（读不到时新版拒绝启动）；用当前版本做一次在线备份
+#      /var/lib/note/backups/pre-deploy-<时间戳>.db（新版可能升级数据库结构，旧版打不开新结构）；
+#   7. 切换 /opt/note/current，systemctl restart note，健康检查；失败回滚到上一个 release：
+#      先直接用上一个版本启动，仍不健康（例如数据库已被新版升级）再把数据库恢复为切换前的备份后启动
 #      （首次迁移失败时停掉 note 服务、重新启动旧 docker 容器；成功后才删除旧容器）；
-#   7. 只保留最近 5 个 release。
+#   8. 检查是否已有管理员、是否还留着已废弃的 NOTE_PASSWORD_HASH；
+#   9. 只保留最近 5 个 release。
 set -euo pipefail
 
 SSH_PREFIX="${1:-s jd}"
@@ -108,6 +112,28 @@ fi
 runuser -u note -- "$RELEASE/bin/note-server" version >/dev/null \
   || { echo "note 用户无法执行 $RELEASE/bin/note-server，请检查 /opt/note 的目录权限" >&2; exit 1; }
 
+env_value() { grep -m1 "^$1=" /etc/note/note.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true; }
+
+# 启用了发信时，note 用户必须能读到密码文件，否则新版拒绝启动
+SMTP_HOST="$(env_value NOTE_SMTP_HOST)"
+SMTP_PASS_FILE="$(env_value NOTE_SMTP_PASS_FILE)"
+if [[ -n "$SMTP_HOST" && -n "$SMTP_PASS_FILE" ]]; then
+  if runuser -u note -- test -r "$SMTP_PASS_FILE"; then
+    say "发信：${SMTP_HOST}，密码文件 note 用户可读"
+  else
+    echo "[remote] note 用户读不到 NOTE_SMTP_PASS_FILE=${SMTP_PASS_FILE}（新版会拒绝启动）。" >&2
+    echo "[remote] 处理：chown root:note $SMTP_PASS_FILE && chmod 640 ${SMTP_PASS_FILE}；所在目录也要允许 note 进入（如 chown root:note /etc/note && chmod 750 /etc/note）。未切换版本。" >&2
+    exit 1
+  fi
+elif [[ -n "$SMTP_HOST" && -n "$(env_value NOTE_SMTP_USER)" ]]; then
+  echo "[remote] 设置了 NOTE_SMTP_USER 但没有 NOTE_SMTP_PASS_FILE（新版会拒绝启动）。未切换版本。" >&2
+  exit 1
+elif [[ -n "$SMTP_HOST" ]]; then
+  say "发信：${SMTP_HOST}（未设置 NOTE_SMTP_USER，不登录发信）"
+else
+  say "发信：未配置 NOTE_SMTP_HOST，不发信（新用户由管理员手动验证）"
+fi
+
 # 从 docker 版迁移：先停掉占用 18940 的旧容器（只 stop，健康检查通过后才删除，失败时可以重新启动它）
 DOCKER_OLD=0
 if command -v docker >/dev/null 2>&1 && docker inspect note-server >/dev/null 2>&1; then
@@ -156,14 +182,46 @@ healthy() {
   return 1
 }
 
-# 确认 systemd 读到的密码哈希与 note.env 一致（防止 $ 被展开等意外）
-check_password_env() {
-  local pid want got
-  want="$(grep -m1 '^NOTE_PASSWORD_HASH=' /etc/note/note.env | cut -d= -f2- | tr -d "\"'" || true)"
-  [[ -z "$want" ]] && { say "提示：note.env 未设置 NOTE_PASSWORD_HASH，Web 登录不可用"; return 0; }
-  pid="$(systemctl show -p MainPID --value note)"
-  got="$(tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -m1 '^NOTE_PASSWORD_HASH=' | cut -d= -f2- || true)"
-  if [[ "$got" == "$want" ]]; then say "密码哈希已正确加载"; else echo "[remote] 警告：进程里的 NOTE_PASSWORD_HASH 与 note.env 不一致，请检查引号或转义" >&2; fi
+run_note() { runuser -u note -- env NOTE_DATA_DIR="$DATA" "$@"; }
+
+# 多用户版：登录改为邮箱 + 密码。检查是否已有可用的管理员、是否还留着已废弃的密码哈希
+check_accounts() {
+  if [[ -n "$(env_value NOTE_PASSWORD_HASH)" ]]; then
+    say "提示：note.env 里的 NOTE_PASSWORD_HASH 已废弃，不再用于登录；确认能用邮箱登录后删除这一行"
+  fi
+  local help
+  help="$("$RELEASE/bin/note-server" help 2>/dev/null || true)"
+  [[ "$help" == *"user create"* ]] || return 0
+  local admins
+  admins="$(run_note "$CURRENT/bin/note-server" user list 2>/dev/null | awk -F'\t' '$3 == "admin" && $4 == "active" { print $2 }' | paste -sd, - || true)"
+  if [[ -n "$admins" ]]; then
+    say "管理员：$admins"
+  else
+    echo "[remote] 注意：还没有管理员账号，网页无法登录。在本机终端运行 deploy/set-password.sh <邮箱> 创建（旧数据会归到他名下）" >&2
+  fi
+}
+
+# 切换前在线备份：新版可能升级数据库结构，旧版本打不开升级后的数据库，回滚时要用这份备份
+PRE_BACKUP=""
+if [[ -n "$PREV" && -f "$DATA/note.db" ]]; then
+  PRE_BACKUP="$DATA/backups/pre-deploy-$(basename "$RELEASE").db"
+  if run_note "$PREV/bin/note-server" backup "$PRE_BACKUP" >/dev/null; then
+    say "切换前备份：$PRE_BACKUP"
+  else
+    echo "[remote] 切换前备份失败，未切换版本" >&2
+    exit 1
+  fi
+fi
+
+# 把数据库恢复为切换前的备份（失败的数据库文件改名保留，便于排查）
+restore_pre_backup() {
+  [[ -n "$PRE_BACKUP" && -f "$PRE_BACKUP" ]] || return 1
+  systemctl stop note || true
+  local keep="$DATA/note.db.failed-$(basename "$RELEASE")"
+  echo "[remote] 恢复切换前的数据库备份；新版的数据库文件保留为 $keep" >&2
+  mv -f "$DATA/note.db" "$keep"
+  for ext in -wal -shm; do [[ -f "$DATA/note.db$ext" ]] && mv -f "$DATA/note.db$ext" "$keep$ext"; done
+  install -m 600 -o note -g note "$PRE_BACKUP" "$DATA/note.db"
 }
 
 say "切换到 $RELEASE"
@@ -173,7 +231,7 @@ systemctl restart note || true
 
 if healthy; then
   say "健康检查通过：$(curl -fsS "$HEALTH_URL" 2>/dev/null || true)"
-  check_password_env
+  check_accounts
   if [[ $DOCKER_OLD -eq 1 ]]; then
     say "删除旧的 docker 容器 note-server（镜像保留）"
     docker rm -f note-server >/dev/null || true
@@ -190,7 +248,14 @@ else
       systemctl daemon-reload
     fi
     systemctl restart note || true
-    if healthy; then echo "[remote] 回滚成功" >&2; else echo "[remote] 回滚后仍不健康，请人工检查：journalctl -u note" >&2; fi
+    if healthy; then
+      echo "[remote] 回滚成功" >&2
+    elif restore_pre_backup; then
+      systemctl restart note || true
+      if healthy; then echo "[remote] 已恢复切换前的数据库并回滚成功" >&2; else echo "[remote] 恢复备份后仍不健康，请人工检查：journalctl -u note" >&2; fi
+    else
+      echo "[remote] 回滚后仍不健康，请人工检查：journalctl -u note" >&2
+    fi
   elif [[ $DOCKER_OLD -eq 1 ]]; then
     echo "[remote] 首次迁移失败：停止 note 服务，重新启动旧的 docker 容器" >&2
     systemctl stop note || true
@@ -204,6 +269,9 @@ else
   fi
   exit 1
 fi
+
+# 切换前备份只保留最近 3 份（每日备份由 backup.sh 管理）
+ls -1t "$DATA"/backups/pre-deploy-*.db 2>/dev/null | tail -n +4 | while IFS= read -r f; do rm -f -- "$f"; done
 
 say "清理旧版本（保留最近 $KEEP 个）"
 NOW_TARGET="$(readlink -f "$CURRENT")"

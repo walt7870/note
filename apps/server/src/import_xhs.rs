@@ -1,6 +1,7 @@
 //! 导入小红书收藏清单（Markdown）：`## 专辑名` 下的 `- 标题 <!--编号-->` 列表。
 //! 创建知识库「小红书收藏」，每个专辑一个目录节点，每条收藏一个 clip 笔记挂在对应目录下。
-//! 以编号作幂等键（client_id = xhs:<编号>），可重复执行；已存在的条目跳过，不覆盖手工修改。
+//! 以编号作幂等键（client_id = xhs:<编号>，按用户唯一），可重复执行；已存在的条目跳过，不覆盖手工修改。
+//! 导入到指定用户名下（`note-server import-xhs <md> --user <邮箱>`）。
 
 use regex::Regex;
 use rusqlite::Connection;
@@ -66,16 +67,25 @@ pub struct ImportResult {
     pub notes_skipped: usize,
 }
 
-pub fn import_xhs(store: &Store, conn: &mut Connection, md: &str) -> ApiResult<ImportResult> {
+pub fn import_xhs(
+    store: &Store,
+    conn: &mut Connection,
+    uid: &str,
+    md: &str,
+) -> ApiResult<ImportResult> {
     let albums = parse_xhs_markdown(md);
     tx(conn, |c| {
-        let existing = store.find_space_by_name(c, SPACE_NAME)?;
+        let existing = store.find_space_by_name(c, uid, SPACE_NAME)?;
         let space_created = existing.is_none();
         let space = match existing {
             Some(s) => s,
-            None => {
-                store.create_space(c, SPACE_NAME, "从小红书收藏清单导入，按专辑分目录", None)?
-            }
+            None => store.create_space(
+                c,
+                uid,
+                SPACE_NAME,
+                "从小红书收藏清单导入，按专辑分目录",
+                None,
+            )?,
         };
         let space_id = space["id"].as_str().unwrap_or_default().to_string();
         let mut r = ImportResult {
@@ -88,6 +98,7 @@ pub fn import_xhs(store: &Store, conn: &mut Connection, md: &str) -> ApiResult<I
         for (ai, album) in albums.iter().enumerate() {
             let (folder, created) = store.create_note_in(
                 c,
+                uid,
                 &CreateNoteInput {
                     kind: "folder".into(),
                     title: Some(album.name.clone()),
@@ -105,6 +116,7 @@ pub fn import_xhs(store: &Store, conn: &mut Connection, md: &str) -> ApiResult<I
             for (ii, item) in album.items.iter().enumerate() {
                 let (_, created) = store.create_note_in(
                     c,
+                    uid,
                     &CreateNoteInput {
                         kind: "clip".into(),
                         title: Some(item.title.clone()),

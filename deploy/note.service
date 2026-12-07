@@ -2,7 +2,8 @@
 # 由 deploy.sh 安装到 /etc/systemd/system/note.service（每次部署比对，有变化才覆盖并 daemon-reload）。
 #
 # 环境变量读取顺序（后读的覆盖先读的）：
-#   1. /etc/note/note.env              密码哈希、BASE_PATH、CORS、分类服务密钥等，权限 600，属主 root；
+#   1. /etc/note/note.env              BASE_PATH、公开地址、发信、CORS、分类服务密钥等，权限 600，属主 root；
+#                                       发信密码在单独的文件里（NOTE_SMTP_PASS_FILE），note 用户须可读；
 #   2. /opt/note/current/deploy/note.systemd.env
 #                                       随 release 发布，固定 HOST/PORT/NOTE_DATA_DIR/WEB_DIST。
 #      服务器上旧的 note.env 里还有 docker 时代的 HOST=0.0.0.0、NOTE_DATA_DIR=/data，
@@ -33,7 +34,7 @@ StateDirectory=note
 StateDirectoryMode=0700
 UMask=0077
 
-# 低内存机器：常驻约 10–20 MB，并发登录时 scrypt 最多 2×32 MB
+# 低内存机器：常驻约 10–20 MB，并发登录/注册时 scrypt 最多 2×32 MB
 MemoryHigh=192M
 MemoryMax=256M
 TasksMax=64

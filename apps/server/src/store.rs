@@ -1,5 +1,11 @@
 //! 数据访问层：笔记、知识库、标签、来源、使用登记与全文索引。逐项对应 Node 版 `store.ts`。
 //! 写操作在事务内完成，并同步维护 notes_fts。函数接收 `&Connection`，由调用方决定事务边界。
+//!
+//! 多用户隔离：凡是由请求触发的读写，函数都带必填的 `uid` 参数，SQL 一律带 `user_id = ?` 条件；
+//! 别人的资源与不存在的资源返回同样的结果（404 或空）。不带 uid 的函数只有以下几个，都只给系统内部用：
+//! `row_unscoped`、`get_source_row`、`reindex`、`rebuild_index`、`set_enrich_status`、
+//! `apply_enrich_result`、`pending_enrich_ids`（来源补全后台任务与重建索引，按笔记 id 定位，
+//! 调用前已由请求路径做过归属检查）。
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -17,8 +23,8 @@ use crate::tokenize::{make_snippet, to_fts_query, to_index_text};
 use crate::types::{APPS, KINDS, STATUSES, is_one_of};
 use crate::ulid::ulid;
 
-/// 为附件生成带签名的访问地址。
-pub type UrlSigner = Arc<dyn Fn(&str) -> String + Send + Sync>;
+/// 为附件生成带签名的访问地址：参数为（所属用户 id，附件 id）。
+pub type UrlSigner = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
 
 #[derive(Debug, Clone)]
 pub struct NoteRow {
@@ -38,16 +44,17 @@ pub struct NoteRow {
     pub created_at: String,
     pub updated_at: String,
     pub version: i64,
+    pub user_id: Option<String>,
     pub source_app: Option<String>,
     pub source_url: Option<String>,
 }
 
 const NOTE_COLS: &str =
     "n.seq, n.id, n.kind, n.title, n.title_auto, n.body_md, n.excerpt, n.status, n.visibility,
-  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version";
+  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version, n.user_id";
 const SUMMARY_COLS: &str =
     "n.seq, n.id, n.kind, n.title, n.title_auto, n.body_md, n.excerpt, n.status, n.visibility,
-  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version,
+  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version, n.user_id,
   s.app AS source_app, s.url AS source_url";
 
 fn note_from_row(r: &Row, with_source: bool) -> rusqlite::Result<NoteRow> {
@@ -68,8 +75,9 @@ fn note_from_row(r: &Row, with_source: bool) -> rusqlite::Result<NoteRow> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
         version: r.get(15)?,
-        source_app: if with_source { r.get(16)? } else { None },
-        source_url: if with_source { r.get(17)? } else { None },
+        user_id: r.get(16)?,
+        source_app: if with_source { r.get(17)? } else { None },
+        source_url: if with_source { r.get(18)? } else { None },
     })
 }
 
@@ -195,7 +203,18 @@ impl Store {
 
     // ---------- 读取 ----------
 
-    pub fn row(&self, c: &Connection, id: &str) -> ApiResult<Option<NoteRow>> {
+    /// 当前用户的一条笔记（原始行）；别人的笔记返回 None。
+    pub fn row(&self, c: &Connection, uid: &str, id: &str) -> ApiResult<Option<NoteRow>> {
+        Ok(c.query_row(
+            &format!("SELECT {NOTE_COLS} FROM notes n WHERE n.id = ? AND n.user_id = ?"),
+            params![id, uid],
+            |r| note_from_row(r, false),
+        )
+        .optional()?)
+    }
+
+    /// 不分用户按 id 取行，只给后台补全与重建索引用。
+    pub fn row_unscoped(&self, c: &Connection, id: &str) -> ApiResult<Option<NoteRow>> {
         Ok(c.query_row(
             &format!("SELECT {NOTE_COLS} FROM notes n WHERE n.id = ?"),
             [id],
@@ -204,17 +223,28 @@ impl Store {
         .optional()?)
     }
 
-    fn tags_for(&self, c: &Connection, ids: &[&str]) -> ApiResult<HashMap<String, Vec<String>>> {
+    /// 标签（uid 为 None 只用于尚未认领的旧数据重建索引）。
+    fn tags_for(
+        &self,
+        c: &Connection,
+        uid: Option<&str>,
+        ids: &[&str],
+    ) -> ApiResult<HashMap<String, Vec<String>>> {
         let mut map: HashMap<String, Vec<String>> = HashMap::new();
         if ids.is_empty() {
             return Ok(map);
         }
         let sql = format!(
-            "SELECT note_id, tag FROM note_tags WHERE note_id IN ({}) ORDER BY rowid",
+            "SELECT note_id, tag FROM note_tags WHERE user_id IS ? AND note_id IN ({}) ORDER BY rowid",
             vec!["?"; ids.len()].join(",")
         );
+        let mut args: Vec<SqlValue> = vec![match uid {
+            Some(u) => SqlValue::Text(u.to_string()),
+            None => SqlValue::Null,
+        }];
+        args.extend(ids.iter().map(|i| SqlValue::Text(i.to_string())));
         let mut st = c.prepare(&sql)?;
-        let rows = st.query_map(params_from_iter(ids.iter()), |r| {
+        let rows = st.query_map(params_from_iter(args.iter()), |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?;
         for row in rows {
@@ -244,6 +274,7 @@ impl Store {
         m
     }
 
+    /// 来源行（不分用户；调用方须先确认笔记归属）。
     pub fn get_source_row(&self, c: &Connection, id: &str) -> ApiResult<Option<SourceRow>> {
         Ok(c
             .query_row(
@@ -267,16 +298,19 @@ impl Store {
     }
 
     /// 完整笔记（`Note`），不存在返回 None。
-    pub fn get_note(&self, c: &Connection, id: &str) -> ApiResult<Option<Value>> {
+    pub fn get_note(&self, c: &Connection, uid: &str, id: &str) -> ApiResult<Option<Value>> {
         let r = c
             .query_row(
-                &format!("SELECT {SUMMARY_COLS} FROM notes n LEFT JOIN sources s ON s.note_id = n.id WHERE n.id = ?"),
-                [id],
+                &format!("SELECT {SUMMARY_COLS} FROM notes n LEFT JOIN sources s ON s.note_id = n.id WHERE n.id = ? AND n.user_id = ?"),
+                params![id, uid],
                 |r| note_from_row(r, true),
             )
             .optional()?;
         let Some(r) = r else { return Ok(None) };
-        let tags = self.tags_for(c, &[id])?.remove(id).unwrap_or_default();
+        let tags = self
+            .tags_for(c, Some(uid), &[id])?
+            .remove(id)
+            .unwrap_or_default();
         let source = match self.get_source_row(c, id)? {
             Some(s) => json!({
                 "app": s.app,
@@ -289,13 +323,13 @@ impl Store {
             }),
             None => Value::Null,
         };
-        let mut st = c.prepare("SELECT id, mime, name, size FROM attachments WHERE note_id = ? ORDER BY created_at, id")?;
+        let mut st = c.prepare("SELECT id, mime, name, size FROM attachments WHERE note_id = ? AND user_id = ? ORDER BY created_at, id")?;
         let attachments = st
-            .query_map([id], |row| {
+            .query_map(params![id, uid], |row| {
                 let aid: String = row.get(0)?;
                 Ok(json!({
                     "id": aid,
-                    "url": (self.attachment_url)(&aid),
+                    "url": (self.attachment_url)(uid, &aid),
                     "mime": row.get::<_, String>(1)?,
                     "name": row.get::<_, String>(2)?,
                     "size": row.get::<_, i64>(3)?,
@@ -303,10 +337,10 @@ impl Store {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let mut st = c.prepare(
-            "SELECT project, ref, by_name, at FROM usages WHERE note_id = ? ORDER BY at, id",
+            "SELECT project, ref, by_name, at FROM usages WHERE note_id = ? AND user_id = ? ORDER BY at, id",
         )?;
         let usages = st
-            .query_map([id], |row| {
+            .query_map(params![id, uid], |row| {
                 Ok(json!({
                     "project": row.get::<_, String>(0)?,
                     "ref": row.get::<_, String>(1)?,
@@ -323,20 +357,27 @@ impl Store {
         Ok(Some(Value::Object(m)))
     }
 
-    pub fn must_get_note(&self, c: &Connection, id: &str) -> ApiResult<Value> {
-        self.get_note(c, id)?.ok_or_else(|| not_found("笔记不存在"))
+    pub fn must_get_note(&self, c: &Connection, uid: &str, id: &str) -> ApiResult<Value> {
+        self.get_note(c, uid, id)?
+            .ok_or_else(|| not_found("笔记不存在"))
     }
 
-    pub fn find_by_client_id(&self, c: &Connection, client_id: &str) -> ApiResult<Option<Value>> {
+    /// 离线补传的幂等键按用户区分：不同用户可以用相同的 client_id。
+    pub fn find_by_client_id(
+        &self,
+        c: &Connection,
+        uid: &str,
+        client_id: &str,
+    ) -> ApiResult<Option<Value>> {
         let id: Option<String> = c
             .query_row(
-                "SELECT id FROM notes WHERE client_id = ?",
-                [client_id],
+                "SELECT id FROM notes WHERE client_id = ? AND user_id = ?",
+                params![client_id, uid],
                 |r| r.get(0),
             )
             .optional()?;
         match id {
-            Some(id) => self.get_note(c, &id),
+            Some(id) => self.get_note(c, uid, &id),
             None => Ok(None),
         }
     }
@@ -364,10 +405,11 @@ impl Store {
         Ok(map)
     }
 
-    pub fn list_notes(&self, c: &Connection, p: &ListParams) -> ApiResult<Value> {
+    pub fn list_notes(&self, c: &Connection, uid: &str, p: &ListParams) -> ApiResult<Value> {
         let limit = p.limit.floor().clamp(1.0, 100.0) as i64;
-        let mut wheres: Vec<String> = Vec::new();
-        let mut args: Vec<SqlValue> = Vec::new();
+        // 第一个条件永远是归属（全文检索分支同样带上）
+        let mut wheres: Vec<String> = vec!["n.user_id = ?".into()];
+        let mut args: Vec<SqlValue> = vec![SqlValue::Text(uid.to_string())];
 
         if let Some(kinds) = p.kind.as_ref().filter(|k| !k.is_empty()) {
             for k in kinds {
@@ -460,7 +502,7 @@ impl Store {
                 .collect::<Result<Vec<_>, _>>()?;
             let page: Vec<&NoteRow> = rows.iter().take(limit as usize).collect();
             let ids: Vec<&str> = page.iter().map(|r| r.id.as_str()).collect();
-            let tags = self.tags_for(c, &ids)?;
+            let tags = self.tags_for(c, Some(uid), &ids)?;
             let metas = self.meta_for(c, &ids)?;
             let empty = Vec::new();
             let items: Vec<Value> = page
@@ -523,7 +565,7 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()?;
         let page: Vec<&NoteRow> = rows.iter().take(limit as usize).collect();
         let ids: Vec<&str> = page.iter().map(|r| r.id.as_str()).collect();
-        let tags = self.tags_for(c, &ids)?;
+        let tags = self.tags_for(c, Some(uid), &ids)?;
         let empty = Vec::new();
         let items: Vec<Value> = page
             .iter()
@@ -541,10 +583,13 @@ impl Store {
     // ---------- 全文索引 ----------
 
     pub fn reindex(&self, c: &Connection, id: &str) -> ApiResult<()> {
-        let Some(r) = self.row(c, id)? else {
+        let Some(r) = self.row_unscoped(c, id)? else {
             return Ok(());
         };
-        let tags = self.tags_for(c, &[id])?.remove(id).unwrap_or_default();
+        let tags = self
+            .tags_for(c, r.user_id.as_deref(), &[id])?
+            .remove(id)
+            .unwrap_or_default();
         let s = self.get_source_row(c, id)?;
         let m = parse_meta(s.as_ref().and_then(|s| s.meta.as_deref()));
         let tag_text = tags.join(" ");
@@ -587,11 +632,16 @@ impl Store {
 
     // ---------- 写入 ----------
 
-    fn set_tags(&self, c: &Connection, id: &str, tags: &[String]) -> ApiResult<()> {
-        c.execute("DELETE FROM note_tags WHERE note_id = ?", [id])?;
-        let mut ins = c.prepare("INSERT OR IGNORE INTO note_tags (note_id, tag) VALUES (?, ?)")?;
+    /// 调用方已确认 id 属于 uid。
+    fn set_tags(&self, c: &Connection, uid: &str, id: &str, tags: &[String]) -> ApiResult<()> {
+        c.execute(
+            "DELETE FROM note_tags WHERE note_id = ? AND user_id IS ?",
+            params![id, uid],
+        )?;
+        let mut ins =
+            c.prepare("INSERT OR IGNORE INTO note_tags (note_id, tag, user_id) VALUES (?, ?, ?)")?;
         for t in tags {
-            ins.execute(params![id, t])?;
+            ins.execute(params![id, t, uid])?;
         }
         Ok(())
     }
@@ -599,33 +649,38 @@ impl Store {
     fn next_sort_order(
         &self,
         c: &Connection,
+        uid: &str,
         space_id: Option<&str>,
         parent_id: Option<&str>,
     ) -> ApiResult<f64> {
         let m: Option<f64> = c.query_row(
-            "SELECT MAX(sort_order) AS m FROM notes WHERE space_id IS ? AND parent_id IS ?",
-            params![space_id, parent_id],
+            "SELECT MAX(sort_order) AS m FROM notes WHERE user_id = ? AND space_id IS ? AND parent_id IS ?",
+            params![uid, space_id, parent_id],
             |r| r.get(0),
         )?;
         Ok(m.unwrap_or(0.0) + 1.0)
     }
 
-    fn space_exists(&self, c: &Connection, id: &str) -> ApiResult<bool> {
-        Ok(
-            c.query_row("SELECT 1 FROM spaces WHERE id = ?", [id], |_| Ok(()))
-                .optional()?
-                .is_some(),
+    fn space_exists(&self, c: &Connection, uid: &str, id: &str) -> ApiResult<bool> {
+        Ok(c.query_row(
+            "SELECT 1 FROM spaces WHERE id = ? AND user_id = ?",
+            params![id, uid],
+            |_| Ok(()),
         )
+        .optional()?
+        .is_some())
     }
 
+    /// 校验目标知识库与父节点都属于 uid；别人的 id 与不存在的 id 得到同样的 400。
     fn check_placement(
         &self,
         c: &Connection,
+        uid: &str,
         space_id: Option<&str>,
         parent_id: Option<&str>,
     ) -> ApiResult<()> {
         if let Some(sp) = space_id {
-            if !self.space_exists(c, sp)? {
+            if !self.space_exists(c, uid, sp)? {
                 return Err(bad_request_code(
                     "space_id 对应的知识库不存在",
                     "invalid_space",
@@ -633,7 +688,7 @@ impl Store {
             }
         }
         if let Some(pid) = parent_id {
-            let Some(parent) = self.row(c, pid)? else {
+            let Some(parent) = self.row(c, uid, pid)? else {
                 return Err(bad_request_code(
                     "parent_id 对应的节点不存在",
                     "invalid_parent",
@@ -656,10 +711,11 @@ impl Store {
     pub fn create_note_in(
         &self,
         c: &Connection,
+        uid: &str,
         input: &CreateNoteInput,
     ) -> ApiResult<(Value, bool)> {
         if let Some(cid) = input.client_id.as_deref() {
-            if let Some(existing) = self.find_by_client_id(c, cid)? {
+            if let Some(existing) = self.find_by_client_id(c, uid, cid)? {
                 return Ok((existing, false));
             }
         }
@@ -678,9 +734,9 @@ impl Store {
         let mut space_id = input.space_id.clone();
         let parent_id = input.parent_id.clone();
         if let (Some(pid), None) = (&parent_id, &space_id) {
-            space_id = self.row(c, pid)?.and_then(|r| r.space_id);
+            space_id = self.row(c, uid, pid)?.and_then(|r| r.space_id);
         }
-        self.check_placement(c, space_id.as_deref(), parent_id.as_deref())?;
+        self.check_placement(c, uid, space_id.as_deref(), parent_id.as_deref())?;
         // 默认 inbox（按 API.md）；目录节点不是内容，默认 filed，不会出现在收件箱
         let status = input.status.clone().unwrap_or_else(|| {
             if input.kind == "folder" {
@@ -691,14 +747,15 @@ impl Store {
         });
         let sort_order = match input.sort_order {
             Some(v) => v,
-            None => self.next_sort_order(c, space_id.as_deref(), parent_id.as_deref())?,
+            None => self.next_sort_order(c, uid, space_id.as_deref(), parent_id.as_deref())?,
         };
         c.execute(
-            "INSERT INTO notes (id, kind, title, title_auto, body_md, excerpt, status, visibility, space_id, parent_id,
+            "INSERT INTO notes (id, user_id, kind, title, title_auto, body_md, excerpt, status, visibility, space_id, parent_id,
             sort_order, client_id, created_at, updated_at, version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             params![
                 id,
+                uid,
                 input.kind,
                 title,
                 title_auto,
@@ -714,7 +771,7 @@ impl Store {
                 now
             ],
         )?;
-        self.set_tags(c, &id, input.tags.as_deref().unwrap_or(&[]))?;
+        self.set_tags(c, uid, &id, input.tags.as_deref().unwrap_or(&[]))?;
         if let Some(s) = &input.source {
             c.execute(
                 "INSERT INTO sources (note_id, app, url, original_url, raw_payload, meta, enrich_status, device)
@@ -732,29 +789,31 @@ impl Store {
             )?;
         }
         self.reindex(c, &id)?;
-        Ok((self.must_get_note(c, &id)?, true))
+        Ok((self.must_get_note(c, uid, &id)?, true))
     }
 
     pub fn create_note(
         &self,
         conn: &mut Connection,
+        uid: &str,
         input: &CreateNoteInput,
     ) -> ApiResult<(Value, bool)> {
-        tx(conn, |c| self.create_note_in(c, input))
+        tx(conn, |c| self.create_note_in(c, uid, input))
     }
 
     pub fn patch_note(
         &self,
         conn: &mut Connection,
+        uid: &str,
         id: &str,
         patch: &PatchInput,
     ) -> ApiResult<Value> {
         tx(conn, |c| {
-            let Some(r) = self.row(c, id)? else {
+            let Some(r) = self.row(c, uid, id)? else {
                 return Err(not_found("笔记不存在"));
             };
             if r.version as f64 != patch.version {
-                let current = self.must_get_note(c, id)?;
+                let current = self.must_get_note(c, uid, id)?;
                 return Err(conflict("版本冲突：笔记已被其他端修改", "version_conflict")
                     .with_extra("current", current));
             }
@@ -780,7 +839,7 @@ impl Store {
             }
             c.execute(
                 "UPDATE notes SET title = ?, title_auto = ?, body_md = ?, excerpt = ?, status = ?, visibility = ?, kind = ?,
-             updated_at = ?, version = version + 1 WHERE id = ?",
+             updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
                 params![
                     title,
                     title_auto,
@@ -790,48 +849,58 @@ impl Store {
                     patch.visibility.as_deref().unwrap_or(&r.visibility),
                     patch.kind.as_deref().unwrap_or(&r.kind),
                     now_iso(),
-                    id
+                    id,
+                    uid
                 ],
             )?;
             if let Some(tags) = &patch.tags {
-                self.set_tags(c, id, tags)?;
+                self.set_tags(c, uid, id, tags)?;
             }
             self.reindex(c, id)?;
-            self.must_get_note(c, id)
+            self.must_get_note(c, uid, id)
         })
     }
 
-    pub fn trash_note(&self, conn: &mut Connection, id: &str) -> ApiResult<Value> {
+    pub fn trash_note(&self, conn: &mut Connection, uid: &str, id: &str) -> ApiResult<Value> {
         tx(conn, |c| {
-            if self.row(c, id)?.is_none() {
+            if self.row(c, uid, id)?.is_none() {
                 return Err(not_found("笔记不存在"));
             }
             c.execute(
-                "UPDATE notes SET status = 'trash', updated_at = ?, version = version + 1 WHERE id = ?",
-                params![now_iso(), id],
+                "UPDATE notes SET status = 'trash', updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
+                params![now_iso(), id, uid],
             )?;
-            self.must_get_note(c, id)
+            self.must_get_note(c, uid, id)
         })
     }
 
     /// 彻底删除。子节点挂到被删节点的父节点下。返回不再被引用的附件 sha256，供调用方清理文件。
-    pub fn purge_note(&self, conn: &mut Connection, id: &str) -> ApiResult<Vec<String>> {
+    pub fn purge_note(&self, conn: &mut Connection, uid: &str, id: &str) -> ApiResult<Vec<String>> {
         tx(conn, |c| {
-            let Some(r) = self.row(c, id)? else {
+            let Some(r) = self.row(c, uid, id)? else {
                 return Err(not_found("笔记不存在"));
             };
             let now = now_iso();
             c.execute(
-                "UPDATE notes SET parent_id = ?, updated_at = ?, version = version + 1 WHERE parent_id = ?",
-                params![r.parent_id, now, id],
+                "UPDATE notes SET parent_id = ?, updated_at = ?, version = version + 1 WHERE parent_id = ? AND user_id = ?",
+                params![r.parent_id, now, id, uid],
             )?;
             let shas: Vec<String> = c
-                .prepare("SELECT DISTINCT sha256 FROM attachments WHERE note_id = ?")?
-                .query_map([id], |row| row.get(0))?
+                .prepare(
+                    "SELECT DISTINCT sha256 FROM attachments WHERE note_id = ? AND user_id = ?",
+                )?
+                .query_map(params![id, uid], |row| row.get(0))?
                 .collect::<Result<_, _>>()?;
-            c.execute("DELETE FROM attachments WHERE note_id = ?", [id])?;
+            c.execute(
+                "DELETE FROM attachments WHERE note_id = ? AND user_id = ?",
+                params![id, uid],
+            )?;
             c.execute("DELETE FROM notes_fts WHERE rowid = ?", [r.seq])?;
-            c.execute("DELETE FROM notes WHERE id = ?", [id])?;
+            c.execute(
+                "DELETE FROM notes WHERE id = ? AND user_id = ?",
+                params![id, uid],
+            )?;
+            // 磁盘文件按内容哈希跨用户共用：只有全库再无任何记录引用时才删除文件（这里故意不按用户过滤）
             let mut out = Vec::new();
             for sha in shas {
                 let used = c
@@ -853,16 +922,17 @@ impl Store {
     pub fn move_note(
         &self,
         conn: &mut Connection,
+        uid: &str,
         id: &str,
         space_id: Option<String>,
         parent_id: Option<String>,
         sort_order: Option<f64>,
     ) -> ApiResult<Value> {
         tx(conn, |c| {
-            let Some(r) = self.row(c, id)? else {
+            let Some(r) = self.row(c, uid, id)? else {
                 return Err(not_found("笔记不存在"));
             };
-            self.check_placement(c, space_id.as_deref(), parent_id.as_deref())?;
+            self.check_placement(c, uid, space_id.as_deref(), parent_id.as_deref())?;
             if let Some(pid) = &parent_id {
                 // 防成环：从新父节点向上走，不能遇到自己
                 let mut cur: Option<String> = Some(pid.clone());
@@ -875,9 +945,11 @@ impl Store {
                         break;
                     }
                     cur = c
-                        .query_row("SELECT parent_id FROM notes WHERE id = ?", [&x], |row| {
-                            row.get::<_, Option<String>>(0)
-                        })
+                        .query_row(
+                            "SELECT parent_id FROM notes WHERE id = ? AND user_id = ?",
+                            params![&x, uid],
+                            |row| row.get::<_, Option<String>>(0),
+                        )
                         .optional()?
                         .flatten();
                 }
@@ -885,7 +957,7 @@ impl Store {
             let now = now_iso();
             let sort = match sort_order {
                 Some(v) => v,
-                None => self.next_sort_order(c, space_id.as_deref(), parent_id.as_deref())?,
+                None => self.next_sort_order(c, uid, space_id.as_deref(), parent_id.as_deref())?,
             };
             let status = if space_id.is_some() && r.status == "inbox" {
                 "filed".to_string()
@@ -893,37 +965,39 @@ impl Store {
                 r.status.clone()
             };
             c.execute(
-                "UPDATE notes SET space_id = ?, parent_id = ?, sort_order = ?, status = ?, updated_at = ?, version = version + 1 WHERE id = ?",
-                params![space_id, parent_id, sort, status, now, id],
+                "UPDATE notes SET space_id = ?, parent_id = ?, sort_order = ?, status = ?, updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
+                params![space_id, parent_id, sort, status, now, id, uid],
             )?;
             if space_id != r.space_id {
-                // 子孙节点随之进入新知识库
+                // 子孙节点随之进入新知识库（只沿着本人的节点走）
                 c.execute(
-                    "WITH RECURSIVE d(id) AS (SELECT id FROM notes WHERE parent_id = ? UNION SELECT n.id FROM notes n JOIN d ON n.parent_id = d.id)
-             UPDATE notes SET space_id = ?, updated_at = ?, version = version + 1 WHERE id IN (SELECT id FROM d)",
-                    params![id, space_id, now],
+                    "WITH RECURSIVE d(id) AS (SELECT id FROM notes WHERE parent_id = ?1 AND user_id = ?4
+                       UNION SELECT n.id FROM notes n JOIN d ON n.parent_id = d.id WHERE n.user_id = ?4)
+             UPDATE notes SET space_id = ?2, updated_at = ?3, version = version + 1 WHERE user_id = ?4 AND id IN (SELECT id FROM d)",
+                    params![id, space_id, now, uid],
                 )?;
             }
-            self.must_get_note(c, id)
+            self.must_get_note(c, uid, id)
         })
     }
 
     pub fn add_usage(
         &self,
         conn: &mut Connection,
+        uid: &str,
         id: &str,
         project: &str,
         reference: &str,
         by: &str,
     ) -> ApiResult<Value> {
         tx(conn, |c| {
-            if self.row(c, id)?.is_none() {
+            if self.row(c, uid, id)?.is_none() {
                 return Err(not_found("笔记不存在"));
             }
             let at = now_iso();
             c.execute(
-                "INSERT INTO usages (id, note_id, project, ref, by_name, at) VALUES (?, ?, ?, ?, ?, ?)",
-                params![ulid(), id, project, reference, by, at],
+                "INSERT INTO usages (id, note_id, project, ref, by_name, at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![ulid(), id, project, reference, by, at, uid],
             )?;
             Ok(json!({ "project": project, "ref": reference, "by": by, "at": at }))
         })
@@ -953,7 +1027,7 @@ impl Store {
         meta: &Map<String, Value>,
     ) -> ApiResult<()> {
         tx(conn, |c| {
-            let Some(r) = self.row(c, id)? else {
+            let Some(r) = self.row_unscoped(c, id)? else {
                 return Ok(());
             };
             let Some(s) = self.get_source_row(c, id)? else {
@@ -1001,59 +1075,81 @@ impl Store {
 
     // ---------- 知识库 ----------
 
-    pub fn list_spaces(&self, c: &Connection) -> ApiResult<Vec<Value>> {
-        let mut st = c.prepare(
-            "SELECT sp.id, sp.name, sp.description, sp.icon, sp.sort_order, sp.created_at, sp.updated_at,
-               (SELECT COUNT(*) FROM notes n WHERE n.space_id = sp.id AND n.status != 'trash' AND n.kind != 'folder') AS note_count
-         FROM spaces sp ORDER BY sp.sort_order, sp.created_at",
-        )?;
-        let rows = st.query_map([], |r| {
-            Ok(json!({
-                "id": r.get::<_, String>(0)?,
-                "name": r.get::<_, String>(1)?,
-                "description": r.get::<_, String>(2)?,
-                "icon": r.get::<_, Option<String>>(3)?,
-                "sort_order": num_value(r.get::<_, f64>(4)?),
-                "created_at": r.get::<_, String>(5)?,
-                "updated_at": r.get::<_, String>(6)?,
-                "note_count": r.get::<_, i64>(7)?,
-            }))
-        })?;
+    const SPACE_SELECT: &'static str = "SELECT sp.id, sp.name, sp.description, sp.icon, sp.sort_order, sp.created_at, sp.updated_at,
+               (SELECT COUNT(*) FROM notes n WHERE n.space_id = sp.id AND n.user_id = sp.user_id AND n.status != 'trash' AND n.kind != 'folder') AS note_count
+         FROM spaces sp WHERE sp.user_id = ?";
+
+    fn space_json(r: &Row) -> rusqlite::Result<Value> {
+        Ok(json!({
+            "id": r.get::<_, String>(0)?,
+            "name": r.get::<_, String>(1)?,
+            "description": r.get::<_, String>(2)?,
+            "icon": r.get::<_, Option<String>>(3)?,
+            "sort_order": num_value(r.get::<_, f64>(4)?),
+            "created_at": r.get::<_, String>(5)?,
+            "updated_at": r.get::<_, String>(6)?,
+            "note_count": r.get::<_, i64>(7)?,
+        }))
+    }
+
+    pub fn list_spaces(&self, c: &Connection, uid: &str) -> ApiResult<Vec<Value>> {
+        let mut st = c.prepare(&format!(
+            "{} ORDER BY sp.sort_order, sp.created_at",
+            Self::SPACE_SELECT
+        ))?;
+        let rows = st.query_map([uid], Self::space_json)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn get_space(&self, c: &Connection, id: &str) -> ApiResult<Value> {
-        self.list_spaces(c)?
-            .into_iter()
-            .find(|s| s["id"] == id)
-            .ok_or_else(|| not_found("知识库不存在"))
+    pub fn get_space(&self, c: &Connection, uid: &str, id: &str) -> ApiResult<Value> {
+        c.query_row(
+            &format!("{} AND sp.id = ?", Self::SPACE_SELECT),
+            params![uid, id],
+            Self::space_json,
+        )
+        .optional()?
+        .ok_or_else(|| not_found("知识库不存在"))
     }
 
-    pub fn find_space_by_name(&self, c: &Connection, name: &str) -> ApiResult<Option<Value>> {
-        Ok(self.list_spaces(c)?.into_iter().find(|s| s["name"] == name))
+    pub fn find_space_by_name(
+        &self,
+        c: &Connection,
+        uid: &str,
+        name: &str,
+    ) -> ApiResult<Option<Value>> {
+        Ok(self
+            .list_spaces(c, uid)?
+            .into_iter()
+            .find(|s| s["name"] == name))
     }
 
     pub fn create_space(
         &self,
         c: &Connection,
+        uid: &str,
         name: &str,
         description: &str,
         icon: Option<&str>,
     ) -> ApiResult<Value> {
         let now = now_iso();
         let id = ulid();
-        let m: Option<f64> =
-            c.query_row("SELECT MAX(sort_order) AS m FROM spaces", [], |r| r.get(0))?;
-        c.execute(
-            "INSERT INTO spaces (id, name, description, icon, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            params![id, name, description, icon, m.unwrap_or(0.0) + 1.0, now, now],
+        let m: Option<f64> = c.query_row(
+            "SELECT MAX(sort_order) AS m FROM spaces WHERE user_id = ?",
+            [uid],
+            |r| r.get(0),
         )?;
-        self.get_space(c, &id)
+        c.execute(
+            "INSERT INTO spaces (id, user_id, name, description, icon, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            params![id, uid, name, description, icon, m.unwrap_or(0.0) + 1.0, now, now],
+        )?;
+        self.get_space(c, uid, &id)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_space(
         &self,
         c: &Connection,
+        uid: &str,
         id: &str,
         name: Option<&str>,
         description: Option<&str>,
@@ -1063,8 +1159,8 @@ impl Store {
         type SpaceRow = (String, String, Option<String>, f64);
         let s: Option<SpaceRow> = c
             .query_row(
-                "SELECT name, description, icon, sort_order FROM spaces WHERE id = ?",
-                [id],
+                "SELECT name, description, icon, sort_order FROM spaces WHERE id = ? AND user_id = ?",
+                params![id, uid],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
@@ -1072,7 +1168,7 @@ impl Store {
             return Err(not_found("知识库不存在"));
         };
         c.execute(
-            "UPDATE spaces SET name = ?, description = ?, icon = ?, sort_order = ?, updated_at = ? WHERE id = ?",
+            "UPDATE spaces SET name = ?, description = ?, icon = ?, sort_order = ?, updated_at = ? WHERE id = ? AND user_id = ?",
             params![
                 name.unwrap_or(&old_name),
                 description.unwrap_or(&old_desc),
@@ -1082,21 +1178,22 @@ impl Store {
                 },
                 sort_order.unwrap_or(old_sort),
                 now_iso(),
-                id
+                id,
+                uid
             ],
         )?;
-        self.get_space(c, id)
+        self.get_space(c, uid, id)
     }
 
     /// 只能删除空知识库（不含回收站以外的任何节点）；回收站里的笔记会被移出该知识库。
-    pub fn delete_space(&self, conn: &mut Connection, id: &str) -> ApiResult<()> {
+    pub fn delete_space(&self, conn: &mut Connection, uid: &str, id: &str) -> ApiResult<()> {
         tx(conn, |c| {
-            if !self.space_exists(c, id)? {
+            if !self.space_exists(c, uid, id)? {
                 return Err(not_found("知识库不存在"));
             }
             let n: i64 = c.query_row(
-                "SELECT COUNT(*) AS c FROM notes WHERE space_id = ? AND status != 'trash'",
-                [id],
+                "SELECT COUNT(*) AS c FROM notes WHERE space_id = ? AND user_id = ? AND status != 'trash'",
+                params![id, uid],
                 |r| r.get(0),
             )?;
             if n > 0 {
@@ -1106,24 +1203,27 @@ impl Store {
                 ));
             }
             c.execute(
-                "UPDATE notes SET space_id = NULL, parent_id = NULL, updated_at = ?, version = version + 1 WHERE space_id = ?",
-                params![now_iso(), id],
+                "UPDATE notes SET space_id = NULL, parent_id = NULL, updated_at = ?, version = version + 1 WHERE space_id = ? AND user_id = ?",
+                params![now_iso(), id, uid],
             )?;
-            c.execute("DELETE FROM spaces WHERE id = ?", [id])?;
+            c.execute(
+                "DELETE FROM spaces WHERE id = ? AND user_id = ?",
+                params![id, uid],
+            )?;
             Ok(())
         })
     }
 
-    pub fn tree(&self, c: &Connection, space_id: &str) -> ApiResult<Value> {
-        if !self.space_exists(c, space_id)? {
+    pub fn tree(&self, c: &Connection, uid: &str, space_id: &str) -> ApiResult<Value> {
+        if !self.space_exists(c, uid, space_id)? {
             return Err(not_found("知识库不存在"));
         }
         type TreeRow = (String, String, String, Option<String>, f64);
         let rows: Vec<TreeRow> = c
             .prepare(
-                "SELECT id, title, kind, parent_id, sort_order FROM notes WHERE space_id = ? AND status != 'trash' ORDER BY sort_order, created_at, id",
+                "SELECT id, title, kind, parent_id, sort_order FROM notes WHERE space_id = ? AND user_id = ? AND status != 'trash' ORDER BY sort_order, created_at, id",
             )?
-            .query_map([space_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .query_map(params![space_id, uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
             .collect::<Result<_, _>>()?;
         // 父节点在回收站或不存在时，提升到顶层显示
         let present: std::collections::HashSet<&str> = rows.iter().map(|r| r.0.as_str()).collect();
@@ -1170,16 +1270,17 @@ impl Store {
     pub fn reorder(
         &self,
         conn: &mut Connection,
+        uid: &str,
         space_id: &str,
         parent_id: Option<&str>,
         ids: &[String],
     ) -> ApiResult<Value> {
         tx(conn, |c| {
-            if !self.space_exists(c, space_id)? {
+            if !self.space_exists(c, uid, space_id)? {
                 return Err(not_found("知识库不存在"));
             }
             if let Some(pid) = parent_id {
-                match self.row(c, pid)? {
+                match self.row(c, uid, pid)? {
                     Some(p) if p.space_id.as_deref() == Some(space_id) => {}
                     _ => {
                         return Err(bad_request_code(
@@ -1197,7 +1298,7 @@ impl Store {
                         "invalid_reorder",
                     ));
                 }
-                let ok = match self.row(c, id)? {
+                let ok = match self.row(c, uid, id)? {
                     Some(r) => {
                         r.space_id.as_deref() == Some(space_id)
                             && r.parent_id.as_deref() == parent_id
@@ -1211,21 +1312,22 @@ impl Store {
                     ));
                 }
             }
-            let mut up = c.prepare("UPDATE notes SET sort_order = ? WHERE id = ?")?;
+            let mut up =
+                c.prepare("UPDATE notes SET sort_order = ? WHERE id = ? AND user_id = ?")?;
             for (i, id) in ids.iter().enumerate() {
-                up.execute(params![(i + 1) as f64, id])?;
+                up.execute(params![(i + 1) as f64, id, uid])?;
             }
             drop(up);
-            self.tree(c, space_id)
+            self.tree(c, uid, space_id)
         })
     }
 
-    pub fn list_tags(&self, c: &Connection) -> ApiResult<Value> {
+    pub fn list_tags(&self, c: &Connection, uid: &str) -> ApiResult<Value> {
         let mut st = c.prepare(
             "SELECT t.tag AS name, COUNT(*) AS count FROM note_tags t JOIN notes n ON n.id = t.note_id
-         WHERE n.status != 'trash' GROUP BY t.tag ORDER BY count DESC, name",
+         WHERE t.user_id = ?1 AND n.user_id = ?1 AND n.status != 'trash' GROUP BY t.tag ORDER BY count DESC, name",
         )?;
-        let rows = st.query_map([], |r| {
+        let rows = st.query_map([uid], |r| {
             Ok(json!({ "name": r.get::<_, String>(0)?, "count": r.get::<_, i64>(1)? }))
         })?;
         Ok(Value::Array(rows.collect::<Result<_, _>>()?))

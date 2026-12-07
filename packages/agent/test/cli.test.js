@@ -105,13 +105,17 @@ test('login：从管道读令牌，写入 600/700 配置；status 只显示前 4
   assert.match(s.stdout, /令牌：tok-\*{8}（来自配置文件）/);
   assert.match(s.stdout, /服务端：正常/);
   assert.match(s.stdout, /认证：令牌有效/);
+  assert.match(s.stdout, /当前用户：me@example\.com/);
+  assert.match(r.stdout, /用户 me@example\.com/);
   const sj = await run(NOTE_BIN, ['status', '--json'], { env: e });
   assert.equal(JSON.parse(sj.stdout).token, 'tok-********');
+  assert.equal(JSON.parse(sj.stdout).user, 'me@example.com');
   for (const out of [s, sj]) assert.ok(!(out.stdout + out.stderr).includes(TOKEN));
 
   // 环境变量优先
   const s2 = await run(NOTE_BIN, ['status', '--json'], { env: { ...e, NOTE_TOKEN: 'tok-write-all-0003' } });
   assert.equal(JSON.parse(s2.stdout).token_source, 'env');
+  assert.equal(JSON.parse(s2.stdout).user, 'other@example.com', '令牌即用户');
 
   // 权限被放宽时 status 给出警告；login 重写时恢复 600
   fs.chmodSync(cfgPath, 0o644);

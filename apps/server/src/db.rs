@@ -1,6 +1,6 @@
 //! 数据库：rusqlite（内置 SQLite，含 FTS5），WAL 模式；schema 版本表 + 有序迁移。
-//! v1 迁移 SQL 与早期 Node 版逐字一致；v2 起为 Rust 版新增（settings 表），
-//! 升级后的数据库不能再被只认识 v1 的旧程序打开（旧程序会报 schema 版本过高）。
+//! v1 迁移 SQL 与早期 Node 版逐字一致；v2 起为 Rust 版新增（v2 settings 表，v3 多用户），
+//! 升级后的数据库不能再被旧程序打开（旧程序会报 schema 版本过高），升级前先备份。
 //!
 //! 并发模型：一个小连接池（默认 4 个连接），所有数据库操作放在 `spawn_blocking` 中执行；
 //! 写事务一律 `BEGIN IMMEDIATE`，配合 `busy_timeout = 5000` 让写入串行化。
@@ -115,7 +115,114 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
       );
     "#,
+    // v3：多用户。新增 users / invites / email_tokens / user_settings；
+    // 业务表加 user_id（已有数据为 NULL，即「无主」，由第一个管理员认领，见 users::claim_orphans）。
+    // notes 的 client_id 原为全局 UNIQUE，改为 (user_id, client_id) 唯一，需要重建 notes 表：
+    // 本步骤在 foreign_keys = OFF 下执行（见 FK_OFF_STEPS），保留 seq（全文索引的 rowid）。
+    r#"
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,              -- trim + 小写后保存
+        password_hash TEXT NOT NULL,             -- scrypt$N$r$p$盐$哈希
+        display_name TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT 'member',     -- admin | member
+        status TEXT NOT NULL DEFAULT 'active',   -- active | disabled
+        email_verified_at TEXT,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT
+      );
+
+      CREATE TABLE invites (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        max_uses INTEGER NOT NULL,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+
+      -- 谁用哪个邀请码注册了账号（邮箱已存在时邀请码照样计数，但这里没有记录）
+      CREATE TABLE invite_uses (
+        invite_id TEXT NOT NULL REFERENCES invites(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        used_at TEXT NOT NULL,
+        PRIMARY KEY (invite_id, user_id)
+      );
+
+      -- 邮箱验证与重置密码的一次性令牌，只存 SHA-256
+      CREATE TABLE email_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,                      -- verify | reset
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+      );
+      CREATE INDEX email_tokens_user ON email_tokens(user_id, kind);
+
+      -- 个人设置（个人模板等），value 为 JSON 文本
+      CREATE TABLE user_settings (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, key)
+      );
+
+      ALTER TABLE spaces ADD COLUMN user_id TEXT REFERENCES users(id);
+      CREATE INDEX spaces_user ON spaces(user_id, sort_order);
+
+      CREATE TABLE notes_v3 (
+        seq INTEGER PRIMARY KEY,
+        id TEXT NOT NULL UNIQUE,
+        user_id TEXT REFERENCES users(id),
+        kind TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        title_auto INTEGER NOT NULL DEFAULT 0,
+        body_md TEXT NOT NULL DEFAULT '',
+        excerpt TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'inbox',
+        visibility TEXT NOT NULL DEFAULT 'private',
+        space_id TEXT REFERENCES spaces(id),
+        parent_id TEXT,
+        sort_order REAL NOT NULL DEFAULT 0,
+        client_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (user_id, client_id)
+      );
+      INSERT INTO notes_v3 (seq, id, user_id, kind, title, title_auto, body_md, excerpt, status, visibility,
+                            space_id, parent_id, sort_order, client_id, created_at, updated_at, version)
+        SELECT seq, id, NULL, kind, title, title_auto, body_md, excerpt, status, visibility,
+               space_id, parent_id, sort_order, client_id, created_at, updated_at, version FROM notes;
+      DROP TABLE notes;
+      ALTER TABLE notes_v3 RENAME TO notes;
+      CREATE INDEX notes_updated ON notes(user_id, updated_at DESC, id DESC);
+      CREATE INDEX notes_space_parent ON notes(user_id, space_id, parent_id, sort_order);
+      CREATE INDEX notes_status ON notes(user_id, status);
+
+      ALTER TABLE note_tags ADD COLUMN user_id TEXT REFERENCES users(id);
+      CREATE INDEX note_tags_user_tag ON note_tags(user_id, tag);
+
+      ALTER TABLE usages ADD COLUMN user_id TEXT REFERENCES users(id);
+
+      ALTER TABLE attachments ADD COLUMN user_id TEXT REFERENCES users(id);
+      CREATE INDEX attachments_user_sha ON attachments(user_id, sha256);
+
+      ALTER TABLE tokens ADD COLUMN user_id TEXT REFERENCES users(id);
+      CREATE INDEX tokens_user ON tokens(user_id, kind);
+    "#,
 ];
+
+/// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
+/// 若外键开着，DROP TABLE 会级联删除子表数据。该 PRAGMA 在事务内无效，所以在事务外切换，
+/// 并在提交前用 foreign_key_check 确认没有悬空引用。
+const FK_OFF_STEPS: &[usize] = &[2];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -141,23 +248,61 @@ pub fn current_version(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 pub fn migrate(conn: &mut Connection) -> Result<(), String> {
+    migrate_to(conn, SCHEMA_VERSION)
+}
+
+/// 迁移到指定版本（测试用它造出旧版本的数据库，正式运行一律迁移到最新）。
+pub fn migrate_to(conn: &mut Connection, target: i64) -> Result<(), String> {
     let mut v = current_version(conn).map_err(|e| e.to_string())?;
     if v > SCHEMA_VERSION {
         return Err(format!(
             "数据库 schema 版本 {v} 高于程序支持的 {SCHEMA_VERSION}，请升级程序"
         ));
     }
-    while v < SCHEMA_VERSION {
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        tx.execute_batch(MIGRATIONS[v as usize])
-            .map_err(|e| e.to_string())?;
-        tx.execute("UPDATE schema_version SET version = ?", [v + 1])
-            .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
+    while v < target.min(SCHEMA_VERSION) {
+        let step = v as usize;
+        let fk_off = FK_OFF_STEPS.contains(&step);
+        if fk_off {
+            conn.execute_batch("PRAGMA foreign_keys = OFF")
+                .map_err(|e| e.to_string())?;
+        }
+        let r = run_step(conn, step, fk_off);
+        if fk_off {
+            conn.execute_batch("PRAGMA foreign_keys = ON")
+                .map_err(|e| e.to_string())?;
+        }
+        r?;
         v += 1;
     }
+    Ok(())
+}
+
+fn run_step(conn: &mut Connection, step: usize, check_fk: bool) -> Result<(), String> {
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let fk_problems = |t: &rusqlite::Transaction| -> Result<i64, String> {
+        t.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .map_err(|e| e.to_string())
+    };
+    // 旧库里若本来就有悬空引用（正常写入不会产生），不因此拒绝升级，只要求迁移不新增
+    let before = if check_fk { fk_problems(&tx)? } else { 0 };
+    tx.execute_batch(MIGRATIONS[step])
+        .map_err(|e| format!("迁移到 v{} 失败：{e}", step + 1))?;
+    if check_fk {
+        let after = fk_problems(&tx)?;
+        if after > before {
+            return Err(format!(
+                "迁移到 v{} 后外键无效引用从 {before} 处增加到 {after} 处，已回滚",
+                step + 1
+            ));
+        }
+    }
+    tx.execute("UPDATE schema_version SET version = ?", [step as i64 + 1])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -374,6 +519,140 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    /// 单人版（v2）数据库：每张表都有数据，升级到 v3 后一行不少、子表没有被级联删除、
+    /// seq 与全文索引对得上、client_id 改为按用户唯一。
+    #[test]
+    fn upgrade_from_v2_keeps_every_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.db");
+        {
+            let mut c = open_connection(&file).unwrap();
+            migrate_to(&mut c, 2).unwrap();
+            assert_eq!(current_version(&c).unwrap(), 2);
+            c.execute_batch(
+                r#"
+                INSERT INTO spaces (id, name, created_at, updated_at) VALUES ('S1', '知识库', 't', 't');
+                INSERT INTO notes (seq, id, kind, title, body_md, status, space_id, parent_id, sort_order, client_id, created_at, updated_at, version)
+                  VALUES (10, 'F1', 'folder', '目录', '', 'filed', 'S1', NULL, 1, 'xhs-album:a', 't', 't', 1),
+                         (11, 'N1', 'clip', '标题一', '正文 alpha', 'filed', 'S1', 'F1', 1, 'xhs:1', 't', 't', 3),
+                         (12, 'N2', 'memo', '标题二', '正文 beta', 'inbox', NULL, NULL, 1, NULL, 't', 't', 1);
+                INSERT INTO note_tags (note_id, tag) VALUES ('N1', 'xhs:a'), ('N1', 't2'), ('N2', 't2');
+                INSERT INTO sources (note_id, app, url, enrich_status) VALUES ('N1', 'xhs', 'https://x', 'done');
+                INSERT INTO usages (id, note_id, project, ref, by_name, at) VALUES ('U1', 'N1', 'blog', 'a.md', 'agent', 't');
+                INSERT INTO attachments (id, note_id, sha256, mime, name, size, created_at) VALUES ('A1', 'N1', 'abc', 'image/png', 'a.png', 1, 't'),
+                                                                                              ('A2', NULL, 'def', 'image/png', 'b.png', 1, 't');
+                INSERT INTO tokens (id, name, token_hash, scopes, kind, created_at) VALUES ('T1', 'agent', 'h1', 'read,usage', 'api', 't'),
+                                                                                           ('T2', 'web', 'h2', 'read,usage,write,admin', 'session', 't');
+                INSERT INTO settings (key, value, updated_at) VALUES ('prefs.theme', '{"schema":1}', 't'), ('theme.site', 'null', 't');
+                INSERT INTO notes_fts (rowid, title, body, extra) VALUES (11, '标题一', '正文 alpha', ''), (12, '标题二', '正文 beta', '');
+                "#,
+            )
+            .unwrap();
+        }
+        let db = Db::open(&file, 1).unwrap();
+        let c = db.get().unwrap();
+        assert_eq!(current_version(&c).unwrap(), SCHEMA_VERSION);
+        let count = |t: &str| -> i64 {
+            c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        for (t, n) in [
+            ("spaces", 1),
+            ("notes", 3),
+            ("note_tags", 3),
+            ("sources", 1),
+            ("usages", 1),
+            ("attachments", 2),
+            ("tokens", 2),
+            ("settings", 2),
+            ("notes_fts", 2),
+            ("users", 0),
+        ] {
+            assert_eq!(count(t), n, "{t}");
+        }
+        // 附件仍挂在原笔记上（没有被 ON DELETE SET NULL 清空）
+        let note_id: Option<String> = c
+            .query_row("SELECT note_id FROM attachments WHERE id = 'A1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(note_id.as_deref(), Some("N1"));
+        // seq 保留，全文索引仍能连上笔记
+        let hit: String = c
+            .query_row(
+                "SELECT n.id FROM notes_fts JOIN notes n ON n.seq = notes_fts.rowid WHERE notes_fts MATCH 'alpha'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(hit, "N1");
+        // 字段值原样保留
+        let (v, parent, cid): (i64, Option<String>, Option<String>) = c
+            .query_row(
+                "SELECT version, parent_id, client_id FROM notes WHERE id = 'N1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (v, parent.as_deref(), cid.as_deref()),
+            (3, Some("F1"), Some("xhs:1"))
+        );
+        // 全部无主
+        for t in [
+            "spaces",
+            "notes",
+            "note_tags",
+            "usages",
+            "attachments",
+            "tokens",
+        ] {
+            let n: i64 = c
+                .query_row(
+                    &format!("SELECT count(*) FROM {t} WHERE user_id IS NOT NULL"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 0, "{t}");
+        }
+        // 外键仍然开着，且没有悬空引用
+        let fk: i64 = c
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(fk, 1);
+        let bad: i64 = c
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(bad, 0);
+        // client_id 按用户唯一：两个用户可以用同一个 client_id，同一用户不行
+        c.execute_batch(
+            "INSERT INTO users (id, email, password_hash, created_at) VALUES ('UA', 'a@x.co', 'h', 't'), ('UB', 'b@x.co', 'h', 't');
+             INSERT INTO notes (id, user_id, kind, client_id, created_at, updated_at) VALUES ('X1', 'UA', 'memo', 'same', 't', 't');
+             INSERT INTO notes (id, user_id, kind, client_id, created_at, updated_at) VALUES ('X2', 'UB', 'memo', 'same', 't', 't');",
+        )
+        .unwrap();
+        assert!(
+            c.execute(
+                "INSERT INTO notes (id, user_id, kind, client_id, created_at, updated_at) VALUES ('X3', 'UA', 'memo', 'same', 't', 't')",
+                [],
+            )
+            .is_err()
+        );
+        // 删除笔记仍会级联删除标签与来源（外键定义随新表保留）
+        c.execute("DELETE FROM notes WHERE id = 'N2'", []).unwrap();
+        let n: i64 = c
+            .query_row(
+                "SELECT count(*) FROM note_tags WHERE note_id = 'N2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 0);
     }
 
     #[test]

@@ -226,18 +226,19 @@ async fn root_base_path() {
 const SAMPLE: &str = "# 小红书收藏分类清单\n\n说明文字，- 不是列表 <!--999-->\n\n## 大模型\n\n- 手推 KV Cache｜大模型的省钱神器 <!--16-->\n- 最生动直观的大模型KV Cache介绍 <!--81-->\n\n## 旅游\n\n- 云南七日游 <!--200-->\n";
 
 fn store() -> Store {
-    Store::new(Arc::new(|id: &str| id.to_string()))
+    Store::new(Arc::new(|_uid: &str, id: &str| id.to_string()))
 }
 
 #[tokio::test]
 async fn import_idempotent_searchable_in_tree() {
     let env = TestEnv::new(Opts::default()).await;
-    let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), SAMPLE).unwrap();
+    let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, SAMPLE).unwrap();
     assert!(r1.space_created);
     assert_eq!((r1.folders_created, r1.notes_created), (2, 3));
     let r2 = import_xhs(
         &store(),
         &mut env.st.db.get().unwrap(),
+        &env.uid,
         &format!("{SAMPLE}\n- 新增一条 <!--201-->\n"),
     )
     .unwrap();
@@ -305,9 +306,9 @@ async fn real_list_14_albums_300_notes_second_run_zero() {
         return;
     };
     let env = TestEnv::new(Opts::default()).await;
-    let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &md).unwrap();
+    let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, &md).unwrap();
     assert_eq!((r1.folders_created, r1.notes_created), (14, 300));
-    let r2 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &md).unwrap();
+    let r2 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, &md).unwrap();
     assert_eq!(
         (r2.folders_created, r2.notes_created, r2.notes_skipped),
         (0, 0, 300)

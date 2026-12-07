@@ -1,10 +1,9 @@
-//! scope、登录、限速、CORS（对应 Node 版 auth.test.ts）。
+//! scope、令牌、CORS（对应 Node 版 auth.test.ts）。登录、注册等账号接口见 accounts.rs。
 
 mod common;
 use common::*;
-use note_server::auth::{RateLimiter, create_token, hash_password, revoke_token};
+use note_server::auth::{create_token, revoke_token};
 use serde_json::json;
-use std::sync::Arc;
 
 fn tok(t: Option<&str>) -> Option<Option<&str>> {
     Some(t)
@@ -162,7 +161,7 @@ async fn scopes_401_403_admin_all() {
     // 吊销后失效；数据库里只存哈希
     let (tid, ttoken, hash) = {
         let c = env.st.db.get().unwrap();
-        let t = create_token(&c, "tmp", &["read".into()], "api", None).unwrap();
+        let t = create_token(&c, &env.uid, "tmp", &["read".into()], "api", None).unwrap();
         let hash: String = c
             .query_row("SELECT token_hash FROM tokens WHERE id = ?", [&t.id], |r| {
                 r.get(0)
@@ -184,7 +183,7 @@ async fn scopes_401_403_admin_all() {
     // 过期令牌
     let expired = {
         let c = env.st.db.get().unwrap();
-        let t = create_token(&c, "old", &["read".into()], "session", Some(1)).unwrap();
+        let t = create_token(&c, &env.uid, "old", &["read".into()], "session", Some(1)).unwrap();
         c.execute(
             "UPDATE tokens SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = ?",
             [&t.id],
@@ -193,172 +192,6 @@ async fn scopes_401_403_admin_all() {
         t.token
     };
     assert_eq!(r("GET", "/notes".into(), Some(expired), None).await, 401);
-}
-
-#[tokio::test]
-async fn login_session_401_and_rate_limit_429() {
-    let hash = hash_password("pw").unwrap();
-    let env = TestEnv::new(Opts {
-        password_hash: Some(hash),
-        limiter: Some(Arc::new(RateLimiter::new(3, 60_000))),
-        ..Default::default()
-    })
-    .await;
-    let login = |pw: &'static str, headers: Vec<(&'static str, String)>| {
-        let env = &env;
-        async move {
-            env.req_with(
-                "POST",
-                "/auth/login",
-                ReqOpts {
-                    token: Some(None),
-                    json: Some(json!({"password": pw})),
-                    headers,
-                    ..Default::default()
-                },
-            )
-            .await
-        }
-    };
-    let ok = login("pw", vec![]).await;
-    assert_eq!(ok.status, 200);
-    assert_eq!(
-        ok.data["scopes"],
-        json!(["read", "usage", "write", "admin"])
-    );
-    assert!(ok.data["expires_at"].as_str().unwrap().ends_with('Z'));
-    let session = ok.data["token"].as_str().unwrap().to_string();
-    assert!(session.starts_with("note_"));
-    let s = env
-        .req_with(
-            "GET",
-            "/notes",
-            ReqOpts {
-                token: Some(Some(&session)),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(s.status, 200);
-    let name: String = env
-        .st
-        .db
-        .get()
-        .unwrap()
-        .query_row("SELECT name FROM tokens WHERE kind = 'session'", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(name, "web 登录 127.0.0.1");
-
-    let ip_a = || vec![("x-real-ip", "203.0.113.9".to_string())];
-    for _ in 0..3 {
-        let r = login("bad", ip_a()).await;
-        assert_eq!(r.status, 401);
-        assert_eq!(r.data["error"]["code"], "invalid_password");
-    }
-    let limited = login("pw", ip_a()).await;
-    assert_eq!(limited.status, 429);
-    assert_eq!(limited.data["error"]["code"], "rate_limited");
-    assert!(
-        limited
-            .header("retry-after")
-            .unwrap()
-            .parse::<i64>()
-            .unwrap()
-            > 0
-    );
-    let mut h = ip_a();
-    h.push(("origin", "http://localhost".into()));
-    let limited_cors = login("pw", h).await;
-    assert_eq!(limited_cors.status, 429);
-    assert_eq!(
-        limited_cors
-            .header("access-control-allow-origin")
-            .as_deref(),
-        Some("http://localhost")
-    );
-    // 其他 IP 不受影响（X-Forwarded-For 取第一个）
-    assert_eq!(
-        login(
-            "pw",
-            vec![("x-forwarded-for", "198.51.100.7, 10.0.0.1".into())]
-        )
-        .await
-        .status,
-        200
-    );
-    // 空密码、非 JSON
-    assert_eq!(
-        login("", vec![("x-real-ip", "198.51.100.8".into())])
-            .await
-            .status,
-        401
-    );
-    let bad = env
-        .req_with(
-            "POST",
-            "/auth/login",
-            ReqOpts {
-                token: Some(None),
-                body: Some(b"[1]".to_vec()),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(bad.status, 400);
-
-    let no_pw = TestEnv::new(Opts::default()).await;
-    let r = no_pw
-        .req_with(
-            "POST",
-            "/auth/login",
-            ReqOpts {
-                token: Some(None),
-                json: Some(json!({"password": "x"})),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(r.status, 501);
-    assert_eq!(r.data["error"]["code"], "login_disabled");
-}
-
-/// Node 版生成的哈希（`node src/admin.ts password hash`，密码 node-generated-密码），Rust 版必须能校验。
-#[tokio::test]
-async fn login_with_node_generated_hash() {
-    let node_hash = include_str!("fixtures/node-password-hash.txt")
-        .trim()
-        .to_string();
-    let env = TestEnv::new(Opts {
-        password_hash: Some(node_hash),
-        ..Default::default()
-    })
-    .await;
-    let ok = env
-        .req_with(
-            "POST",
-            "/auth/login",
-            ReqOpts {
-                token: Some(None),
-                json: Some(json!({"password": "node-generated-密码"})),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(ok.status, 200, "{}", ok.text);
-    let bad = env
-        .req_with(
-            "POST",
-            "/auth/login",
-            ReqOpts {
-                token: Some(None),
-                json: Some(json!({"password": "wrong"})),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(bad.status, 401);
 }
 
 #[tokio::test]
@@ -477,25 +310,26 @@ async fn cors_allowed_origins_and_errors() {
         r404.header("access-control-allow-origin").as_deref(),
         Some(o)
     );
-    // 413（按 Content-Length 判断，在认证之前）
-    let big = vec![b'a'; note_server::app::BODY_LIMIT + 1];
-    let r413 = env
-        .req_with(
-            "POST",
-            "/notes",
-            ReqOpts {
-                token: Some(None),
-                headers: with_origin(o),
-                body: Some(big),
-                ..Default::default()
-            },
-        )
-        .await;
-    assert_eq!(r413.status, 413);
-    assert_eq!(r413.data["error"]["code"], "payload_too_large");
-    assert_eq!(
-        r413.header("access-control-allow-origin").as_deref(),
-        Some(o)
+    // 413（按 Content-Length 判断，在认证之前）。只发请求头：服务端不读请求体就回 413，
+    // 若真的上传 10 MB，客户端写请求体时可能被连接重置（与时序有关的偶发失败）。
+    let raw = {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut sock = tokio::net::TcpStream::connect(env.addr).await.unwrap();
+        let req = format!(
+            "POST /note/api/v1/notes HTTP/1.1\r\nHost: x\r\nOrigin: {o}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            note_server::app::BODY_LIMIT + 1
+        );
+        sock.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        let _ = sock.read_to_end(&mut buf).await;
+        String::from_utf8_lossy(&buf).to_string()
+    };
+    assert!(raw.starts_with("HTTP/1.1 413"), "{raw}");
+    assert!(raw.contains("payload_too_large"), "{raw}");
+    assert!(
+        raw.to_ascii_lowercase()
+            .contains(&format!("access-control-allow-origin: {o}")),
+        "{raw}"
     );
     let evil = env
         .req_with(

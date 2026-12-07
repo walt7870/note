@@ -27,7 +27,11 @@ pub struct Config {
     /// 例如 `/note`，空字符串表示挂在根路径
     pub base_path: String,
     pub data_dir: PathBuf,
-    pub password_hash: Option<String>,
+    /// 设置了已废弃的 NOTE_PASSWORD_HASH（只用于启动时提示，不再参与登录）
+    pub legacy_password_hash: bool,
+    /// 邮件里链接的前缀（NOTE_PUBLIC_URL），以 `/` 结尾
+    pub public_url: Option<String>,
+    pub mail: crate::mail::MailConfig,
     pub cors_origins: Vec<String>,
     pub web_dist: PathBuf,
     pub signing_secret: String,
@@ -155,6 +159,24 @@ pub fn web_dist_from(env: &EnvSource) -> PathBuf {
     beside_exe.unwrap_or_else(|| absolute(Path::new("web/dist")))
 }
 
+/// NOTE_PUBLIC_URL：必须是 http(s) 地址，统一以 `/` 结尾。
+pub fn normalize_public_url(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = raw.map(crate::jsutil::js_trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let u = url::Url::parse(raw).map_err(|_| format!("NOTE_PUBLIC_URL 无效：{raw}"))?;
+    if !matches!(u.scheme(), "http" | "https") || u.query().is_some() || u.fragment().is_some() {
+        return Err(format!(
+            "NOTE_PUBLIC_URL 必须是不带查询参数和 # 的 http(s) 地址：{raw}"
+        ));
+    }
+    let mut s = u.to_string();
+    if !s.ends_with('/') {
+        s.push('/');
+    }
+    Ok(Some(s))
+}
+
 pub fn load_config(env: &EnvSource) -> std::io::Result<Config> {
     let data_dir = data_dir_from(env);
     std::fs::create_dir_all(&data_dir)?;
@@ -176,10 +198,12 @@ pub fn load_config(env: &EnvSource) -> std::io::Result<Config> {
         base_path: normalize_base_path(env.get("BASE_PATH").as_deref()),
         signing_secret: load_signing_secret(&data_dir, env.get("NOTE_SIGNING_SECRET").as_deref())?,
         data_dir,
-        password_hash: env
+        legacy_password_hash: env
             .get("NOTE_PASSWORD_HASH")
-            .map(|s| crate::jsutil::js_trim(&s).to_string())
-            .filter(|s| !s.is_empty()),
+            .is_some_and(|s| !crate::jsutil::js_trim(&s).is_empty()),
+        public_url: normalize_public_url(env.non_empty("NOTE_PUBLIC_URL").as_deref())
+            .map_err(std::io::Error::other)?,
+        mail: crate::mail::mail_config_from(env).map_err(std::io::Error::other)?,
         cors_origins: origins,
         web_dist: web_dist_from(env),
         version: VERSION.to_string(),
@@ -197,5 +221,16 @@ mod tests {
         assert_eq!(normalize_base_path(Some("")), "");
         assert_eq!(normalize_base_path(Some("note/")), "/note");
         assert_eq!(normalize_base_path(Some(" /a/b// ")), "/a/b");
+    }
+
+    #[test]
+    fn public_url() {
+        assert_eq!(normalize_public_url(None).unwrap(), None);
+        assert_eq!(
+            normalize_public_url(Some("https://www.example.com/note")).unwrap(),
+            Some("https://www.example.com/note/".into())
+        );
+        assert!(normalize_public_url(Some("ftp://x/")).is_err());
+        assert!(normalize_public_url(Some("https://x/#/a")).is_err());
     }
 }

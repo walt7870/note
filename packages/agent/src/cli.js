@@ -12,8 +12,9 @@ export const VERSION = '0.1.0';
 const HELP = `note —— 个人笔记命令行（API 客户端）
 
 用法：
-  note login [--base-url <url>] [--no-verify]   交互式写入 ~/.config/note/config.json；令牌从标准输入读取，不回显
-  note status [--json]                           显示服务地址、令牌（掩码）与连通性
+  note login [--base-url <url>] [--no-verify]   交互式写入 ~/.config/note/config.json；令牌从标准输入读取，不回显。
+                                                 令牌在网页「设置 → API 令牌」创建（建议只勾 read、usage），只显示一次
+  note status [--json]                           显示服务地址、令牌（掩码）、当前用户邮箱与连通性
   note search <关键词> [--tag <t>]... [--kind memo|clip|doc] [--space <名称或id|none>] [--limit N] [--json]
   note get <id> [--json | --md]                  读取一条笔记
   note add <文本|-> [--tag <t>]... [--title <标题>] [--json]
@@ -112,6 +113,16 @@ function intOpt(v, def, max) {
   return Math.min(n, max);
 }
 
+/** 当前令牌所属用户的邮箱；旧版服务端没有 /me 时返回 null。 */
+async function whoami(client) {
+  try {
+    const me = await client.me();
+    return me?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function spaceNameMap(client) {
   try {
     const spaces = await client.listSpaces();
@@ -181,6 +192,7 @@ const COMMANDS = {
       let baseUrl = ctx.values['base-url'] || io.env.NOTE_BASE_URL || current.base_url || DEFAULT_BASE_URL;
       let token;
       if (io.stdin.isTTY && io.stdin.setRawMode) {
+        io.stderr.write('令牌在网页「设置 → API 令牌」创建（每个账号各自的令牌，只能访问自己的笔记）。\n');
         if (!ctx.values['base-url']) {
           const input = await readTtyLine(io.stdin, io.stderr, `服务地址（回车使用 ${baseUrl}）：`, true);
           if (input.trim()) baseUrl = input.trim();
@@ -193,11 +205,14 @@ const COMMANDS = {
       baseUrl = normalizeBaseUrl(baseUrl);
       if (!/^https?:\/\//.test(baseUrl)) throw new UsageError(`服务地址必须以 http:// 或 https:// 开头：${baseUrl}`);
       let verifyNote = '未校验（--no-verify）';
+      /** @type {string|null} */
+      let email = null;
       if (!ctx.values['no-verify']) {
         const client = new NoteClient({ baseUrl, token, userAgent: `note-cli/${VERSION}`, ...(io.fetch ? { fetch: io.fetch } : {}) });
         try {
           await client.listNotes({ limit: 1 });
-          verifyNote = '令牌有效（read 可用）';
+          email = await whoami(client);
+          verifyNote = email ? `令牌有效（read 可用，用户 ${email}）` : '令牌有效（read 可用）';
         } catch (e) {
           if (e instanceof NoteApiError && e.status === 401) throw new NoteApiError('令牌被服务端拒绝（401），未保存。请确认令牌和服务地址', { status: 401 });
           if (e instanceof NoteApiError && e.status === 403) verifyNote = '令牌可用但没有 read scope';
@@ -205,7 +220,7 @@ const COMMANDS = {
         }
       }
       const p = writeConfigFile({ base_url: baseUrl, token }, io.env);
-      const result = { config_path: p, base_url: baseUrl, token: maskToken(token), verify: verifyNote };
+      const result = { config_path: p, base_url: baseUrl, token: maskToken(token), user: email, verify: verifyNote };
       if (ctx.values.json) return ctx.json(result);
       ctx.out(`已保存到 ${p}（权限 600）\n服务地址：${baseUrl}\n令牌：${result.token}\n校验：${verifyNote}`);
       if (io.env.NOTE_TOKEN || io.env.NOTE_BASE_URL) ctx.out('提示：当前设置了环境变量 NOTE_TOKEN/NOTE_BASE_URL，它们优先于配置文件');
@@ -226,6 +241,7 @@ const COMMANDS = {
         config_permission_warning: checkConfigPermissions(ctx.io.env),
         server: /** @type {any} */ (null),
         auth: /** @type {string} */ ('未检查'),
+        user: /** @type {string|null} */ (null),
       };
       try {
         result.server = await client.health();
@@ -236,11 +252,12 @@ const COMMANDS = {
         try {
           await client.listNotes({ limit: 1 });
           result.auth = '令牌有效（read 可用）';
+          result.user = await whoami(client);
         } catch (e) {
           result.auth = /** @type {Error} */ (e).message;
         }
       } else if (!cfg.token) {
-        result.auth = '未配置令牌，运行 note login';
+        result.auth = '未配置令牌：在网页「设置 → API 令牌」创建后运行 note login';
       }
       if (ctx.values.json) return ctx.json(result);
       const src = { env: '环境变量', config: '配置文件', default: '默认值' };
@@ -252,6 +269,7 @@ const COMMANDS = {
           ...(result.config_permission_warning ? [`警告：${result.config_permission_warning}`] : []),
           `服务端：${result.server?.ok ? `正常（版本 ${result.server.version ?? '未知'}）` : `不可用：${result.server?.error ?? '未知'}`}`,
           `认证：${result.auth}`,
+          ...(result.user ? [`当前用户：${result.user}`] : []),
         ].join('\n')
       );
     },

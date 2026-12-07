@@ -13,6 +13,7 @@ use crate::errors::ApiResult;
 use crate::jsutil::{iso, now_iso, now_ms, parse_iso_ms};
 use crate::types::SCOPES;
 use crate::ulid::ulid;
+use crate::users::User;
 
 /// scrypt 计算允许的最大内存（与 Node 版 maxmem 相同）。
 const SCRYPT_MAXMEM: u64 = 256 * 1024 * 1024;
@@ -49,7 +50,7 @@ fn scrypt_raw(
     scrypt::scrypt(password, salt, &params, out).map_err(|e| e.to_string())
 }
 
-/// 生成可放进 NOTE_PASSWORD_HASH 的字符串：scrypt$N$r$p$盐$哈希（base64url）。
+/// 生成密码哈希：scrypt$N$r$p$盐$哈希（base64url），保存在 users.password_hash。
 pub fn hash_password(password: &str) -> Result<String, String> {
     let (n, r, p) = (32768u64, 8u32, 1u32);
     let mut salt = [0u8; 16];
@@ -89,6 +90,18 @@ pub fn verify_password(password: &str, stored: &str) -> bool {
     key.ct_eq(&expected).into()
 }
 
+/// 账号不存在（或已停用）时用来做一次等价 scrypt 的哈希，使登录响应时间与账号存在时一致。
+/// 参数与 `hash_password` 相同；首次使用时生成（服务启动时会预先生成）。
+pub fn dummy_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| {
+        hash_password("dummy-password-for-timing").unwrap_or_else(|_| {
+            // 生成失败时退回固定值（同样的参数，盐为全零）
+            "scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into()
+        })
+    })
+}
+
 pub fn sha256_hex(s: &str) -> String {
     let d = Sha256::digest(s.as_bytes());
     d.iter().map(|b| format!("{b:02x}")).collect()
@@ -126,6 +139,7 @@ pub struct TokenRecord {
     pub expires_at: Option<String>,
     pub last_used_at: Option<String>,
     pub revoked_at: Option<String>,
+    pub user_id: Option<String>,
 }
 
 fn record_from_row(r: &rusqlite::Row) -> rusqlite::Result<TokenRecord> {
@@ -143,10 +157,35 @@ fn record_from_row(r: &rusqlite::Row) -> rusqlite::Result<TokenRecord> {
         expires_at: r.get(5)?,
         last_used_at: r.get(6)?,
         revoked_at: r.get(7)?,
+        user_id: r.get(8)?,
     })
 }
 
-const TOKEN_COLS: &str = "id, name, scopes, kind, created_at, expires_at, last_used_at, revoked_at";
+const TOKEN_COLS: &str = "t.id, t.name, t.scopes, t.kind, t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.user_id";
+
+impl TokenRecord {
+    pub fn is_live(&self, now: i64) -> bool {
+        self.revoked_at.is_none()
+            && !self
+                .expires_at
+                .as_deref()
+                .and_then(parse_iso_ms)
+                .is_some_and(|e| e < now)
+    }
+
+    /// `GET /me/tokens` 的条目（不含令牌值）。
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "id": self.id,
+            "name": self.name,
+            "scopes": self.scopes,
+            "kind": self.kind,
+            "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "last_used_at": self.last_used_at,
+        })
+    }
+}
 
 pub struct CreatedToken {
     pub id: String,
@@ -155,8 +194,10 @@ pub struct CreatedToken {
     pub expires_at: Option<String>,
 }
 
+/// 为某用户签发令牌。数据库只存 SHA-256，令牌值只返回这一次。
 pub fn create_token(
     c: &Connection,
+    user_id: &str,
     name: &str,
     scopes: &[String],
     kind: &str,
@@ -168,8 +209,8 @@ pub fn create_token(
     let token = format!("note_{}", URL_SAFE_NO_PAD.encode(bytes));
     let expires = ttl_days.map(|d| iso(chrono::Utc::now() + chrono::Duration::days(d)));
     c.execute(
-        "INSERT INTO tokens (id, name, token_hash, scopes, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        params![id, name, sha256_hex(&token), scopes.join(","), kind, now_iso(), expires],
+        "INSERT INTO tokens (id, name, token_hash, scopes, kind, created_at, expires_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params![id, name, sha256_hex(&token), scopes.join(","), kind, now_iso(), expires, user_id],
     )?;
     Ok(CreatedToken {
         id,
@@ -179,26 +220,60 @@ pub fn create_token(
     })
 }
 
-pub fn verify_token(c: &Connection, token: &str) -> ApiResult<Option<TokenRecord>> {
-    if token.is_empty() {
+/// 认证结果：令牌、所属用户、实际生效的 scope。
+#[derive(Debug, Clone)]
+pub struct AuthContext {
+    pub token: TokenRecord,
+    pub user: User,
+    /// 令牌上的 admin scope 只在用户当前角色为 admin 时生效（降级后旧会话随即失去管理权限）。
+    pub scopes: Vec<String>,
+}
+
+impl AuthContext {
+    pub fn uid(&self) -> &str {
+        &self.user.id
+    }
+}
+
+/// 校验令牌：存在、未吊销、未过期，且归属一个状态为 active 的用户。无主令牌（单人版遗留、尚未认领）一律无效。
+pub fn verify_token(c: &Connection, token: &str) -> ApiResult<Option<AuthContext>> {
+    if token.is_empty() || token.len() > 200 {
         return Ok(None);
     }
     let row = c
         .query_row(
-            &format!("SELECT {TOKEN_COLS} FROM tokens WHERE token_hash = ?"),
+            &format!(
+                "SELECT {TOKEN_COLS}, {} FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?",
+                crate::users::USER_COLS
+                    .split(", ")
+                    .map(|col| format!("u.{col}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             [sha256_hex(token)],
-            record_from_row,
+            |r| {
+                let rec = record_from_row(r)?;
+                let user = User {
+                    id: r.get(9)?,
+                    email: r.get(10)?,
+                    password_hash: r.get(11)?,
+                    display_name: r.get(12)?,
+                    role: r.get(13)?,
+                    status: r.get(14)?,
+                    email_verified_at: r.get(15)?,
+                    created_at: r.get(16)?,
+                    last_login_at: r.get(17)?,
+                };
+                Ok((rec, user))
+            },
         )
         .optional()?;
-    let Some(rec) = row else { return Ok(None) };
-    if rec.revoked_at.is_some() {
+    let Some((rec, user)) = row else {
         return Ok(None);
-    }
+    };
     let now = now_ms();
-    if let Some(exp) = rec.expires_at.as_deref().and_then(parse_iso_ms) {
-        if exp < now {
-            return Ok(None);
-        }
+    if !rec.is_live(now) || !user.is_active() {
+        return Ok(None);
     }
     // 每分钟最多记录一次最近使用时间，减少写入
     let stale = match rec.last_used_at.as_deref().and_then(parse_iso_ms) {
@@ -211,17 +286,41 @@ pub fn verify_token(c: &Connection, token: &str) -> ApiResult<Option<TokenRecord
             params![now_iso(), rec.id],
         )?;
     }
-    Ok(Some(rec))
+    let scopes = rec
+        .scopes
+        .iter()
+        .filter(|s| s.as_str() != "admin" || user.is_admin())
+        .cloned()
+        .collect();
+    Ok(Some(AuthContext {
+        token: rec,
+        user,
+        scopes,
+    }))
 }
 
-pub fn list_tokens(c: &Connection) -> ApiResult<Vec<TokenRecord>> {
+/// 全部令牌及其所属用户邮箱（管理命令用）。
+pub fn list_tokens(c: &Connection) -> ApiResult<Vec<(TokenRecord, Option<String>)>> {
     Ok(c.prepare(&format!(
-        "SELECT {TOKEN_COLS} FROM tokens ORDER BY created_at"
+        "SELECT {TOKEN_COLS}, u.email FROM tokens t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.created_at"
     ))?
-    .query_map([], record_from_row)?
+    .query_map([], |r| Ok((record_from_row(r)?, r.get(9)?)))?
     .collect::<Result<_, _>>()?)
 }
 
+/// 某用户未吊销、未过期的长期令牌（kind = api）。
+pub fn list_user_api_tokens(c: &Connection, uid: &str) -> ApiResult<Vec<TokenRecord>> {
+    let now = now_ms();
+    let all: Vec<TokenRecord> = c
+        .prepare(&format!(
+            "SELECT {TOKEN_COLS} FROM tokens t WHERE t.user_id = ? AND t.kind = 'api' AND t.revoked_at IS NULL ORDER BY t.created_at, t.id"
+        ))?
+        .query_map([uid], record_from_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(all.into_iter().filter(|t| t.is_live(now)).collect())
+}
+
+/// 管理命令：按 id 吊销任意令牌。
 pub fn revoke_token(c: &Connection, id: &str) -> ApiResult<bool> {
     let n = c.execute(
         "UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
@@ -230,7 +329,21 @@ pub fn revoke_token(c: &Connection, id: &str) -> ApiResult<bool> {
     Ok(n > 0)
 }
 
-/// 按键（IP）限速：窗口内失败次数达到上限后拒绝。进程内存保存，访问时顺带清理。
+/// 吊销属于 uid 的令牌；`kind` 为 Some 时还要求类型匹配。别人的令牌视为不存在。
+pub fn revoke_user_token(
+    c: &Connection,
+    uid: &str,
+    id: &str,
+    kind: Option<&str>,
+) -> ApiResult<bool> {
+    let n = c.execute(
+        "UPDATE tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND (? IS NULL OR kind = ?)",
+        params![now_iso(), id, uid, kind, kind],
+    )?;
+    Ok(n > 0)
+}
+
+/// 按键（IP 或账号）限速：窗口内记录次数达到上限后拒绝。进程内存保存，访问时顺带清理。
 pub struct RateLimiter {
     limit: usize,
     window_ms: i64,
@@ -291,6 +404,19 @@ impl RateLimiter {
 
     pub fn record(&self, key: &str) {
         self.record_at(key, now_ms())
+    }
+
+    /// 配额内则记一次并返回 true，否则返回 false（用于发信等「每次都计数」的场景）。
+    pub fn try_take(&self, key: &str) -> bool {
+        let now = now_ms();
+        {
+            let mut map = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+            if Self::recent(&mut map, key, now, self.window_ms).len() >= self.limit {
+                return false;
+            }
+        }
+        self.record_at(key, now);
+        true
     }
 }
 

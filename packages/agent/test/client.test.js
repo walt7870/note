@@ -44,7 +44,7 @@ test('401 / 403 / 404 / 非 JSON / 连接失败 给出中文提示且不含令�
   const bad = client('tok-bad-secret-9999');
   await assert.rejects(bad.listSpaces(), (e) => e instanceof NoteApiError && e.status === 401 && /note login/.test(e.message) && !e.message.includes('tok-bad-secret'));
   await assert.rejects(client('tok-read-only-0002').recordUsage('N1', { project: 'blog', ref: 'x' }), (e) => e.status === 403 && /`usage` scope/.test(e.message));
-  await assert.rejects(client().createNote({ kind: 'memo', body_md: 'x' }), (e) => e.status === 403 && /`write` scope/.test(e.message));
+  await assert.rejects(client().createNote({ kind: 'memo', body_md: 'x' }), (e) => e.status === 403 && /`write` scope/.test(e.message) && /设置 → API 令牌/.test(e.message));
   await assert.rejects(client().getNote('NOPE'), (e) => e.status === 404);
   await assert.rejects(client().request('GET', '/boom'), (e) => e.status === 502 && /服务暂不可用/.test(e.message));
   const dead = new NoteClient({ baseUrl: 'http://127.0.0.1:9/note/api/v1', token: 'tok-secret-zzz', timeoutMs: 2000 });
@@ -71,4 +71,9 @@ test('parseSince', () => {
   assert.equal(parseSince('2026-11-01', now), '2026-11-01T00:00:00.000Z');
   assert.equal(parseSince(undefined), undefined);
   assert.throws(() => parseSince('昨天'), /无法识别/);
+});
+
+test('me：令牌即用户', async () => {
+  assert.equal((await client().me()).email, 'me@example.com');
+  assert.equal((await client('tok-write-all-0003').me()).email, 'other@example.com');
 });
