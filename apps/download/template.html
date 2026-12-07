@@ -7,7 +7,7 @@
 <meta name="theme-color" content="{{THEME_COLOR_LIGHT}}" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="{{THEME_COLOR_DARK}}" media="(prefers-color-scheme: dark)">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="下载笔记：Android 手机和平板、Windows 电脑，或在浏览器中直接使用。">
+<meta name="description" content="下载笔记：Android 手机和平板、Windows 电脑、Chrome 和 Edge 浏览器扩展「笔记剪藏」，或在浏览器中直接使用。">
 <title>下载笔记</title>
 <link rel="icon" href="{{FAVICON}}">
 <style>
@@ -69,7 +69,8 @@ code { font-family: var(--mono); }
   transition: border-color var(--fast) var(--ease);
 }
 .pkg-h { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--text-2); }
-.pkg-h h2 { font-size: var(--read-size); color: var(--text); }
+.pkg-h h2 { font-size: var(--read-size); color: var(--text); min-width: 0; }
+.pkg-desc { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-s); line-height: 1.6; }
 .chip {
   display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: var(--r-s);
   background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap;
@@ -147,6 +148,8 @@ details[open] > summary::before { transform: rotate(45deg); }
 .more summary { min-height: var(--tap); width: fit-content; }
 .more summary:hover { color: var(--text); }
 .more > .hash:first-of-type { margin-top: 0; }
+.more-body { margin: 0 0 8px; line-height: 1.6; }
+.more-body b { color: var(--text); font-weight: 500; }
 
 .alt-src { display: flex; gap: 8px; align-items: flex-start; margin: 16px 0 0; color: var(--text-3); font-size: var(--fs-s); }
 .alt-src .ic { margin-top: 1px; }
@@ -218,6 +221,14 @@ footer { margin-top: 32px; color: var(--text-3); font-size: var(--fs-xs); }
     <div><p>Windows 10 和 11 一般已自带 Microsoft Edge WebView2 运行时。如果提示缺少，安装程序会尝试联网安装；没有网络时，可在微软官网搜索「WebView2 运行时」下载安装后重试。</p></div>
   </details>
   <details>
+    <summary>浏览器扩展提示「无法加载」或「清单错误」</summary>
+    <div>
+      <p>常见提示有「清单文件缺失或不可读取」「无法加载扩展程序」「Manifest file is missing or unreadable」。多数是选错了文件夹：要先把压缩包<strong>解压</strong>，再选解压出的 <code>note-clipper</code> 文件夹，也就是直接包含 <code>manifest.json</code> 的那一层；不能选压缩包本身，也不能选它外面那层文件夹。</p>
+      <p>如果提示版本过低，把 Chrome 或 Edge 更新到卡片上写的版本以上。提示文件损坏或解析失败时，重新下载压缩包，核对 SHA-256 后再解压，不要改动里面的文件。</p>
+      <p>已经装好的扩展突然报错，通常是文件夹被移动或删除了：把 <code>note-clipper</code> 放回原来的位置后点「重新加载」，或者重新「加载已解压的扩展程序」。扩展 ID 固定，设置仍在。</p>
+    </div>
+  </details>
+  <details>
     <summary>怎么确认下载的文件完整、没被改过</summary>
     <div>
       <p>把文件的 SHA-256 与本页卡片上的值对比，完全一致即可。</p>
@@ -241,6 +252,8 @@ footer { margin-top: 32px; color: var(--text-3); font-size: var(--fs-xs); }
   var ua = navigator.userAgent;
   var inApp = /MicroMessenger|\bQQ\/|Lark|Feishu|DingTalk|Weibo|AlipayClient|aweme|NewsArticle/i.test(ua);
   var platform = /Android/i.test(ua) && !/OpenHarmony/i.test(ua) ? 'android' : /Windows NT/i.test(ua) ? 'windows' : 'web';
+  // 电脑版 Chrome / Edge 能装浏览器扩展；手机、平板和应用内浏览器不能
+  var extOk = !inApp && /(?:Chrome|Chromium|Edg)\/\d/.test(ua) && !/Android|Mobile|iPhone|iPad|OpenHarmony|OPR\//i.test(ua);
   if (inApp) document.getElementById('inapp').hidden = false;
   if (platform === 'android') doc.classList.add('is-android');
   var main = document.getElementById('main');
@@ -254,6 +267,12 @@ footer { margin-top: 32px; color: var(--text-3); font-size: var(--fs-xs); }
     if (match) {
       match.classList.add('is-match');
       match.parentNode.insertBefore(match, match.parentNode.firstChild);
+    }
+    // 浏览器扩展单独判断，与设备卡片同时高亮，排在它后面
+    var ext = main.querySelector('.pkg[data-platform="extension"]');
+    if (ext && extOk) {
+      ext.classList.add('is-match');
+      if (match) match.parentNode.insertBefore(ext, match.nextSibling);
     }
   }
   function label(btn, text) {

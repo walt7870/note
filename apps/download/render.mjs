@@ -31,7 +31,8 @@ export function renderMain(m, qr) {
     monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
     link: '<path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/>',
     ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
-    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    puzzle: '<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>'
   };
   function ic(name, s) {
     s = s || 18;
@@ -76,6 +77,11 @@ export function renderMain(m, qr) {
     return steps([first, '打开后用网页端的同一账号登录。']);
   }
   var match = '<span class="chip rec match-tag">适合这台设备</span>';
+  // 浏览器扩展支持的浏览器，例如「Chrome 或 Edge 116 及以上」
+  function extBrowsers(e) {
+    var min = /^\d+$/.test(String(e.min_chrome || '')) ? ' ' + e.min_chrome + ' 及以上' : '';
+    return '电脑版 Chrome 或 Edge' + min;
+  }
 
   var v = esc(m.version);
   var webUrl = /^https:\/\//.test(m.web_url || '') ? m.web_url : 'https://www.niuwancheng.cn/note/';
@@ -117,6 +123,30 @@ export function renderMain(m, qr) {
       '</section>'
     );
   }
+  // 浏览器扩展卡片排在网页版之后；页面脚本识别为电脑版 Chrome / Edge 时另行高亮
+  var extCard = '';
+  if (m.extension && safeFile(m.extension.file)) {
+    var e = m.extension;
+    extCard =
+      '<section class="pkg" data-platform="extension" aria-labelledby="pkg-ext">' +
+        '<div class="pkg-h">' + ic('puzzle') + '<h2 id="pkg-ext">浏览器扩展：笔记剪藏</h2><span class="chip rec match-tag">适合这个浏览器</span></div>' +
+        '<p class="pkg-desc">随手收藏正在看的网页、选中的文字和图片；一键同步小红书、B 站、知乎、抖音上的收藏。</p>' +
+        spec([['文件', e.file, 'file'], ['大小', size(e.bytes), 'num'], ['浏览器', extBrowsers(e)]]) +
+        pkgLink(e, '下载扩展压缩包', 'primary') +
+        hashBox('SHA-256', e.sha256, '浏览器扩展') +
+        steps([
+          '下载后解压，把得到的 <b>note-clipper</b> 文件夹放在长期保留的位置。浏览器每次启动都从这个文件夹加载扩展，不要删掉。',
+          'Chrome 打开 <code>chrome://extensions</code>，Edge 打开 <code>edge://extensions</code>（复制到地址栏）。',
+          '打开<b>开发者模式</b>，并一直保持打开。',
+          '点<b>加载已解压的扩展程序</b>，选择 note-clipper 文件夹（里面有 manifest.json 的那一层）。',
+          '打开扩展设置，填入服务地址 <code>' + esc(webUrl) + '</code> 和 API 令牌（在笔记「设置 → API 令牌」新建，勾选读取和写入）。'
+        ]) +
+        '<details class="more"><summary>升级到新版本</summary>' +
+          '<p class="more-body">下载新版压缩包，解压后覆盖原来的 note-clipper 文件夹，再到扩展页点这个扩展的<b>重新加载</b>。扩展 ID 固定，服务地址、令牌和站点设置都会保留；已打开的网页刷新一下即可用上新版。</p>' +
+          '<p class="more-body">不要先点「移除」，移除扩展会清掉它的设置。</p>' +
+        '</details>' +
+      '</section>';
+  }
   cards.push(
     '<section class="pkg" data-platform="web" aria-labelledby="pkg-web">' +
       '<div class="pkg-h">' + ic('link') + '<h2 id="pkg-web">网页版</h2>' + match + '</div>' +
@@ -128,12 +158,13 @@ export function renderMain(m, qr) {
       ]) +
     '</section>'
   );
+  if (extCard) cards.push(extCard);
 
   var notes = (m.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
 
   var prev = '';
   var p = m.previous;
-  if (p && p.version && ((p.apk && safeFile(p.apk.file)) || (p.windows && safeFile(p.windows.file)))) {
+  if (p && p.version && ((p.apk && safeFile(p.apk.file)) || (p.windows && safeFile(p.windows.file)) || (p.extension && safeFile(p.extension.file)))) {
     var items = '';
     if (p.apk && safeFile(p.apk.file)) {
       items += '<li>' + pkgLink(p.apk, 'Android 安装包', 'small') +
@@ -144,6 +175,10 @@ export function renderMain(m, qr) {
       items += '<li>' + pkgLink(p.windows, 'Windows 安装程序', 'small') +
         (p.windows.signed === false ? '<span class="chip warn">' + ic('alert', 14) + '未签名</span>' : '') +
         '<details class="more"><summary>校验值</summary>' + hashBox('SHA-256', p.windows.sha256, '上一版 Windows 安装程序') + '</details></li>';
+    }
+    if (p.extension && safeFile(p.extension.file)) {
+      items += '<li>' + pkgLink(p.extension, '浏览器扩展', 'small') +
+        '<details class="more"><summary>校验值</summary>' + hashBox('SHA-256', p.extension.sha256, '上一版浏览器扩展') + '</details></li>';
     }
     var pnotes = (p.notes || []).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
     prev =

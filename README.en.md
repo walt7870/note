@@ -97,12 +97,13 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
 
 ## Clients
 
-Download page: <https://www.niuwancheng.cn/note/download/>. It puts the installer for your device first and lists size, SHA-256 and install steps. Installers are also attached to GitHub Releases (<https://github.com/walt7870/note/releases>; the repository is private, so you need access).
+Download page: <https://www.niuwancheng.cn/note/download/>. It puts the installer for your device first, also highlights the browser extension for desktop Chrome and Edge visitors, and lists size, SHA-256 and install steps on every card. Installers and the extension zip are also attached to GitHub Releases (<https://github.com/walt7870/note/releases>; the repository is private, so you need access).
 
 | Platform | Installer | Requirements |
 |---|---|---|
 | Android phone / tablet | `note-<version>.apk` | Android 8.0 or later |
 | Windows | `note-<version>-x64-setup-unsigned.exe` | Windows 10/11 64-bit; if WebView2 is missing, the installer fetches and installs it silently |
+| Browser extension "笔记剪藏" (Note Clipper) | `note-clipper-<version>.zip` | Desktop Chrome or Edge 116 or later; unzip and use "Load unpacked" with Developer mode kept on |
 | Everything else (Mac, iOS, HarmonyOS, …) | Nothing to install | Open <https://www.niuwancheng.cn/note/> in a browser; it can be installed as a PWA |
 
 - **Windows builds are unsigned.** Neither the installer nor `note.exe` carries a code signature, hence the `-unsigned` suffix. On first run SmartScreen shows "Windows protected your PC"; click "More info → Run anyway". Some browsers also warn that the file is not commonly downloaded. Signing options are covered in [`apps/desktop/README.md`](apps/desktop/README.md) (section 代码签名与 SmartScreen).
@@ -114,6 +115,7 @@ Download page: <https://www.niuwancheng.cn/note/download/>. It puts the installe
 
   The download page shows the same fingerprint. Android only lets a package update an installed app if both are signed with the same key.
 - **Updating**: install the new version over the old one; your sign-in and any memos not yet uploaded are kept. Uninstalling on Windows also keeps user data by default. The app compares its version with the published one and shows a dismissible notice when an update is available.
+- **Browser extension**: clip pages, selections and images, and sync your saved items from Xiaohongshu, Bilibili, Zhihu and Douyin, written with your personal API token. To update, unzip over the existing folder and click "Reload" on the extensions page; the `key` in `manifest.json` pins the extension ID, so settings are kept. See [`apps/clipper/README.md`](apps/clipper/README.md).
 
 ### Android system share
 
@@ -210,8 +212,8 @@ scripts/release-clients.sh --upload --skip-build
 ```
 
 - The Android signing key lives outside the repository in `~/.config/note/android/` and is created by `scripts/android-keystore.sh`, which never overwrites an existing key. **Back up that directory.** Lose the key and users have to uninstall and reinstall, which wipes memos that haven't been uploaded yet.
-- The script checks that the APK certificate matches the previous release, that the versionCode is higher than the published one, and that a version number never gets a different package. `--github` also requires that release-related directories have no uncommitted changes.
-- The download page keeps only the current and the previous installers. Details are in [`apps/download/README.md`](apps/download/README.md) and the header comment of `scripts/release-clients.sh`.
+- The script packs the browser extension (`apps/clipper/pack.sh`; with `--skip-build` it reuses the existing zip, and warns and skips it if there is none) and checks the version inside the zip. It checks that the APK certificate matches the previous release, that the versionCode is higher than the published one, and that a version number never gets a different package (the extension zip included). `--github` also requires that release-related directories have no uncommitted changes.
+- The download page keeps only the current and the previous installers and extension zips. Details are in [`apps/download/README.md`](apps/download/README.md) and the header comment of `scripts/release-clients.sh`.
 
 ## Repository layout
 
@@ -221,6 +223,7 @@ scripts/release-clients.sh --upload --skip-build
 | `apps/web` | The web UI (React + Vite + TipTap), shared by all clients |
 | `apps/mobile` | Android shell (Capacitor) and the native `ShareReceiver` plugin |
 | `apps/desktop` | Windows client (Tauri 2, NSIS installer) |
+| `apps/clipper` | Browser extension "笔记剪藏" (Chrome / Edge, MV3) |
 | `apps/download` | Generator for the client download page |
 | `packages/agent` | API client, `note` CLI, `note-mcp` |
 | `packages/theme` | Theme templates: presets, validation, three-layer merge, contrast checks, CSS variables |
@@ -242,6 +245,7 @@ The documents below are written in Chinese.
 | [`apps/web/README.md`](apps/web/README.md) | Web development, mock API, implementation notes, theme runtime |
 | [`apps/mobile/README.md`](apps/mobile/README.md) | Android shell build, share bridge, signing and release, iOS and HarmonyOS plans |
 | [`apps/desktop/README.md`](apps/desktop/README.md) | Windows client build, installer behavior, signing status |
+| [`apps/clipper/README.md`](apps/clipper/README.md) | Browser extension install, update, site sync and development |
 | [`apps/download/README.md`](apps/download/README.md) | Download page and `manifest.json` |
 | [`packages/theme/README.md`](packages/theme/README.md) | Theme template format and merge rules |
 | [`docs/design/README.md`](docs/design/README.md) | Mockups of the three visual directions |
@@ -262,5 +266,6 @@ These identifiers determine where clients keep their data or who they are to the
 
 - **Android appId `cn.niuwancheng.note`** (`apps/mobile/capacitor.config.ts`, `apps/mobile/android/app/build.gradle`): Android would treat the build as a different app, so it can't update in place and the old app's data stays behind.
 - **Android signing key** (`~/.config/note/android/release.jks`, outside the repository): with a different key, new builds can't update the installed app; users must uninstall and reinstall.
+- **Browser extension `key`** (`apps/clipper/manifest.json`, extension ID `niofcpnikdohhfaajgecaicfcffhmjkg`): removing or replacing it changes the extension ID, so the browser treats an update as a different extension and the server address, token and sync history must be set up again.
 - **Tauri identifier `cn.niuwancheng.note`** (`apps/desktop/src-tauri/tauri.conf.json`): it names the WebView2 data directory, so changing it makes an update start from a new, empty one. `build-windows.sh` and CI check it before building.
 - **Tauri `useHttpsScheme`** (`.use_https_scheme(true)` in `apps/desktop/src-tauri/src/lib.rs`, page origin `https://tauri.localhost`): changing it changes the page origin, which moves localStorage and IndexedDB to a new storage partition.

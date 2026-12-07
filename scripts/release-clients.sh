@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 客户端发布：构建 Web → 同步安卓壳 → 签名 APK → （可选）Windows 安装包 → 校验 → 生成发布页 → （可选）上传。
+# 客户端发布：构建 Web → 同步安卓壳 → 签名 APK → （可选）Windows 安装包 → 浏览器扩展 → 校验 → 生成发布页 → （可选）上传。
 #
 # 用法：scripts/release-clients.sh [--upload] [--skip-build] [--build-windows] [--github]
 #   --upload         上传到服务器公开目录并原子切换（默认只生成本地 dist-release/）
-#   --skip-build     不重新构建，直接用上次构建出的 APK（仍会完整校验）；用于只重新上传
-#   --github         上传后在 GitHub 建同版本 release（标签 v<version>，附安装包与 SHA256SUMS；需 --upload 与 gh 登录）
+#   --skip-build     不重新构建，直接用上次构建出的 APK 和扩展 zip（仍会完整校验）；用于只重新上传
+#   --github         上传后在 GitHub 建同版本 release（标签 v<version>，附安装包、扩展 zip 与 SHA256SUMS；需 --upload 与 gh 登录）
 #   --build-windows  先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 安装包
 #                    （默认不调用，只纳入已存在的产物；需要 NSIS、llvm、cargo-xwin，见该脚本）
 #
@@ -12,7 +12,8 @@
 # 产物：dist-release/
 #   note-<version>.apk                    当前版本安卓安装包
 #   note-<version>-x64-setup[-unsigned].exe  当前版本 Windows 安装包（有产物时；未签名带 -unsigned）
-#   上一版本的安装包                       保留一个版本，可回退
+#   note-clipper-<version>.zip            当前版本浏览器扩展「笔记剪藏」（apps/clipper/pack.sh 打包；有产物时）
+#   上一版本的安装包与扩展 zip             保留一个版本，可回退
 #   manifest.json / index.html            发布页数据与页面
 #
 # 环境变量：
@@ -71,6 +72,7 @@ log "版本 ${VERSION}（versionCode ${CODE}）"
 
 APK_NAME="note-$VERSION.apk"
 WIN_NAME="note-$VERSION-x64-setup.exe"
+EXT_NAME="note-clipper-$VERSION.zip"
 
 # ---------- 2. 上一次发布的 manifest（决定 previous，并防止版本号倒退） ----------
 LAST="$WORK/last-manifest.json"
@@ -184,10 +186,34 @@ else
   warn "没有找到 $VERSION 的 Windows 安装包（apps/desktop/dist/note-setup-${VERSION}-x64.exe，可先运行 apps/desktop/scripts/build-windows.sh），本次只发布安卓；发布页不显示 Windows 下载"
 fi
 
+# ---------- 7b. 浏览器扩展「笔记剪藏」 ----------
+EXT_SRC="$ROOT/apps/clipper/dist/$EXT_NAME"
+if [[ $SKIP_BUILD -eq 0 ]]; then
+  log "打包浏览器扩展（apps/clipper/pack.sh）"
+  "$ROOT/apps/clipper/pack.sh" >&2 || die "浏览器扩展打包失败"
+fi
+if [[ -f "$EXT_SRC" ]]; then
+  command -v unzip >/dev/null || die "缺少命令：unzip"
+  unzip -tqq "$EXT_SRC" >/dev/null || die "扩展 zip 已损坏：$EXT_SRC"
+  # zip 里必须是一个 note-clipper/ 文件夹，manifest 版本与 release.json 一致，并带固定扩展 ID 的 key
+  EXT_MANIFEST="$(unzip -p "$EXT_SRC" note-clipper/manifest.json 2>/dev/null)" || die "扩展 zip 里没有 note-clipper/manifest.json"
+  E_VER="$(printf '%s' "$EXT_MANIFEST" | jq -r '.version // ""')"
+  [[ "$E_VER" == "$VERSION" ]] || die "扩展 zip 内版本 ${E_VER:-无} 与 release.json $VERSION 不一致（--skip-build 时请先运行 apps/clipper/pack.sh）"
+  [[ "$(printf '%s' "$EXT_MANIFEST" | jq -r '.manifest_version')" == 3 ]] || die "扩展 manifest_version 不是 3"
+  printf '%s' "$EXT_MANIFEST" | jq -e '.key | type == "string" and length > 0' >/dev/null \
+    || die "扩展 manifest 缺少 key：扩展 ID 会随目录变化，升级后设置会丢失"
+  EXT_MIN_CHROME="$(printf '%s' "$EXT_MANIFEST" | jq -r '.minimum_chrome_version // ""')"
+  log "扩展校验通过：${EXT_NAME}（版本 ${E_VER}${EXT_MIN_CHROME:+，Chrome ${EXT_MIN_CHROME}+}）"
+else
+  EXT_SRC=""
+  warn "没有找到 apps/clipper/dist/$EXT_NAME（可先运行 apps/clipper/pack.sh），本次不发布浏览器扩展；发布页不显示扩展卡片，「设置 → 客户端」的扩展卡片只给「打开下载页」"
+fi
+
 # ---------- 8. 生成 dist-release/ ----------
 mkdir -p "$OUT"
 cp -f "$APK_BUILT" "$WORK/$APK_NAME"
 [[ -n "$WIN_SRC" ]] && cp -f "$WIN_SRC" "$WORK/$WIN_NAME"
+[[ -n "$EXT_SRC" ]] && cp -f "$EXT_SRC" "$WORK/$EXT_NAME"
 APK_SHA="$(sha256 "$WORK/$APK_NAME")"
 
 if [[ -f "$LAST" && "$(jq -r '.version' "$LAST")" == "$VERSION" ]]; then
@@ -197,6 +223,15 @@ if [[ -f "$LAST" && "$(jq -r '.version' "$LAST")" == "$VERSION" ]]; then
       die "版本 $VERSION 已发布过且安装包内容不同。同一个版本号不能换包（用户无法覆盖安装），请在 release.json 升版本。"
     fi
     warn "本地已有 $VERSION 的不同构建，将覆盖本地产物（未上传，不影响用户）"
+  fi
+  if [[ -n "$EXT_SRC" ]]; then
+    OLD_EXT_SHA="$(jq -r '.extension.sha256 // ""' "$LAST")"
+    if [[ -n "$OLD_EXT_SHA" && "$OLD_EXT_SHA" != "$(sha256 "$WORK/$EXT_NAME")" ]]; then
+      if [[ $UPLOAD -eq 1 ]]; then
+        die "版本 $VERSION 的浏览器扩展已发布过且内容不同（apps/clipper 有改动）。同一个版本号不能换包，请在 release.json 升版本。"
+      fi
+      warn "本地已有 $VERSION 的不同扩展 zip，将覆盖本地产物（未上传，不影响用户）"
+    fi
   fi
 fi
 
@@ -211,22 +246,31 @@ if [[ -n "$WIN_SRC" ]]; then
 else
   unset WIN_FILE WIN_BYTES WIN_SHA256 || true
 fi
+if [[ -n "$EXT_SRC" ]]; then
+  EXT_BYTES="$(fsize "$WORK/$EXT_NAME")"
+  EXT_SHA256="$(sha256 "$WORK/$EXT_NAME")"
+  export EXT_FILE="$EXT_NAME" EXT_BYTES EXT_SHA256 EXT_MIN_CHROME
+else
+  unset EXT_FILE EXT_BYTES EXT_SHA256 EXT_MIN_CHROME || true
+fi
 KEEP="$(node "$ROOT/scripts/release-manifest.mjs")"
 node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/index.html" >/dev/null
 
 # SHA256SUMS：本次新安装包，供远端校验
 SUM_FILES="$APK_NAME"
 [[ -n "$WIN_SRC" ]] && SUM_FILES="$SUM_FILES $WIN_NAME"
+[[ -n "$EXT_SRC" ]] && SUM_FILES="$SUM_FILES $EXT_NAME"
 # shellcheck disable=SC2086  # 文件名不含空格
 ( cd "$WORK" && shasum -a 256 $SUM_FILES >SHA256SUMS )
 
 # 本地产物：先放安装包，最后替换 manifest 和页面；删掉不再引用的旧安装包
 mv -f "$WORK/$APK_NAME" "$OUT/$APK_NAME"
 [[ -n "$WIN_SRC" ]] && mv -f "$WORK/$WIN_NAME" "$OUT/$WIN_NAME"
+[[ -n "$EXT_SRC" ]] && mv -f "$WORK/$EXT_NAME" "$OUT/$EXT_NAME"
 cp -f "$WORK/SHA256SUMS" "$OUT/SHA256SUMS"
 mv -f "$WORK/manifest.json" "$OUT/manifest.json"
 mv -f "$WORK/index.html" "$OUT/index.html"
-for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe; do
+for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe "$OUT"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"
   if ! printf '%s\n' "$KEEP" | grep -qxF "$b"; then
@@ -247,6 +291,7 @@ TS="$(date +%Y%m%d-%H%M%S)"
 STAGE="$REMOTE_DIR/.staging-$TS"
 UPLOAD_FILES="$APK_NAME manifest.json index.html SHA256SUMS"
 [[ -n "$WIN_SRC" ]] && UPLOAD_FILES="$WIN_NAME $UPLOAD_FILES"
+[[ -n "$EXT_SRC" ]] && UPLOAD_FILES="$EXT_NAME $UPLOAD_FILES"
 log "上传到 $STAGE"
 # shellcheck disable=SC2086
 COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - -C "$OUT" $UPLOAD_FILES \
@@ -298,8 +343,8 @@ chmod 644 manifest.json index.html
 mv -f manifest.json "$DIR/manifest.json"
 mv -f index.html "$DIR/index.html"
 say "已切换 manifest.json 与 index.html"
-# 4) 只保留当前和上一个版本的安装包
-for f in "$DIR"/note-*.apk "$DIR"/note-*-setup*.exe; do
+# 4) 只保留当前和上一个版本的安装包与扩展 zip
+for f in "$DIR"/note-*.apk "$DIR"/note-*-setup*.exe "$DIR"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"
   keep=0
@@ -326,7 +371,7 @@ fi
 if [[ "$GITHUB" == 1 ]]; then
   command -v gh >/dev/null || die "缺少 gh"
   TAG="v$VERSION"
-  [[ -z "$(git -C "$ROOT" status --porcelain -- release.json apps/server apps/mobile apps/desktop apps/download scripts)" ]] \
+  [[ -z "$(git -C "$ROOT" status --porcelain -- release.json apps/server apps/mobile apps/desktop apps/download apps/clipper scripts)" ]] \
     || die "发布相关目录有未提交的改动，先提交再建 GitHub release"
   if ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
     git -C "$ROOT" tag -a "$TAG" -m "$VERSION"
@@ -346,9 +391,14 @@ if [[ "$GITHUB" == 1 ]]; then
       echo
       echo "Windows 安装包没有代码签名，首次运行会出现 SmartScreen 提示，点「更多信息 → 仍要运行」。"
     fi
+    if [[ -f "$OUT/note-clipper-$VERSION.zip" ]]; then
+      echo
+      echo "浏览器扩展「笔记剪藏」（\`note-clipper-$VERSION.zip\`，Chrome / Edge）：解压后在 \`chrome://extensions\` 或 \`edge://extensions\` 开启开发者模式，点「加载已解压的扩展程序」选 \`note-clipper\` 文件夹。升级时解压覆盖原文件夹，再点「重新加载」，设置会保留。"
+    fi
   } > "$NOTES"
   ASSETS=("$OUT/note-$VERSION.apk" "$OUT/SHA256SUMS")
   for f in "$OUT"/note-"$VERSION"-*setup*.exe; do [[ -e "$f" ]] && ASSETS+=("$f"); done
+  [[ -f "$OUT/note-clipper-$VERSION.zip" ]] && ASSETS+=("$OUT/note-clipper-$VERSION.zip")
   if gh release view "$TAG" --repo walt7870/note >/dev/null 2>&1; then
     log "GitHub release $TAG 已存在，覆盖上传附件"
     gh release upload "$TAG" --repo walt7870/note --clobber "${ASSETS[@]}"

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowUpCircle, CheckCircle2, Download, ExternalLink, Monitor, MousePointerClick, RefreshCw, Smartphone, TabletSmartphone, TriangleAlert } from 'lucide-react';
+import { ArrowUpCircle, CheckCircle2, Download, ExternalLink, Monitor, Puzzle, RefreshCw, Smartphone, TabletSmartphone, TriangleAlert } from 'lucide-react';
 import { QrCode } from '../../components/QrCode';
 import {
-  DOWNLOAD_PAGE, checkNow, currentVersion, devicePlatform, downloadHref, fetchManifest, inShell, openDownloadPage, packageHref, shellKind,
+  DOWNLOAD_PAGE, checkNow, currentVersion, devicePlatform, downloadHref, fetchManifest, inShell, isDesktopChromium, openDownloadPage, packageHref, shellKind,
   type DevicePlatform, type Manifest, type ManualCheck,
 } from '../../lib/update';
 import { CopyButton, SectionHead } from './parts';
@@ -49,8 +49,8 @@ function Hash({ label, value }: { label: string; value?: string }) {
   );
 }
 
-function Card({ id, icon, title, current, chip, sub, children }: {
-  id: string; icon: ReactNode; title: string; current?: boolean; chip?: ReactNode; sub?: ReactNode; children: ReactNode;
+function Card({ id, icon, title, current, currentLabel, chip, sub, children }: {
+  id: string; icon: ReactNode; title: string; current?: boolean; currentLabel?: string; chip?: ReactNode; sub?: ReactNode; children: ReactNode;
 }) {
   return (
     <section className={`client-card ${current ? 'is-current' : ''}`} aria-labelledby={id}>
@@ -58,7 +58,7 @@ function Card({ id, icon, title, current, chip, sub, children }: {
         <span className="client-ic">{icon}</span>
         <h3 id={id}>{title}</h3>
         {chip}
-        {current && <span className="chip chip-accent client-now">{inShell() ? '正在使用' : '当前设备'}</span>}
+        {current && <span className="chip chip-accent client-now">{currentLabel ?? (inShell() ? '正在使用' : '当前设备')}</span>}
       </div>
       {sub && <p className="client-sub">{sub}</p>}
       {children}
@@ -90,6 +90,8 @@ export function ClientsSection() {
   const m = load.state === 'ok' ? load.m : null;
   const apkHref = packageHref(m?.apk);
   const winHref = packageHref(m?.windows);
+  const extHref = packageHref(m?.extension);
+  const extHere = !shell && isDesktopChromium();
   const webUrl = shell ? (/^https:\/\//.test(m?.web_url ?? '') ? m!.web_url! : WEB_URL) : window.location.origin + window.location.pathname;
 
   const cards: { key: DevicePlatform | 'ext'; node: ReactNode; wide?: boolean }[] = [];
@@ -189,27 +191,55 @@ export function ClientsSection() {
       </Card>
     ),
   });
+  // manifest 有 extension 时直接下载 zip；没有（旧 manifest、读取失败）时只给下载页
+  const ext = extHref ? m!.extension! : null;
+  const extMin = ext && /^\d+$/.test(String(ext.min_chrome ?? '')) ? ` ${ext.min_chrome} 及以上` : '';
   cards.push({
     key: 'ext',
     node: (
-      <Card id="client-ext" icon={<MousePointerClick size={18} aria-hidden />} title="浏览器扩展：笔记剪藏" sub="一键收藏当前网页；同步小红书、B 站、知乎的收藏。">
+      <Card
+        id="client-ext"
+        icon={<Puzzle size={18} aria-hidden />}
+        title="浏览器扩展：笔记剪藏"
+        current={extHere}
+        currentLabel="适合这个浏览器"
+        sub={
+          ext
+            ? `电脑版 Chrome 或 Edge${extMin}${size(ext.bytes) ? ` · ${size(ext.bytes)}` : ''}。随手收藏网页，同步小红书、B 站、知乎、抖音的收藏。`
+            : '随手收藏网页，同步小红书、B 站、知乎、抖音的收藏。'
+        }
+      >
         <ol className="client-steps">
-          <li>在下载页下载扩展压缩包并解压。</li>
+          <li>{ext ? '下载' : '在下载页下载'}扩展压缩包并解压，把 <code>note-clipper</code> 文件夹放在长期保留的位置。</li>
           <li>
             Chrome 打开 <code>chrome://extensions</code>，Edge 打开 <code>edge://extensions</code>，开启「开发者模式」。
           </li>
-          <li>点「加载已解压的扩展程序」，选择解压后的文件夹。</li>
+          <li>点「加载已解压的扩展程序」，选择 <code>note-clipper</code> 文件夹。</li>
+          <li>在扩展设置里填服务地址和 API 令牌（本页「API 令牌」分区新建，勾选读取和写入）。</li>
         </ol>
-        <ExtLink className="btn" href={downloadHref()}>
-          <ExternalLink size={15} aria-hidden />
-          打开下载页
-        </ExtLink>
+        {ext ? (
+          <div className="client-actions">
+            <ExtLink className={`btn btn-lg ${extHere ? 'btn-primary' : ''}`} href={extHref} download={ext.display_name || ext.file}>
+              <Download size={16} aria-hidden />
+              下载扩展压缩包
+              {size(ext.bytes) && <span className="btn-meta num">{size(ext.bytes)}</span>}
+            </ExtLink>
+            <p className="hint">升级：解压覆盖原来的文件夹，再在扩展页点「重新加载」，设置会保留。</p>
+            <Hash label="SHA-256" value={ext.sha256} />
+          </div>
+        ) : (
+          <ExtLink className="btn" href={downloadHref()}>
+            <ExternalLink size={15} aria-hidden />
+            打开下载页
+          </ExtLink>
+        )}
       </Card>
     ),
   });
   // 当前设备的卡片排在最前（与发布页一致）；带二维码的安卓卡片占满一行，放在最前，避免前一行只剩半张卡
   const currentKey = shell ? (shellKind() === 'android' ? 'android' : shellKind() === 'tauri' ? 'windows' : null) : platform;
-  const rank = (c: (typeof cards)[number]) => (c.wide ? 2 : c.key === currentKey ? 1 : 0);
+  // 电脑版 Chrome / Edge 上，扩展卡片紧跟在当前设备的卡片后面
+  const rank = (c: (typeof cards)[number]) => (c.wide ? 2 : c.key === currentKey ? 1 : c.key === 'ext' && extHere ? 0.5 : 0);
   cards.sort((a, b) => rank(b) - rank(a));
 
   return (
@@ -230,7 +260,7 @@ export function ClientsSection() {
         <div className="banner banner-warn client-fallback" role="status">
           <TriangleAlert size={16} aria-hidden />
           <div className="banner-text">
-            暂时读不到最新版本信息。可以直接打开下载页，安卓和 Windows 安装包都在那里。
+            暂时读不到最新版本信息。可以直接打开下载页，安卓、Windows 安装包和浏览器扩展都在那里。
           </div>
           <div className="client-fallback-actions">
             <ExtLink className="btn btn-primary" href={downloadHref()}>

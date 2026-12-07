@@ -46,6 +46,9 @@ export interface ManifestPackage {
   min_android?: string;
   min_os?: string;
   signed?: boolean;
+  /** 浏览器扩展：支持的浏览器（chrome、edge）与最低 Chrome 主版本号 */
+  browsers?: string[];
+  min_chrome?: string;
 }
 export interface Manifest {
   version?: string;
@@ -54,6 +57,8 @@ export interface Manifest {
   web_url?: string;
   apk?: ManifestPackage;
   windows?: ManifestPackage;
+  /** 浏览器扩展「笔记剪藏」的 zip；旧 manifest 没有这个字段 */
+  extension?: ManifestPackage;
 }
 
 /**
@@ -93,6 +98,12 @@ export function safeFile(f: unknown): string {
 export function packageHref(pkg: ManifestPackage | undefined): string {
   const f = safeFile(pkg?.file);
   return f ? downloadHref() + f : '';
+}
+
+/** 电脑版 Chrome / Edge（能加载扩展），规则与发布页一致；手机、平板和应用内浏览器不算。 */
+export function isDesktopChromium(ua = navigator.userAgent): boolean {
+  if (/MicroMessenger|\bQQ\/|Lark|Feishu|DingTalk|Weibo|AlipayClient|aweme|NewsArticle/i.test(ua)) return false;
+  return /(?:Chrome|Chromium|Edg)\/\d/.test(ua) && !/Android|Mobile|iPhone|iPad|OpenHarmony|OPR\//i.test(ua);
 }
 
 export type DevicePlatform = 'android' | 'windows' | 'apple' | 'other';

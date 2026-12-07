@@ -9,13 +9,24 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 
 ## 安装
 
-1. 拿到 `note-clipper-<版本>.zip`（或直接用本目录）。解压到一个**长期保留**的位置，例如 `~/Applications/note-clipper/`。不要放在「下载」目录里随手删掉：浏览器每次启动都从这个文件夹加载扩展。
-2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），打开右上角「开发者模式」。
-3. 点「加载已解压的扩展程序」，选解压出的 `note-clipper` 文件夹（含 `manifest.json` 的那一层）；也可以把文件夹直接拖进页面。
-4. 首次安装会自动打开设置页。
+需要电脑版 Chrome 或 Edge 116 及以上（`manifest.json` 的 `minimum_chrome_version`）。
 
-- **升级**：用新版本覆盖同一个文件夹，再到扩展管理页点这个扩展的「重新加载」。已打开的网页刷新一下才会用上新的页面脚本。
+1. 从发布页 <https://www.niuwancheng.cn/note/download/>（或「设置 → 客户端」）下载 `note-clipper-<版本>.zip`，可以用卡片上的 SHA-256 核对。开发时也可以直接用本目录。
+2. 解压到一个**长期保留**的位置，例如 `~/Applications/note-clipper/`。不要放在「下载」目录里随手删掉：浏览器每次启动都从这个文件夹加载扩展。
+3. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），打开「开发者模式」。
+4. 点「加载已解压的扩展程序」，选解压出的 `note-clipper` 文件夹（含 `manifest.json` 的那一层）；也可以把文件夹直接拖进页面。
+5. 首次安装会自动打开设置页，填服务地址和 API 令牌（见下一节）。
+
 - **开发者模式要一直开着**：关掉后，浏览器会在下次启动时停用已解压的扩展。Chrome 偶尔会提示「停用开发者模式扩展」，选保留即可。
+- **提示「清单文件缺失或不可读取」「无法加载」**：多半是选了压缩包本身或外层文件夹，要选直接包含 `manifest.json` 的 `note-clipper`；文件夹被移动或删除后也会这样，放回原处再点「重新加载」。
+
+## 升级
+
+1. 下载新版 zip，解压后**覆盖原来的 `note-clipper` 文件夹**（路径不变）。
+2. 在 `chrome://extensions` 找到「笔记剪藏」，点「重新加载」。没点之前，旧代码会继续运行。
+3. 已打开的网页刷新一下，才会用上新的页面脚本。
+
+`manifest.json` 带固定的 `key`，扩展 ID 恒为 `niofcpnikdohhfaajgecaicfcffhmjkg`，与文件夹位置无关，所以服务地址、令牌、站点授权和同步记录都会保留。不要先「移除」扩展再加载：移除会清掉扩展存储里的设置。回退到上一版同理，用发布页「上一个版本」里的 zip 覆盖即可。
 
 ## 设置令牌
 
@@ -172,6 +183,7 @@ const r = await NoteClipperSW.runSync('xhs', {
     ```
   - 权限弹窗、工具栏点击、右键菜单、快捷键无法由 Playwright 触发。测试副本直接授予主机权限，入口改为调用它们共用的函数：`NoteClipperSW.handleMenu`、`clip.clipPage`、`runSync`；弹窗页用 `?tabId=` 指定目标标签页。
 - **打包**：`apps/clipper/pack.sh` 生成 `apps/clipper/dist/note-clipper-<版本>.zip`。版本取仓库根目录 `release.json`；`dist/` 不进 git。
+- **发布**：`scripts/release-clients.sh` 会调用 `pack.sh`（`--skip-build` 时直接用已有 zip），核对 zip 内版本与 `release.json` 一致、带 `key`，再和 APK、Windows 安装包一起写进 SHA256SUMS、发布页、`manifest.json` 的 `extension` 字段和 GitHub release。zip 发布后，`apps/clipper` 里任何改动（包括本 README，它也打进了 zip）都要在 `release.json` 升版本，否则上传会因同版本内容不同被拒绝。
 
 ## 第三方代码
 

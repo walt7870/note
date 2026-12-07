@@ -97,12 +97,13 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
 
 ## 客户端
 
-发布页：<https://www.niuwancheng.cn/note/download/>。页面按访问设备把对应的安装包放在第一位，列出大小、SHA-256 和安装步骤。安装包同时发到 GitHub Releases（<https://github.com/walt7870/note/releases>，私有仓库，需要访问权限）。
+发布页：<https://www.niuwancheng.cn/note/download/>。页面按访问设备把对应的安装包放在第一位，电脑版 Chrome、Edge 访问时同时高亮浏览器扩展；每张卡片列出大小、SHA-256 和安装步骤。安装包和扩展 zip 同时发到 GitHub Releases（<https://github.com/walt7870/note/releases>，私有仓库，需要访问权限）。
 
 | 平台 | 安装包 | 系统要求 |
 |---|---|---|
 | Android 手机 / 平板 | `note-<版本>.apk` | Android 8.0 及以上 |
 | Windows | `note-<版本>-x64-setup-unsigned.exe` | Windows 10/11 64 位；缺少 WebView2 时安装程序联网静默安装 |
+| 浏览器扩展「笔记剪藏」 | `note-clipper-<版本>.zip` | 电脑版 Chrome 或 Edge 116 及以上；解压后「加载已解压的扩展程序」，需开着开发者模式 |
 | 其他（Mac、iOS、鸿蒙等） | 无需安装 | 浏览器打开 <https://www.niuwancheng.cn/note/>，可安装为 PWA |
 
 - **Windows 未签名**：安装包和 `note.exe` 都没有代码签名，文件名带 `-unsigned`。首次运行时 SmartScreen 会提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可；部分浏览器下载时也会提示「不常下载」。签名方案见 [`apps/desktop/README.md`](apps/desktop/README.md)「代码签名与 SmartScreen」。
@@ -114,6 +115,7 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
 
   发布页可展开查看同一指纹。安卓只允许同一签名的包覆盖安装。
 - **升级**：直接安装新版即可覆盖，登录信息和尚未上传的速记都会保留。Windows 卸载时默认也保留用户数据。应用内会比对线上版本，有新版时显示可关闭的提示。
+- **浏览器扩展**：随手收藏网页、文字和图片，同步小红书、B 站、知乎、抖音的收藏，用个人 API 令牌写入。升级时解压覆盖原文件夹，再在扩展页点「重新加载」；扩展 ID 由 `manifest.json` 的 `key` 固定，设置会保留。详见 [`apps/clipper/README.md`](apps/clipper/README.md)。
 
 ### 安卓系统分享
 
@@ -210,8 +212,8 @@ scripts/release-clients.sh --upload --skip-build
 ```
 
 - 安卓签名密钥在仓库外的 `~/.config/note/android/`，由 `scripts/android-keystore.sh` 生成（已存在时绝不覆盖）。**这个目录必须备份**：密钥丢了，用户只能卸载重装，卸载会清掉手机里还没上传的速记。
-- 脚本会核对 APK 的证书指纹与上次发布一致、versionCode 大于线上版本、同一版本号不换包；`--github` 要求发布相关目录没有未提交的改动。
-- 发布页只保留当前和上一个版本的安装包。细节见 [`apps/download/README.md`](apps/download/README.md) 和 `scripts/release-clients.sh` 开头的注释。
+- 脚本会打包浏览器扩展（`apps/clipper/pack.sh`，`--skip-build` 时用已有 zip，没有 zip 就警告并跳过），核对 zip 内版本；APK 的证书指纹与上次发布一致、versionCode 大于线上版本、同一版本号不换包（扩展 zip 也一样）；`--github` 要求发布相关目录没有未提交的改动。
+- 发布页只保留当前和上一个版本的安装包和扩展 zip。细节见 [`apps/download/README.md`](apps/download/README.md) 和 `scripts/release-clients.sh` 开头的注释。
 
 ## 仓库结构
 
@@ -221,6 +223,7 @@ scripts/release-clients.sh --upload --skip-build
 | `apps/web` | Web 交互层（React + Vite + TipTap），各端共用 |
 | `apps/mobile` | 安卓壳（Capacitor）和 `ShareReceiver` 原生插件 |
 | `apps/desktop` | Windows 客户端（Tauri 2，NSIS 安装包） |
+| `apps/clipper` | 浏览器扩展「笔记剪藏」（Chrome / Edge，MV3） |
 | `apps/download` | 客户端发布页生成器 |
 | `packages/agent` | 接口客户端、`note` CLI、`note-mcp` |
 | `packages/theme` | 主题模板：预设、校验、三层叠加、对比度检查、CSS 变量 |
@@ -240,6 +243,7 @@ scripts/release-clients.sh --upload --skip-build
 | [`apps/web/README.md`](apps/web/README.md) | Web 开发、模拟接口、实现要点、主题运行时 |
 | [`apps/mobile/README.md`](apps/mobile/README.md) | 安卓壳构建、分享桥接、签名与发布、iOS 与鸿蒙规划 |
 | [`apps/desktop/README.md`](apps/desktop/README.md) | Windows 客户端构建、安装器行为、签名现状 |
+| [`apps/clipper/README.md`](apps/clipper/README.md) | 浏览器扩展的安装、升级、站点同步与开发 |
 | [`apps/download/README.md`](apps/download/README.md) | 发布页与 `manifest.json` |
 | [`packages/theme/README.md`](packages/theme/README.md) | 主题模板格式与叠加规则 |
 | [`docs/design/README.md`](docs/design/README.md) | 三个界面风格方向的样稿 |
@@ -260,5 +264,6 @@ scripts/release-clients.sh --upload --skip-build
 
 - **Android appId `cn.niuwancheng.note`**（`apps/mobile/capacitor.config.ts`、`apps/mobile/android/app/build.gradle`）：改了系统会当成另一个应用，无法覆盖安装，旧应用里的数据也带不过去。
 - **Android 签名密钥**（仓库外的 `~/.config/note/android/release.jks`）：换了密钥，新包无法覆盖安装旧包，只能卸载重装。
+- **浏览器扩展 `key`**（`apps/clipper/manifest.json`，扩展 ID `niofcpnikdohhfaajgecaicfcffhmjkg`）：删掉或换掉后扩展 ID 会变，升级时浏览器当成另一个扩展，服务地址、令牌和同步记录都要重新设置。
 - **Tauri identifier `cn.niuwancheng.note`**（`apps/desktop/src-tauri/tauri.conf.json`）：决定 WebView2 数据目录，改了升级后会读到新的空目录。`build-windows.sh` 和 CI 在构建前会检查它。
 - **Tauri `useHttpsScheme`**（`apps/desktop/src-tauri/src/lib.rs` 中的 `.use_https_scheme(true)`，页面来源 `https://tauri.localhost`）：改了页面来源会变，localStorage 和 IndexedDB 换到新的存储分区。

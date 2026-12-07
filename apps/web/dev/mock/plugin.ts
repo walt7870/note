@@ -6,8 +6,11 @@
 //   POST /api/v1/__mock/bump/:id          模拟别处修改笔记（version+1），用于测试 409 冲突
 //   POST /api/v1/__mock/reset             恢复种子数据（含清空站点与个人主题）
 //   PUT  /api/v1/notes/:id/source          【待服务端实现】填写或修改来源链接，约定见下方实现处的注释
-//   GET  /download/manifest.json           发布页清单：读仓库根 dist-release/manifest.json（本机发布过才有），
-//                                          没有时 404，「设置 → 客户端」显示读取失败的退回状态
+//   GET  /download/manifest.json           发布页清单，由环境变量 NOTE_MOCK_MANIFEST 选择：
+//                                          不设：读仓库根 dist-release/manifest.json（本机发布过才有），没有时 404；
+//                                          sample：内置样例（含 apk、windows、extension、previous）；
+//                                          legacy：同一样例去掉 extension，模拟扩展纳入发布前的旧 manifest；
+//                                          none：404，「设置 → 客户端」显示读取失败的退回状态
 // 主题接口按 API.md「主题模板（v1）」实现，校验用 packages/theme 的 validateTheme（规则与服务端一致）。
 import { existsSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
@@ -16,6 +19,46 @@ import { seed, type MockDb, type MockNote } from './seed.ts';
 import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf } from './accounts.ts';
 import { MAX_THEME_BYTES, validateTheme } from '../../../../packages/theme/src/index.ts';
 import type { App, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';
+
+// 发布页 manifest 样例，结构与 scripts/release-manifest.mjs 生成的一致（数值为虚构的样例）
+const SAMPLE_HASH = (c: string) => c.repeat(64);
+const sampleExtension = {
+  file: 'note-clipper-0.2.0.zip',
+  display_name: '笔记剪藏-0.2.0-浏览器扩展.zip',
+  bytes: 112640,
+  sha256: SAMPLE_HASH('e'),
+  browsers: ['chrome', 'edge'],
+  min_chrome: '116',
+};
+const sampleManifest = {
+  schema: 1,
+  name: '笔记',
+  version: '0.2.0',
+  released_at: '2026-12-07T15:33:59+08:00',
+  notes: ['全新界面：清爽工具风格，阅读区采用纸感排版，浅色与深色', '浏览器扩展「笔记剪藏」纳入发布页'],
+  web_url: 'https://www.niuwancheng.cn/note/',
+  apk: {
+    file: 'note-0.2.0.apk', display_name: '笔记-0.2.0.apk', bytes: 1238799, sha256: SAMPLE_HASH('a'),
+    version_code: 2, min_sdk: 26, min_android: '8.0', cert_sha256: '43:C5:BD:4F',
+  },
+  windows: {
+    file: 'note-0.2.0-x64-setup-unsigned.exe', display_name: '笔记-0.2.0-Windows-x64-安装程序.exe', bytes: 1606990,
+    sha256: SAMPLE_HASH('b'), min_os: 'Windows 10/11 64 位', signed: false, requires: ['WebView2'],
+  },
+  extension: sampleExtension,
+  previous: {
+    version: '0.1.0', released_at: '2026-12-07T13:25:15+08:00', notes: ['首个版本'],
+    apk: { file: 'note-0.1.0.apk', display_name: '笔记-0.1.0.apk', bytes: 1162059, sha256: SAMPLE_HASH('c'), version_code: 1, min_sdk: 26, min_android: '8.0' },
+  },
+  files: [] as { file: string; display_name: string; bytes: number; sha256: string }[],
+};
+sampleManifest.files = [sampleManifest.apk, sampleManifest.windows, sampleExtension, sampleManifest.previous.apk].map(
+  ({ file, display_name, bytes, sha256 }) => ({ file, display_name, bytes, sha256 }),
+);
+function legacyManifest() {
+  const { extension: _drop, ...rest } = sampleManifest;
+  return { ...rest, files: rest.files.filter((f) => !f.file.endsWith('.zip')) };
+}
 
 let siteTheme: { value: unknown; at: string | null } = { value: null, at: null };
 
@@ -439,6 +482,12 @@ export function mockApi(): Plugin {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use('/download/manifest.json', (_req, res) => {
+        const mode = process.env.NOTE_MOCK_MANIFEST ?? '';
+        if (mode === 'none') return fail(res, 404, 'not_found', 'NOTE_MOCK_MANIFEST=none');
+        if (mode === 'sample' || mode === 'legacy') {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+          return res.end(JSON.stringify(mode === 'sample' ? sampleManifest : legacyManifest()));
+        }
         const file = new URL('../../../../dist-release/manifest.json', import.meta.url);
         if (!existsSync(file)) return fail(res, 404, 'not_found', 'dist-release/manifest.json 不存在');
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
