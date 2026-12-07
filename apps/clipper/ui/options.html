@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>笔记剪藏 · 设置</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <h1>笔记剪藏 · 设置</h1>
+
+    <section class="card" aria-labelledby="h-server">
+      <h2 id="h-server">笔记服务</h2>
+      <form id="server-form" novalidate>
+        <div class="field">
+          <label for="server">服务地址</label>
+          <input type="url" id="server" placeholder="https://www.niuwancheng.cn/note/" autocomplete="url">
+          <span class="field-error" id="server-error" hidden></span>
+        </div>
+        <div class="field">
+          <label for="token">个人 API 令牌</label>
+          <input type="password" id="token" autocomplete="off" spellcheck="false">
+          <span class="muted small">在笔记网页「设置 → API 令牌」新建，勾选 <b>read</b> 和 <b>write</b>。令牌只保存在本机浏览器里，保存后不再显示。</span>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="save-server" type="submit">保存</button>
+          <button class="btn" id="test" type="button">测试连接</button>
+        </div>
+        <div id="server-result" class="notice" role="status" aria-live="polite" hidden></div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="h-sites">
+      <h2 id="h-sites">站点同步</h2>
+      <p class="muted small">启用某个站点时，浏览器会请求访问该网站的权限；同步时扩展在你已登录的网页里读取收藏，用你的令牌写进笔记。笔记服务不会拿到任何站点的 Cookie。</p>
+      <ul id="sites" class="sites"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="h-clip">
+      <h2 id="h-clip">随手收藏</h2>
+      <ul class="plain">
+        <li>工具栏按钮或快捷键 <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>：收藏当前页，可改标题、选位置、加标签和备注。文章页默认保存正文，视频页默认不保存。</li>
+        <li>右键菜单：收藏此页、此链接、选中文字、此图片。</li>
+        <li>同一页面重复收藏不会新建条目。快捷键可在 <code id="shortcuts">chrome://extensions/shortcuts</code> 修改。</li>
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="h-privacy">
+      <h2 id="h-privacy">隐私</h2>
+      <p class="small">扩展只在你点击收藏、启用的站点同步时读取页面，只把你选择保存的内容发到你自己填写的笔记服务。不收集浏览记录，不向任何第三方发送数据。</p>
+    </section>
+  </main>
+  <script src="../lib/registry.js"></script>
+  <script src="../adapters/xhs.js"></script>
+  <script src="../adapters/bilibili.js"></script>
+  <script src="../adapters/douyin.js"></script>
+  <script src="../adapters/zhihu.js"></script>
+  <script src="common.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

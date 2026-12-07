@@ -37,7 +37,46 @@ pub fn extract_first_url(text: &str) -> Option<String> {
     normalize_url(&url)
 }
 
-const DOMAIN_APPS: [(&str, &str); 9] = [
+/// 规范化后能唯一标识一篇内容的链接，用于跨入口去重（扩展收藏、安卓分享）。目前只有微信公众号文章：
+/// - `/s?__biz=..&mid=..&idx=..&sn=..`：只保留这四个参数（按此顺序），去掉 chksm、scene 等跟踪参数与 `#rd`；
+/// - `/s/<token>`：去掉全部参数与片段。
+///
+/// 两种形式指向同一篇文章时无法在不抓取页面的情况下对应，视为不同链接。其他链接返回 None。
+pub fn canonical_url(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    if !matches!(u.scheme(), "http" | "https") || u.host_str()? != "mp.weixin.qq.com" {
+        return None;
+    }
+    let path = u.path();
+    if path == "/s" || path == "/mp/appmsg/show" {
+        let get = |k: &str| {
+            u.query_pairs()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.into_owned())
+                .filter(|v| !v.is_empty())
+        };
+        let (biz, mid, idx, sn) = (
+            get("__biz")?,
+            get("mid").or_else(|| get("appmsgid"))?,
+            get("idx").or_else(|| get("itemidx"))?,
+            get("sn").or_else(|| get("sign"))?,
+        );
+        let mut out = Url::parse("https://mp.weixin.qq.com/s").ok()?;
+        out.query_pairs_mut()
+            .append_pair("__biz", &biz)
+            .append_pair("mid", &mid)
+            .append_pair("idx", &idx)
+            .append_pair("sn", &sn);
+        return Some(out.to_string());
+    }
+    let token = path.strip_prefix("/s/")?;
+    if token.is_empty() || token.contains('/') {
+        return None;
+    }
+    Some(format!("https://mp.weixin.qq.com/s/{token}"))
+}
+
+const DOMAIN_APPS: [(&str, &str); 16] = [
     ("mp.weixin.qq.com", "wechat"),
     ("xhslink.com", "xhs"),
     ("xiaohongshu.com", "xhs"),
@@ -47,6 +86,13 @@ const DOMAIN_APPS: [(&str, &str); 9] = [
     ("douyin.com", "douyin"),
     ("weibo.com", "weibo"),
     ("weibo.cn", "weibo"),
+    ("youtube.com", "youtube"),
+    ("youtu.be", "youtube"),
+    ("github.com", "github"),
+    ("juejin.cn", "juejin"),
+    ("csdn.net", "csdn"),
+    ("sspai.com", "sspai"),
+    ("iesdouyin.com", "douyin"),
 ];
 
 fn host_matches(host: &str, domain: &str) -> bool {
@@ -172,7 +218,12 @@ mod tests {
 
     #[test]
     fn apps() {
-        let cases: [(Option<&str>, &str); 14] = [
+        let cases: [(Option<&str>, &str); 19] = [
+            (Some("https://www.youtube.com/watch?v=x"), "youtube"),
+            (Some("https://youtu.be/x"), "youtube"),
+            (Some("https://github.com/a/b/issues/1"), "github"),
+            (Some("https://juejin.cn/post/1"), "juejin"),
+            (Some("https://blog.csdn.net/a/article/details/1"), "csdn"),
             (Some("https://mp.weixin.qq.com/s/abc"), "wechat"),
             (Some("http://xhslink.com/a/x"), "xhs"),
             (Some("https://www.xiaohongshu.com/explore/1"), "xhs"),
@@ -191,6 +242,28 @@ mod tests {
         for (url, app) in cases {
             assert_eq!(detect_app(url), app, "{url:?}");
         }
+    }
+
+    #[test]
+    fn wechat_canonical() {
+        let long = "https://mp.weixin.qq.com/s?__biz=MzA5MTc4ODA2Mg==&mid=2650000001&idx=2&sn=abcdef0123&chksm=8b1234&scene=21&sessionid=1&key=k&ascene=1&devicetype=iOS&version=1&pass_ticket=p&clicktime=1&enterid=2#rd";
+        let want = "https://mp.weixin.qq.com/s?__biz=MzA5MTc4ODA2Mg%3D%3D&mid=2650000001&idx=2&sn=abcdef0123";
+        assert_eq!(canonical_url(long).as_deref(), Some(want));
+        // 参数顺序不同、http、带 wechat_redirect 片段，结果相同
+        let reordered = "http://mp.weixin.qq.com/s?sn=abcdef0123&idx=2&scene=1&mid=2650000001&__biz=MzA5MTc4ODA2Mg==#wechat_redirect";
+        assert_eq!(canonical_url(reordered).as_deref(), Some(want));
+        assert_eq!(canonical_url(want).as_deref(), Some(want));
+        // 少了标识参数（临时链接）不规范化
+        assert_eq!(
+            canonical_url("https://mp.weixin.qq.com/s?src=11&timestamp=1&signature=x"),
+            None
+        );
+        assert_eq!(
+            canonical_url("https://mp.weixin.qq.com/s/AbC-123_x?scene=1&chksm=1#rd").as_deref(),
+            Some("https://mp.weixin.qq.com/s/AbC-123_x")
+        );
+        assert_eq!(canonical_url("https://example.com/s/abc"), None);
+        assert_eq!(canonical_url("https://mp.weixin.qq.com/"), None);
     }
 
     #[test]

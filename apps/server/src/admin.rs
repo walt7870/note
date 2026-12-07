@@ -41,6 +41,9 @@ pub const USAGE: &str = "用法：
   note-server reindex                   （重建全文索引）
   note-server import-xhs <md路径> --user <邮箱>
                                         （导入小红书收藏清单到该用户名下，可重复执行）
+  note-server xhs-links <csv|json> --user <邮箱>
+                                        （按「标题 → 链接」给小红书收藏补链接：CSV 表头 title,url[,cover_url,author]，
+                                         或 JSON 数组；只更新已有条目，对不上或对上多条的列出来，不新建）
   note-server theme get                 （输出站点模板 JSON，未设置时输出 null）
   note-server theme set <文件|->         （校验后写入站点模板，- 表示从标准输入读取）
   note-server theme reset               （清除站点模板，恢复内置默认）
@@ -612,6 +615,57 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
                 r.notes_created,
                 r.notes_skipped
             );
+            Ok(0)
+        }
+        (Some("xhs-links"), _) => {
+            let (o, pos) = parse_opts(&args[1..], &[("user", true)])?;
+            let (Some(file), Some(email)) = (pos.first(), o.get("user")) else {
+                errln!(io, "用法：note-server xhs-links <csv|json> --user <邮箱>");
+                return Ok(2);
+            };
+            let text =
+                std::fs::read_to_string(file).map_err(|e| format!("无法读取 {file}：{e}"))?;
+            let (items, errors) = crate::collection::parse_links_file(&text)?;
+            let db = open_db(data_dir)?;
+            let Some(u) = find_user(&db, email)? else {
+                errln!(io, "没有邮箱为 {} 的用户", normalize_email(email));
+                return Ok(3);
+            };
+            let mut c = db.get().map_err(|e| e.message)?;
+            let site = crate::collection::site("xhs").expect("xhs");
+            let mut total = crate::collection::Report::default();
+            for chunk in items.chunks(crate::collection::MAX_ITEMS) {
+                let r = crate::collection::import_collection(
+                    &plain_store(),
+                    &mut c,
+                    &u.id,
+                    site,
+                    chunk,
+                    crate::collection::Mode::LinkOnly,
+                )
+                .map_err(|e| e.message)?;
+                total.updated += r.updated;
+                total.matched_legacy += r.matched_legacy;
+                total.unchanged += r.unchanged;
+                total.conflicts.extend(r.conflicts);
+                total.legacy_remaining = r.legacy_remaining;
+            }
+            outln!(
+                io,
+                "补上链接 {} 条（其中对上旧数据 {} 条），已是最新 {} 条，未处理 {} 条，格式错误 {} 行；还有 {} 条旧数据没有链接",
+                total.updated + total.matched_legacy,
+                total.matched_legacy,
+                total.unchanged,
+                total.conflicts.len(),
+                errors.len(),
+                total.legacy_remaining
+            );
+            for cf in &total.conflicts {
+                outln!(io, "未处理\t{}\t{}\t{}", cf.reason, cf.title, cf.message);
+            }
+            for e in &errors {
+                outln!(io, "格式错误\t{}", e.message);
+            }
             Ok(0)
         }
         (Some("theme"), Some("get")) => {

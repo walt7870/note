@@ -1,0 +1,25 @@
+body { width: 380px; min-height: 200px; }
+.pad { padding: 12px 14px 14px; }
+.top { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.top h1 { font-size: 14px; white-space: nowrap; }
+.tabs { display: flex; gap: 2px; flex: 1; background: var(--surface-2); border-radius: 7px; padding: 2px; }
+.tab { flex: 1; font: inherit; font-size: 13px; border: none; background: transparent; color: var(--text-2); border-radius: 5px; padding: 3px 6px; cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.icon { min-height: 28px; }
+.meta-line { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.url { margin: -6px 0 10px; }
+blockquote { margin: 0; padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--panel); font-size: 13px; color: var(--text-2); max-height: 84px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row2 .field:only-child { grid-column: span 2; }
+.toggles { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 2px 0 12px; }
+.actions { display: flex; gap: 8px; }
+.actions .btn-primary { flex: 1; }
+#clip-result { margin-top: 10px; }
+.sites { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.site { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.site-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.site-name { font-weight: 600; }
+.site-status { font-size: 12px; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
+.site-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.site-detail { font-size: 12px; margin: 6px 0 0; padding-left: 16px; color: var(--warn); max-height: 90px; overflow: auto; }

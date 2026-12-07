@@ -22,7 +22,7 @@
 type Kind = 'memo' | 'clip' | 'doc' | 'folder';      // folder 只用作文档树目录
 type Status = 'inbox' | 'filed' | 'archived' | 'trash';
 type Visibility = 'private' | 'blog-candidate';
-type App = 'wechat' | 'xhs' | 'bilibili' | 'zhihu' | 'douyin' | 'weibo' | 'web' | 'manual' | 'agent' | 'import';
+type App = 'wechat' | 'xhs' | 'bilibili' | 'zhihu' | 'douyin' | 'weibo' | 'youtube' | 'github' | 'juejin' | 'csdn' | 'sspai' | 'web' | 'manual' | 'agent' | 'import';
 
 interface Source {
   app: App;
@@ -322,3 +322,88 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 - `settings get`、`settings set registration invite|open|closed`、`settings set site-name <名称>`；
 - `token create --user <邮箱> --name <名称> --scopes <...>`（`admin` 只能发给管理员）、`import-xhs <文件> --user <邮箱>`；
 - `password hash` 已移除。
+
+## 浏览器扩展「笔记剪藏」与站点收藏同步（v1，2026-12-07）
+
+扩展在 `apps/clipper/`，说明见该目录的 README。服务端只接收扩展整理好的字段：**不经手任何站点的 Cookie，也不去小红书等站点抓取**。
+
+### 来源 app 新取值
+
+`App` 增加 `youtube`、`github`、`juejin`、`csdn`、`sspai`（`douyin`、`weibo` 原已存在）。`/share` 与 `PUT /notes/:id/source` 按域名识别：`youtube.com`/`youtu.be`→youtube，`github.com`→github，`juejin.cn`→juejin，`csdn.net`→csdn，`sspai.com`→sspai，`iesdouyin.com`→douyin。补全照常按链接抓取 Open Graph。Web 端如果没有这些值的显示名，会直接显示英文取值。
+
+### `POST /import/collection`（write）
+
+扩展读出用户在某个站点的收藏后分批提交。
+
+```jsonc
+{
+  "app": "xhs",                       // xhs | bilibili | zhihu | douyin
+  "items": [{                         // 单次最多 200 条，超出 400
+    "item_id": "64a1…",               // 站点内的作品 id；1–64 位字母、数字、_、-（xhs 也接受 note_id）
+    "title": "…",                     // ≤ 500 字，可空
+    "url": "https://www.xiaohongshu.com/explore/64a1…?xsec_token=…",
+    "cover_url": "https://sns-webpic-qc.xhscdn.com/…",   // 可选
+    "author": "…", "author_id": "…",  // 可选，≤ 100 字
+    "albums": ["专辑名"],             // 可选：缺省表示这次没读专辑；[] 表示确认不在任何专辑
+    "collected_at": "2026-12-01T08:00:00Z",  // 可选
+    "description": "…",               // 可选，≤ 2000 字
+    "duration": 125                   // 可选，秒
+  }],
+  "albums": [{"name": "专辑名", "item_ids": ["64a1…"]}]  // 可选，与 items[].albums 合并
+}
+```
+
+返回 200：`{app, space_id, created, updated, matched_legacy, unchanged, legacy_remaining, conflicts: [{item_id, title, reason, message, note_id, candidates}], errors: [{index, item_id, code, message}]}`。
+
+- **知识库**：按站点各一个，「小红书收藏」「B站收藏」「知乎收藏」「抖音收藏」，不存在就建。专辑或收藏夹对应同名目录（幂等键 `<app>-album:<名称>`，与 `import-xhs` 建的目录共用）；不在任何专辑里的放「未分组」。
+- **幂等键**：`client_id = <app>:n:<item_id>`，按用户唯一。只新增和更新，不删除。
+- **多个专辑**：放在第一个专辑的目录里，其余专辑写成标签 `<app>:专辑名`。标签只增不删，只碰本站点前缀的标签。
+- **位置**：新条目按专辑放；已有条目不移动，只有还在本站点「未分组」目录、这次读到了专辑的，才挪到第一个专辑目录。
+- **来源**：`app`、`url`、`original_url` 为作品链接，`meta` 放 `title`、`image`（封面）、`author`、`author_id`、`site`、`description`、`duration`、`collected_at`、`item_id`、`albums`；`enrich_status` 直接是 `done`，不排队补全。
+- **已有条目**：链接只补空（小红书链接里的 `xsec_token` 每次不同，不算更新）；meta 按站点更新；笔记标题为空时才补；正文为空、仍是导入模板、或仍是按旧 meta 生成的同步模板时才改写。没有任何变化时计入 `unchanged`，`version` 与 `updated_at` 不变。
+- **正文模板**：`[在<站点>查看原文](<链接>)`，下面列作者（B 站为「UP 主」）、时长、专辑或收藏夹，简介作为引用。
+- **校验**（单条不合格放进 `errors`，其余照常处理）：链接必须是 https、白名单域名，路径必须是作品页且路径里的 id 等于 `item_id`，保留查询参数、去掉 `#`；封面必须是 https 且域名属于该站点图床（按域名层级匹配）。
+
+| app | 作品链接 | item_id | 封面域名 |
+|---|---|---|---|
+| xhs | `www.xiaohongshu.com/explore/<id>`、`/discovery/item/<id>` | 笔记 id | `xhscdn.com` |
+| bilibili | `www.bilibili.com` 或 `m.bilibili.com` 的 `/video/<BV…/av…>`、`/audio/au<n>`、`/bangumi/play/<ep/ss…>` | 同路径里的 id | `hdslb.com`、`biliimg.com` |
+| zhihu | `www.zhihu.com/question/<q>/answer/<a>`、`/answer/<a>`、`/zvideo/<n>`、`/pin/<n>`、`/question/<q>`；`zhuanlan.zhihu.com/p/<n>` | `answer_<a>`、`zvideo_<n>`、`pin_<n>`、`question_<q>`、`article_<n>` | `zhimg.com` |
+| douyin | `www.douyin.com/video/<id>`、`/note/<id>` | aweme_id | `douyinpic.com`、`douyincdn.com`、`douyinstatic.com` |
+
+- **errors 的 code**：`invalid_item`、`invalid_item_id`、`invalid_url`、`invalid_cover`、`invalid_field`、`duplicate_item`（同一批重复，忽略后一条）。
+- **结构错误返回 400**：请求体不是对象、`app` 不支持、`items` 不是数组或超过 200 条、`albums` 格式不对。
+
+#### 小红书旧数据（`import-xhs` 导入的条目）
+
+第一次遇到某条收藏（还没有 `xhs:n:<id>`）时，按「同一用户、知识库「小红书收藏」、`client_id` 为 `xhs:<数字>`、标题 trim 后完全一致」查找旧条目：
+
+- **对上一条**：在原笔记上补链接、封面、作者，`client_id` 改成 `xhs:n:<笔记 id>`，旧编号记进 `meta.legacy_id`。清掉 `raw_payload`（md 原始行），让卡片显示成链接卡片。正文如果和导入模板逐字一致（按生成函数重算比对，编号须与旧 `client_id` 相同），改写成新模板，否则不动。目录和原有标签保留，`matched_legacy` 加一。
+- **对上多条，或同一批里有多条收藏标题相同**：按新条目建，`conflicts` 里记 `reason: ambiguous_title`，`candidates` 为候选笔记 id。
+- **没对上**：按新条目建；只要该知识库还有没对上的旧条目，就在 `conflicts` 里记一条 `reason: no_legacy_match`（属于正常情况，扩展里单独显示）。`legacy_remaining` 为还没对上的旧条目数。
+- 改 `client_id` 而不另建映射表，理由是 `client_id` 本来就是幂等键，改成新格式后，以后的同步直接按它找到同一条笔记，不需要新表，也不涉及数据库迁移（旧版本程序仍能打开数据库）。代价是 `import-xhs` 原来靠 `xhs:<编号>` 判断是否已导入，现在它同时检查 `meta.legacy_id`，重跑同样跳过。
+
+#### `note-server xhs-links <csv|json> --user <邮箱>`
+
+按「标题 → 链接」给网页版看不到的收藏手动补链接。CSV 第一行是表头，必须有 `title`、`url`，可选 `cover_url`、`author`；JSON 为 `[{title, url, cover_url?, author?}]`。笔记 id 从链接里取，规则与上面相同，但**只更新已有条目，不新建**：对上多条或没有对上的列为「未处理」，格式不对的列为「格式错误」。
+
+### `PUT /notes/:id/source`（write）
+
+`{url}`：手动填写或修改笔记的来源链接，返回 `Note`。
+
+- `url` 去掉首尾空白，只接受 http(s)，最多 4096 字符，否则 400 `invalid_url`。别人的笔记返回 404。不需要带 `version`。
+- 同时覆盖 `url` 和 `original_url`；`app` 按 `/share` 的域名表重新识别（原来是 `import` 的也一样）；没有来源的笔记新建来源。
+- 清掉旧 `meta`，只留 `url_by_user: true`；`enrich_status` 改为 `pending` 并排队补全；`version` 加 1，`updated_at` 更新。
+- **用户填的链接优先**：之后的站点同步不改这条笔记的链接，meta 只补空字段（封面、作者等），专辑信息照常更新。
+- **小红书旧导入条目**（`client_id` 为 `xhs:<数字>`）：正文仍与导入模板逐字一致时，改写成上面的新模板并清掉 `raw_payload`；`meta.legacy_id` 记下旧编号。链接是小红书笔记页时，`client_id` 同时改成 `xhs:n:<笔记 id>`（该键已被别的条目占用时不改），以后同步直接对上它。
+
+### `POST /notes` 的来源元数据，与链接去重
+
+- `source.meta` 可选，只收 `title`（≤ 500）、`description`（≤ 2000）、`image`（http(s)，≤ 2048）、`author`（≤ 200）、`site`（≤ 100）、`published_at`（时间，存为 ISO UTC），其他字段 400。带了 meta 的来源记 `meta.provided_by = "clipper"`，之后的补全只补缺的键，不覆盖扩展提交的值。
+- **微信公众号文章链接规范化**：`mp.weixin.qq.com/s?…` 只保留 `__biz`、`mid`、`idx`、`sn`（兼容 `appmsgid`、`itemidx`、`sign`），按此顺序重排，去掉 `chksm`、`scene`、`sessionid` 等跟踪参数和 `#rd`；`/s/<token>` 短形式去掉全部参数。`/share` 与 `POST /notes` 把规范化后的链接存进 `source.url`（`original_url` 保留原样），补全得到的跳转地址同样规范化。
+- **跨入口去重**：`/share` 与 `POST /notes` 新建前，若同一用户已有 `source.url` 等于该规范化链接、且不在回收站的笔记，直接返回它（200）。这样安卓分享进来的文章与扩展收藏的同一篇只有一条。两种形式（`__biz` 长链接与 `/s/<token>`）指向同一篇时，不抓取页面无法对应，仍算两条。其他网站的链接行为不变（扩展用规范化链接的哈希作 `client_id` 去重）。
+
+### 附件
+
+扩展转存图片、截图走现有的 `POST /attachments`（只收图片：jpeg、png、gif、webp、avif、heic；单个 10 MB；按 SHA-256 去重），先建笔记、再带 `note_id` 上传，最后把正文里的图片链接换成不带签名的 `/note/api/v1/attachments/<id>`。
+

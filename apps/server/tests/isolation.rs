@@ -531,6 +531,27 @@ async fn attack(env: &TestEnv, a: &Attacker, v: &Victim) {
     assert_eq!(r.status, 201, "{}", r.text);
     assert!(!r.data["body_md"].as_str().unwrap().contains(&v.secret_word));
 
+    // ---- 站点收藏同步：用受害者的标题提交，只会进攻击者自己的知识库 ----
+    let r = post_as(
+        env,
+        t,
+        "/import/collection",
+        json!({"app": "xhs", "items": [{
+            "item_id": "aaaaaaaaaaaaaaaaaaaaaaaa", "title": v.secret_word,
+            "url": "https://www.xiaohongshu.com/explore/aaaaaaaaaaaaaaaaaaaaaaaa", "albums": ["目录"]
+        }]}),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(
+        (
+            r.data["created"].as_u64(),
+            r.data["matched_legacy"].as_u64()
+        ),
+        (Some(1), Some(0))
+    );
+    assert_ne!(r.data["space_id"], json!(v.space));
+
     // ---- 附件 ----
     let up = env
         .upload(&png(), "a.png", "image/png", Some(&v.note), Some(t))

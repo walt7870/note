@@ -32,9 +32,11 @@ use crate::errors::{ApiError, ApiResult, bad_request, bad_request_code, json_res
 use crate::jsutil::{js_number, js_trim, truncate, utf16_len};
 use crate::mail::Mailer;
 use crate::netguard::{PageFetcher, SafeFetchOptions, SafeFetcher, is_public_address};
-use crate::share::{derive_share_title, detect_app, extract_first_url, is_http_url, normalize_url};
+use crate::share::{
+    canonical_url, derive_share_title, detect_app, extract_first_url, is_http_url, normalize_url,
+};
 use crate::static_files::{URI_COMPONENT, serve_web};
-use crate::store::{CreateNoteInput, ListParams, PatchInput, SourceInput, Store};
+use crate::store::{CreateNoteInput, ListParams, PatchInput, SourceInput, Store, validate_iso};
 use crate::text::normalize_tags;
 use crate::theme::{
     MAX_THEME_BYTES, PREFS_THEME_KEY, SITE_KEY, parse_json_bytes, parse_theme, put_setting,
@@ -419,15 +421,150 @@ fn parse_source_input(v: Option<&Value>) -> ApiResult<Option<SourceInput>> {
         }
     }
     let pending = url.is_some() && app != "import";
+    let canonical = url.as_deref().and_then(canonical_url);
     Ok(Some(SourceInput {
         app,
         original_url: url.clone(),
-        url,
+        url: canonical.or(url),
         raw_payload: opt_str(o, "raw_payload", 100_000)?,
         device: opt_str(o, "device", 200)?,
-        meta: None,
+        meta: parse_client_meta(o.get("meta"))?,
         enrich_status: Some(if pending { "pending" } else { "none" }.into()),
     }))
+}
+
+/// 客户端（浏览器扩展）提交的来源元数据：只收白名单字段，标记 `provided_by = clipper`，
+/// 之后的服务端补全只补缺的键，不覆盖这些值。
+fn parse_client_meta(v: Option<&Value>) -> ApiResult<Option<Value>> {
+    const KEYS: [(&str, usize); 6] = [
+        ("title", 500),
+        ("description", 2000),
+        ("image", 2048),
+        ("author", 200),
+        ("site", 100),
+        ("published_at", 64),
+    ];
+    let o = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(o)) => o,
+        Some(_) => return Err(bad_request("source.meta 必须是对象")),
+    };
+    let mut out = Map::new();
+    for (k, val) in o {
+        let Some((_, max)) = KEYS.iter().find(|(name, _)| name == k) else {
+            return Err(bad_request(format!("source.meta 不支持字段 {k}")));
+        };
+        match val {
+            Value::Null => {}
+            Value::String(x) => {
+                let t = js_trim(x);
+                if utf16_len(t) > *max {
+                    return Err(bad_request(format!(
+                        "source.meta.{k} 过长（最多 {max} 字符）"
+                    )));
+                }
+                if k == "image" && !t.is_empty() && !is_http_url(t) {
+                    return Err(bad_request("source.meta.image 必须是 http(s) 链接"));
+                }
+                if k == "published_at" && !t.is_empty() {
+                    out.insert(
+                        k.clone(),
+                        json!(validate_iso(t, "source.meta.published_at")?),
+                    );
+                } else if !t.is_empty() {
+                    out.insert(k.clone(), json!(t));
+                }
+            }
+            _ => return Err(bad_request(format!("source.meta.{k} 必须是字符串"))),
+        }
+    }
+    if out.is_empty() {
+        return Ok(None);
+    }
+    out.insert("provided_by".into(), json!("clipper"));
+    Ok(Some(Value::Object(out)))
+}
+
+/// 新建前按规范化链接去重（目前只有微信文章）：同一用户已有同一链接的笔记就直接返回它。
+fn create_dedup(
+    store: &Store,
+    c: &mut rusqlite::Connection,
+    uid: &str,
+    input: &CreateNoteInput,
+) -> ApiResult<(Value, bool)> {
+    crate::db::tx(c, |c| {
+        if let Some(cid) = input.client_id.as_deref() {
+            if let Some(existing) = store.find_by_client_id(c, uid, cid)? {
+                return Ok((existing, false));
+            }
+        }
+        if let Some(url) = input.source.as_ref().and_then(|s| s.url.as_deref()) {
+            if canonical_url(url).as_deref() == Some(url) {
+                if let Some(existing) = store.find_by_source_url(c, uid, url)? {
+                    return Ok((existing, false));
+                }
+            }
+        }
+        store.create_note_in(c, uid, input)
+    })
+}
+
+/// `PUT /notes/:id/source {url}`：手动填写或修改来源链接（见 collection::set_source_url）。
+async fn put_note_source(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Body,
+) -> ApiResult<Response> {
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
+    let b = read_json(body).await?;
+    let url = match b.get("url") {
+        Some(Value::String(u)) => js_trim(u).to_string(),
+        _ => String::new(),
+    };
+    if url.is_empty() || utf16_len(&url) > 4096 || !is_http_url(&url) {
+        return Err(bad_request_code(
+            "url 必须是 http(s) 链接，最多 4096 字符",
+            "invalid_url",
+        ));
+    }
+    let store = st.store.clone();
+    let note = st
+        .db
+        .run(move |c| crate::collection::set_source_url(&store, c, &uid, &id, &url))
+        .await?;
+    if let Some(nid) = note["id"].as_str() {
+        st.enricher.schedule(nid);
+    }
+    Ok(ok_json(200, &note))
+}
+
+async fn import_collection(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    let uid = authenticate(&st, &headers, "write").await?.user.id;
+    let b = read_json(body).await?;
+    let (site, items, errors) = crate::collection::parse_request(&b)?;
+    let store = st.store.clone();
+    let mut rep = st
+        .db
+        .run(move |c| {
+            crate::collection::import_collection(
+                &store,
+                c,
+                &uid,
+                site,
+                &items,
+                crate::collection::Mode::Sync,
+            )
+        })
+        .await?;
+    rep.errors = errors;
+    let mut v = rep.to_json();
+    v["app"] = json!(site.app);
+    Ok(ok_json(200, &v))
 }
 
 async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
@@ -453,7 +590,7 @@ async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> Ap
     let store = st.store.clone();
     let (note, created) = st
         .db
-        .run(move |c| store.create_note(c, &uid, &input))
+        .run(move |c| create_dedup(&store, c, &uid, &input))
         .await?;
     if created
         && note
@@ -844,6 +981,8 @@ async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResul
         .or_else(|| extract_first_url(&text))
         .or_else(|| extract_first_url(&subject));
     let app = explicit_app.unwrap_or_else(|| detect_app(link.as_deref()).to_string());
+    let original_link = link.clone();
+    let link = link.map(|l| canonical_url(&l).unwrap_or(l));
     let raw = if !text.is_empty() {
         text.clone()
     } else if !subject.is_empty() {
@@ -871,7 +1010,7 @@ async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResul
         source: Some(SourceInput {
             app,
             url: link.clone(),
-            original_url: link.clone(),
+            original_url: original_link,
             raw_payload: Some(raw),
             device,
             meta: None,
@@ -883,7 +1022,7 @@ async fn share(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResul
     let store = st.store.clone();
     let (note, created) = st
         .db
-        .run(move |c| store.create_note(c, &uid, &input))
+        .run(move |c| create_dedup(&store, c, &uid, &input))
         .await?;
     if created && is_clip {
         if let Some(id) = note["id"].as_str() {
@@ -1331,6 +1470,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             get(get_note).patch(patch_note).delete(delete_note),
         )
         .route("/notes/{id}/move", post(move_note))
+        .route("/notes/{id}/source", put(put_note_source))
         .route("/notes/{id}/usage", post(add_usage))
         .route("/notes/{id}/enrich", post(enrich_note))
         .route("/notes/{id}/classify", post(classify_note))
@@ -1343,6 +1483,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/spaces/{id}/reorder", post(reorder_space))
         .route("/tags", get(list_tags))
         .route("/share", post(share))
+        .route("/import/collection", post(import_collection))
         .route("/attachments", post(upload_attachment))
         .route("/attachments/{id}", get(get_attachment_file))
         .route("/classifier/providers", get(classifier_providers))

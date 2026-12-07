@@ -14,7 +14,7 @@ import { navigate, type Route } from '../lib/router';
 import { useNoteList } from '../lib/useNoteList';
 import type { Location } from '../components/LocationPicker';
 
-const APP_ORDER: App[] = ['wechat', 'xhs', 'bilibili', 'zhihu', 'douyin', 'weibo', 'web', 'manual', 'agent', 'import'];
+const APP_ORDER: App[] = ['wechat', 'xhs', 'bilibili', 'zhihu', 'douyin', 'weibo', 'youtube', 'github', 'juejin', 'csdn', 'sspai', 'web', 'manual', 'agent', 'import'];
 
 /** PATCH 时遇到 409，取最新版本再试一次（只改状态或追加标签，不碰正文）。 */
 async function patchWithRetry(n: NoteSummary, build: (cur: { version: number; tags: string[] }) => Parameters<typeof api.patchNote>[1]) {
@@ -68,7 +68,8 @@ export function InboxPage({ route }: { route: Route }) {
     if (app) return [{ key: app, label: APP_LABELS[app as App] ?? app, items }];
     const m = new Map<string, NoteSummary[]>();
     items.forEach((n) => {
-      const k = n.source_app ?? 'manual';
+      // 服务端新增的来源前端还不认识时归入「网页」，条目不能在分组视图里消失
+      const k = !n.source_app ? 'manual' : APP_ORDER.includes(n.source_app as App) ? n.source_app : 'web';
       m.set(k, [...(m.get(k) ?? []), n]);
     });
     return APP_ORDER.filter((k) => m.has(k)).map((k) => ({ key: k, label: APP_LABELS[k], items: m.get(k)! }));

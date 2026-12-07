@@ -2,9 +2,11 @@
 //! 创建知识库「小红书收藏」，每个专辑一个目录节点，每条收藏一个 clip 笔记挂在对应目录下。
 //! 以编号作幂等键（client_id = xhs:<编号>，按用户唯一），可重复执行；已存在的条目跳过，不覆盖手工修改。
 //! 导入到指定用户名下（`note-server import-xhs <md> --user <邮箱>`）。
+//! 浏览器扩展同步时会把对上的旧条目改用新幂等键 `xhs:n:<笔记 id>`，旧编号留在来源 meta 的 `legacy_id`；
+//! 重跑本命令时按 `legacy_id` 识别，同样跳过。
 
 use regex::Regex;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::LazyLock;
 
 use crate::db::tx;
@@ -23,6 +25,35 @@ pub struct XhsItem {
 pub struct XhsAlbum {
     pub name: String,
     pub items: Vec<XhsItem>,
+}
+
+/// 旧导入生成的正文模板（浏览器同步据此判断正文是否被用户改过）。
+pub fn legacy_body(album: &str, id: &str) -> String {
+    format!("来自小红书收藏清单，原链接待补。\n\n- 专辑：{album}\n- 清单编号：{id}")
+}
+
+static LEGACY_BODY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^来自小红书收藏清单，原链接待补。\n\n- 专辑：(.+)\n- 清单编号：([0-9]+)$").unwrap()
+});
+
+/// 从正文里取出（专辑，编号）；调用方再用 `legacy_body` 重算比对是否逐字一致。
+pub fn parse_legacy_body(body: &str) -> Option<(String, String)> {
+    LEGACY_BODY
+        .captures(body)
+        .map(|c| (c[1].to_string(), c[2].to_string()))
+}
+
+/// 该编号是否已被浏览器同步认领（client_id 已改成新格式）。
+fn claimed_by_sync(c: &Connection, uid: &str, id: &str) -> ApiResult<bool> {
+    Ok(c
+        .query_row(
+            "SELECT 1 FROM notes n JOIN sources s ON s.note_id = n.id
+             WHERE n.user_id = ? AND n.client_id GLOB 'xhs:n:*' AND json_extract(s.meta, '$.legacy_id') = ? LIMIT 1",
+            params![uid, id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^##[ \t]+(.+?)[ \t]*$").unwrap());
@@ -114,16 +145,17 @@ pub fn import_xhs(
             }
             let folder_id = folder["id"].as_str().unwrap_or_default().to_string();
             for (ii, item) in album.items.iter().enumerate() {
+                if claimed_by_sync(c, uid, &item.id)? {
+                    r.notes_skipped += 1;
+                    continue;
+                }
                 let (_, created) = store.create_note_in(
                     c,
                     uid,
                     &CreateNoteInput {
                         kind: "clip".into(),
                         title: Some(item.title.clone()),
-                        body_md: Some(format!(
-                            "来自小红书收藏清单，原链接待补。\n\n- 专辑：{}\n- 清单编号：{}",
-                            album.name, item.id
-                        )),
+                        body_md: Some(legacy_body(&album.name, &item.id)),
                         tags: Some(vec![format!("xhs:{}", album.name)]),
                         status: Some("filed".into()),
                         space_id: Some(space_id.clone()),

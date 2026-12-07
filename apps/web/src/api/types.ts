@@ -3,7 +3,7 @@ export type Kind = 'memo' | 'clip' | 'doc' | 'folder';
 export type Status = 'inbox' | 'filed' | 'archived' | 'trash';
 export type Visibility = 'private' | 'blog-candidate';
 export type App =
-  | 'wechat' | 'xhs' | 'bilibili' | 'zhihu' | 'douyin' | 'weibo' | 'web' | 'manual' | 'agent' | 'import';
+  | 'wechat' | 'xhs' | 'bilibili' | 'zhihu' | 'douyin' | 'weibo' | 'youtube' | 'github' | 'juejin' | 'csdn' | 'sspai' | 'web' | 'manual' | 'agent' | 'import';
 
 export interface SourceMeta {
   title?: string;
@@ -128,6 +128,11 @@ export const APP_LABELS: Record<App, string> = {
   zhihu: '知乎',
   douyin: '抖音',
   weibo: '微博',
+  youtube: 'YouTube',
+  github: 'GitHub',
+  juejin: '掘金',
+  csdn: 'CSDN',
+  sspai: '少数派',
   web: '网页',
   manual: '手动',
   agent: '助手',

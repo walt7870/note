@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>笔记剪藏</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <h1>笔记剪藏</h1>
+    <div class="tabs" role="tablist" aria-label="功能">
+      <button class="tab" role="tab" id="tab-clip" aria-selected="true" aria-controls="panel-clip">收藏此页</button>
+      <button class="tab" role="tab" id="tab-sync" aria-selected="false" aria-controls="panel-sync">站点同步</button>
+    </div>
+    <button class="btn btn-small icon" id="open-options" type="button" title="设置" aria-label="打开设置">设置</button>
+  </header>
+
+  <section id="setup" class="pad" hidden>
+    <p>先连接你的笔记服务：填写服务地址和个人令牌后就能收藏。</p>
+    <button class="btn btn-primary" id="go-setup" type="button">去设置</button>
+  </section>
+
+  <main id="panel-clip" role="tabpanel" aria-labelledby="tab-clip" class="pad" hidden>
+    <div id="clip-loading" class="muted">正在读取页面…</div>
+    <div id="clip-unavailable" class="notice error" hidden></div>
+    <form id="clip-form" hidden novalidate>
+      <div class="meta-line">
+        <span class="chip" id="site-chip"></span>
+        <span class="muted small ellipsis" id="author-line"></span>
+      </div>
+      <div class="field">
+        <label for="title">标题</label>
+        <input type="text" id="title" maxlength="500" required>
+      </div>
+      <div class="url small muted ellipsis" id="url-line"></div>
+      <div class="field" id="selection-box" hidden>
+        <span class="label">选中的文字（一并保存）</span>
+        <blockquote id="selection-text"></blockquote>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="space">放到</label>
+          <select id="space"><option value="">收件箱</option></select>
+        </div>
+        <div class="field" id="folder-field" hidden>
+          <label for="folder">目录</label>
+          <select id="folder"><option value="">知识库根目录</option></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="tags">标签</label>
+        <input type="text" id="tags" placeholder="用空格或逗号分隔，如：稍后读 设计">
+      </div>
+      <div class="field">
+        <label for="remark">备注</label>
+        <textarea id="remark" rows="2" placeholder="为什么收藏它（可选）"></textarea>
+      </div>
+      <div class="toggles">
+        <label class="switch"><input type="checkbox" id="save-body"> 保存正文</label>
+        <label class="switch" id="save-images-wrap" hidden><input type="checkbox" id="save-images"> 保存图片 <span class="muted small" id="image-count"></span></label>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="save" type="submit">收藏</button>
+        <button class="btn" id="shot" type="button">截取可见区域</button>
+      </div>
+      <div id="clip-result" class="notice" role="status" aria-live="polite" hidden></div>
+    </form>
+  </main>
+
+  <main id="panel-sync" role="tabpanel" aria-labelledby="tab-sync" class="pad" hidden>
+    <ul id="sites" class="sites"></ul>
+    <p class="muted small">同步只保存标题、链接、封面、作者和所在专辑，不抓正文、不下载图片。滚动和请求都有间隔，单次最多 1000 条，可随时停止。</p>
+  </main>
+
+  <script src="../lib/registry.js"></script>
+  <script src="../adapters/xhs.js"></script>
+  <script src="../adapters/bilibili.js"></script>
+  <script src="../adapters/douyin.js"></script>
+  <script src="../adapters/zhihu.js"></script>
+  <script src="common.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

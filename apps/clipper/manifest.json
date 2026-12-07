@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "笔记剪藏",
+  "version": "0.2.0",
+  "description": "把网页、文章、图片和截图一键收进你的笔记，并同步小红书、B 站、知乎、抖音的收藏。",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsZUk9Xv2aWuLpHqHoYr7q/knflu+bIU+ZmyrKEqXx8hLEBRX0LP/xOs3dFaxl9n3yfa1WZSLlVzxSZ5NdCEEj9Thp8nzm4bqNQnndR9UaGuxXsLbNwq6bKeuBU5L0biDbg1Vqu1N9BoiEy/OtvCldd9iMXJaSwQZ+wpXQRhkG2+eZ4HjhN/q9tmanssNWuYNRwqPgx6f0c2GTv7H9YaeB9Zsi+fO0LBPmMvYtgA0oJ9FYSDAYc2haFRljJxdpmdqDKs4Rjd67Xini9xBWlFrF/MY1GLF9Arj2jF0sgC/S65t15rKZCreMu+fO3PDWRhmZ9zgXWe1+jFTZF04npJg8wIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "ui/popup.html",
+    "default_title": "收藏到笔记（Alt+Shift+S）",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "options_ui": {
+    "page": "ui/options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "contextMenus",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://www.xiaohongshu.com/*",
+    "https://*.bilibili.com/*",
+    "https://www.zhihu.com/*",
+    "https://zhuanlan.zhihu.com/*",
+    "https://www.douyin.com/*",
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "收藏当前页"
+    }
+  }
+}

@@ -382,6 +382,27 @@ impl Store {
         }
     }
 
+    /// 按来源链接找笔记（不含回收站），用于规范化链接的跨入口去重（见 `share::canonical_url`）。
+    pub fn find_by_source_url(
+        &self,
+        c: &Connection,
+        uid: &str,
+        url: &str,
+    ) -> ApiResult<Option<Value>> {
+        let id: Option<String> = c
+            .query_row(
+                "SELECT n.id FROM notes n JOIN sources s ON s.note_id = n.id
+                 WHERE n.user_id = ? AND s.url = ? AND n.status != 'trash' ORDER BY n.created_at LIMIT 1",
+                params![uid, url],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get_note(c, uid, &id),
+            None => Ok(None),
+        }
+    }
+
     fn meta_for(&self, c: &Connection, ids: &[&str]) -> ApiResult<HashMap<String, Value>> {
         let mut map = HashMap::new();
         if ids.is_empty() {
@@ -1037,9 +1058,16 @@ impl Store {
                 Value::Object(m) => m,
                 _ => Map::new(),
             };
+            // 浏览器扩展提交的元数据（provided_by = clipper）比服务端抓到的更准：只补缺的键
+            let client_first = merged.get("provided_by").and_then(Value::as_str) == Some("clipper");
             for (k, v) in meta {
+                if client_first && merged.contains_key(k) {
+                    continue;
+                }
                 merged.insert(k.clone(), v.clone());
             }
+            // 跳转后的地址同样做规范化（微信文章去掉跟踪参数），保证与其他入口去重一致
+            let url = url.map(|u| crate::share::canonical_url(u).unwrap_or_else(|| u.to_string()));
             c.execute(
                 "UPDATE sources SET url = COALESCE(?, url), meta = ?, enrich_status = 'done', enrich_error = NULL WHERE note_id = ?",
                 params![url, Value::Object(merged.clone()).to_string(), id],
