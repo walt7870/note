@@ -48,7 +48,7 @@ export function featuresPage() {
       <h2 id="h-clipper">把各平台的收藏夹整体搬进来</h2>
       <p>你在小红书、B 站、知乎、抖音上点过的收藏，扩展用你自己浏览器里的登录状态读出来，一次同步进笔记。之后再同步只会带进新增的条目。</p>
     </div>
-    <div class="grid4">
+    <div class="grid4 tight">
       <div class="point"><h3>小红书</h3><p>收藏和专辑。专辑对应成目录，标题、作者、封面、原文链接齐全。</p></div>
       <div class="point"><h3>B 站</h3><p>所有收藏夹，逐个分页读取，收藏夹对应成目录。</p></div>
       <div class="point"><h3>知乎</h3><p>收藏夹里的回答和文章，按收藏夹分目录。</p></div>

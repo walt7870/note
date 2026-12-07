@@ -23,8 +23,7 @@ function release(r, latest) {
   <div class="rel-side"><h2 id="h-v${esc(r.version)}" class="num">${esc(r.version)}</h2><p class="num">${esc(day(r.released_at))}</p>${latest ? '<span class="rel-latest">最新</span>' : ''}</div>
   <div class="rel-body">
     ${notes ? `<ul class="rel-notes">${notes}</ul>` : ''}
-    ${btns ? `<div class="rel-dl">${btns}</div>` : '<p class="rel-gone">这一版的安装包已不再提供。</p>'}
-    ${sums ? `<details class="rel-sums"><summary>SHA-256 校验值</summary>${sums}</details>` : ''}
+    ${btns ? `<div class="rel-dl">${btns}${sums ? `<details class="rel-sums"><summary>校验值</summary>${sums}</details>` : ''}</div>` : '<p class="rel-gone">这一版的安装包已不再提供。</p>'}
   </div>
 </article>`;
 }
@@ -42,7 +41,7 @@ export function changelogPage(m) {
 <header class="page-h">
   <span class="eyebrow">更新日志</span>
   <h1>每一版改了什么</h1>
-  <p class="lead">每个版本发布的安装包和扩展都保留在这里，新版本有问题时可以装回旧版。Android 不允许直接装低版本，要先卸载新版（卸载前确认速记都已同步）；浏览器扩展解压覆盖原文件夹后点「重新加载」即可。</p>
+  <p class="lead">最新版本 <b class="num">${esc(m.version)}</b>${m.released_at ? `，${esc(day(m.released_at))} 发布` : ''}。每一版的安装包和扩展都保留在这里，需要时可以装回旧版（<a href="${URLS.download}#faq">怎么装回旧版</a>）。</p>
 </header>
 <div class="rels">${all.map((r, i) => release(r, i === 0)).join('')}</div>
 </div>`,
@@ -59,7 +58,7 @@ export const CHANGELOG_CSS = String.raw`
 .rel-notes li::marker { color: var(--accent); }
 .rel-dl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .rel-gone { margin-top: 16px; color: var(--text-3); }
-.rel-sums { margin-top: 16px; color: var(--text-2); font-size: var(--fs-s); }
+.rel-sums { flex-basis: 100%; margin-top: 4px; color: var(--text-2); font-size: var(--fs-s); }
 .rel-sums summary { cursor: pointer; width: fit-content; min-height: 32px; display: flex; align-items: center; }
 .rel-sums summary:hover { color: var(--text); }
 .sum { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-l); background: var(--code-bg); }

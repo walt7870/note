@@ -30,7 +30,7 @@ export function platformCards(m, { compact = false } = {}) {
     cards.push(`<article class="plat" data-platform="windows"${compact ? '' : ' id="windows"'}>
   <div class="plat-h"><span class="badge-ic">${ic('monitor', 20)}</span><h3>Windows</h3><span class="plat-tag">推荐</span></div>
   <p class="plat-desc">独立窗口与系统托盘，<kbd>Ctrl+Alt+N</kbd> 随时打开速记。</p>
-  <p class="plat-meta">${esc(w.min_os || 'Windows 10/11 64 位')}${w.signed === false ? ' · <span class="warn">未做代码签名</span>' : ''}</p>
+  <p class="plat-meta">${esc(w.min_os || 'Windows 10/11 64 位')}</p>
   ${btn(w, '下载安装程序')}${sub('install-windows')}
 </article>`);
   }
@@ -102,7 +102,7 @@ export function downloadPage(m, qr) {
   if (m.apk) add('android', 'Android', 'smartphone', '在 Android 手机或平板上安装', androidBody);
   if (m.windows) add('windows', 'Windows', 'monitor', '在 Windows 电脑上安装', winBody);
   if (m.extension) add('extension', '浏览器扩展', 'puzzle', '在 Chrome 或 Edge 里安装「笔记剪藏」', extBody);
-  add('web', '网页版 / iOS / Mac', 'globe', '使用网页版', webBody);
+  add('web', '网页版', 'globe', '使用网页版', webBody);
 
   // 校验表：当前版本全部文件
   const files = [
@@ -130,6 +130,7 @@ export function downloadPage(m, qr) {
   <span class="eyebrow">下载</span>
   <h1>下载笔记</h1>
   <p class="lead">最新版本 <b class="num">${v}</b>${m.released_at ? `，${esc(day(m.released_at))} 发布` : ''}。同一个账号在各端通用。<a href="${URLS.changelog}">看看更新了什么</a></p>
+  <p class="invite">${ic('key', 15)}<span>目前邀请注册：向管理员要一个邀请链接，<a href="${URLS.guide}#start">怎么注册</a></span></p>
 </header>
 <div class="grid4">${platformCards(m)}</div>
 </div>
@@ -142,28 +143,32 @@ export function downloadPage(m, qr) {
   </div>
 </section>
 
-<section class="sec sec-alt" id="verify" aria-labelledby="h-verify">
-  <div class="wrap">
-    <div class="sec-h"><span class="eyebrow">文件校验</span><h2 id="h-verify">确认下载的文件没被改过</h2>
-      <p>把文件的 SHA-256 与下表对比，完全一致即可。Windows 在 PowerShell 运行 <code>Get-FileHash 文件名</code>，macOS / Linux 运行 <code>shasum -a 256 文件名</code>。</p></div>
-    <div class="table-wrap"><table class="sums"><tbody>${sums}${cert}</tbody></table></div>
-    <p class="cta-note"><a class="link-arrow" href="${URLS.changelog}">${ic('history', 16)}历史版本${pastCount ? `（${pastCount} 个）` : ''}：每一版的安装包和扩展都可以下载${ic('arrow', 16)}</a></p>
-  </div>
-</section>
+
 
 <section class="sec" id="faq" aria-labelledby="h-faq">
   <div class="wrap">
     <div class="sec-h"><span class="eyebrow">常见问题</span><h2 id="h-faq">安装遇到问题</h2></div>
     <div class="faq">
-${FAQ}
+${FAQ()}
     </div>
+  </div>
+</section>
+<section class="sec" id="verify" aria-labelledby="h-verify">
+  <div class="wrap">
+    <details class="verify">
+      <summary><span class="eyebrow">${ic('shield', 16)}文件校验</span><h2 id="h-verify">核对 SHA-256，确认文件没被改过</h2></summary>
+      <p class="verify-how">把文件的 SHA-256 与下表对比，完全一致即可。Windows 在 PowerShell 运行 <code>Get-FileHash 文件名</code>，macOS / Linux 运行 <code>shasum -a 256 文件名</code>。</p>
+      <div class="table-wrap"><table class="sums"><tbody>${sums}${cert}</tbody></table></div>
+    </details>
+    <p class="cta-note"><a class="link-arrow" href="${URLS.changelog}">${ic('history', 16)}历史版本${pastCount ? `（${pastCount} 个）` : ''}：每一版的安装包和扩展都可以下载${ic('arrow', 16)}</a></p>
   </div>
 </section>`,
     script: platformScript + TAB_SCRIPT,
   };
 }
 
-const FAQ = `
+const FAQ = () => `
+<details><summary>怎么注册账号</summary><div class="a"><p>笔记目前凭邀请注册：向管理员要一个邀请链接，打开后填写邮箱和密码（至少 6 个字符），再到邮箱里点验证链接。忘记密码可以在登录页点「忘记密码」通过邮件重置。</p></div></details>
 <details><summary>在微信、QQ 里点下载没反应</summary><div class="a"><p>微信、QQ、飞书、钉钉、微博的内置浏览器不能下载安装包。点右上角「…」，选择「在浏览器中打开」，再在浏览器里下载。</p></div></details>
 <details><summary>Android 提示「未知来源」「禁止安装」或「有风险」</summary><div class="a"><p>笔记没有上架应用商店，从网页下载的安装包都会触发这个提示。确认安装包是从本页下载的，按提示允许浏览器「安装未知应用」，再点安装。</p><p>华为、小米、OPPO、vivo 等手机还可能提示「纯净模式」或「安全检测」，选择「继续安装」或「仍然安装」即可。</p></div></details>
 <details id="faq-sign"><summary>Android 提示「签名不一致」或「应用未安装」</summary><div class="a"><p>手机上已有的笔记来自另一份签名（例如测试版），系统不允许直接覆盖，只能先卸载再安装。</p><p><strong>卸载会清掉手机里还没上传的速记。</strong>卸载前先联网打开笔记，确认「速记」页没有「待同步」的条目。已保存到服务器的内容不受影响，重新登录即可看到。</p><p>本页发布的正式版都用同一份签名，之后可以直接覆盖安装。签名证书指纹见上方「文件校验」。</p></div></details>
@@ -171,8 +176,9 @@ const FAQ = `
 <details><summary>Windows 提示缺少 WebView2</summary><div class="a"><p>Windows 10 和 11 一般已自带 Microsoft Edge WebView2 运行时。如果提示缺少，安装程序会尝试联网安装；没有网络时，可在微软官网搜索「WebView2 运行时」下载安装后重试。</p></div></details>
 <details><summary>浏览器扩展提示「无法加载」或「清单文件缺失」</summary><div class="a"><p>多数是选错了文件夹：要先把压缩包<strong>解压</strong>，再选解压出的 <code>note-clipper</code> 文件夹，也就是直接包含 <code>manifest.json</code> 的那一层；不能选压缩包本身，也不能选它外面那层文件夹。</p><p>提示版本过低时，把 Chrome 或 Edge 更新到最新。已经装好的扩展突然报错，通常是文件夹被移动或删除了：放回原处后点「重新加载」。</p></div></details>
 <details><summary>浏览器提示「停用开发者模式扩展」</summary><div class="a"><p>手动加载的扩展需要开发者模式。Chrome 偶尔会弹出这个提示，选择保留即可；关掉开发者模式会让扩展在下次启动时停用。</p></div></details>
+<details><summary>新版本有问题，怎么装回旧版</summary><div class="a"><p>每一版的安装包和扩展都在<a href="${URLS.changelog}">更新日志</a>里。Android 不允许直接装低版本，要先卸载新版（卸载前确认速记都已同步）；浏览器扩展用旧版解压覆盖原文件夹后点「重新加载」；Windows 直接运行旧版安装程序。</p></div></details>
 <details><summary>iPhone、iPad 和 Mac 怎么用</summary><div class="a"><p>暂时没有安装包，请在浏览器中打开网页版使用。在 Safari 里可以「添加到主屏幕」。Mac 上可以装 Chrome 或 Edge 的浏览器扩展。</p></div></details>
-<details><summary>怎么注册账号</summary><div class="a"><p>笔记目前凭邀请注册：向管理员要一个邀请链接，打开后填写邮箱和密码（至少 6 个字符），再到邮箱里点验证链接。忘记密码可以在登录页点「忘记密码」通过邮件重置。</p></div></details>`;
+`;
 
 // 安装步骤的标签切换：默认选当前平台；地址带 #install-xxx 或从卡片的「安装步骤」进来时切到对应标签。
 // 没有脚本时全部步骤依次显示。
@@ -191,7 +197,7 @@ const TAB_SCRIPT = `(function(){
     b.addEventListener('keydown',function(e){var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0; if(!d) return; e.preventDefault(); var n=btns[(i+d+btns.length)%btns.length]; show(n.getAttribute('data-tab'),true);});
   });
   function fromHash(){var m=/^#install-([a-z]+)$/.exec(location.hash); if(m&&show(m[1])){document.getElementById('install').scrollIntoView(); return true;} return false;}
-  if(!fromHash()){var p=window.__plat||{}; var first=p.p==='android'||p.p==='windows'?p.p:p.extOk?'extension':p.p==='web'?'web':btns[0].getAttribute('data-tab'); if(!show(first)) show(btns[0].getAttribute('data-tab'));}
+  if(!fromHash()){var r=(window.__plat||{}).rec; if(!r||!show(r)) show(btns[0].getAttribute('data-tab'));}
   window.addEventListener('hashchange',fromHash);
 })();`;
 
@@ -199,9 +205,11 @@ export const DOWNLOAD_CSS = String.raw`
 .inapp { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0 0; padding: 12px 14px; border-radius: var(--r-l); background: var(--warn-soft); color: var(--text); line-height: 1.6; }
 .inapp .ic { color: var(--warn); margin-top: 2px; }
 .inapp[hidden] { display: none; }
-.tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 28px; width: fit-content; max-width: 100%; overflow-x: auto; border-radius: var(--r-l); background: var(--surface-2); }
+.tabs { gap: 4px; padding: 4px; margin-bottom: 28px; width: fit-content; max-width: 100%; border-radius: var(--r-l); background: var(--surface-2); }
+
 .js .tabs { display: flex; }
 .tabs { display: none; }
+@media (max-width: 639px) { .js .tabs[role=tablist] { display: grid; grid-template-columns: 1fr 1fr; width: 100%; } .tabs [role=tab] { justify-content: center; padding: 0 8px; } }
 .tabs [role=tab] {
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--r-m);
   background: transparent; color: var(--text-2); font: inherit; font-weight: 550; white-space: nowrap; cursor: pointer;
@@ -229,5 +237,14 @@ export const DOWNLOAD_CSS = String.raw`
 .hash { display: flex; align-items: flex-start; gap: 8px; }
 .hash code { flex: 1; min-width: 0; font-size: var(--fs-s); line-height: 1.6; color: var(--text-2); word-break: break-all; user-select: all; -webkit-user-select: all; }
 @media (max-width: 639px) { .sums th, .sums td { display: block; width: auto; } .sums td { border-top: 0; padding-top: 0; } }
+#verify { padding-top: 0; border-top: 0; }
 #verify .cta-note { margin-top: 20px; }
+.verify { border: 1px solid var(--line); border-radius: var(--r-xl); padding: 0 20px; background: var(--surface); }
+.verify summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 18px 0; }
+.verify summary::-webkit-details-marker { display: none; }
+.verify summary h2 { font-size: var(--fs-l); }
+.verify summary:hover h2 { color: var(--accent-ink); }
+.verify[open] { padding-bottom: 20px; }
+.verify-how { margin-bottom: 16px; color: var(--text-2); line-height: 1.7; }
+.verify-how code { font-size: .9em; padding: 1px 5px; border-radius: var(--r-s); background: var(--code-bg); }
 `;

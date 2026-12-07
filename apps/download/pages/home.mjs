@@ -21,6 +21,7 @@ export function homePage(m) {
         <a class="btn btn-lg" href="${URLS.app}"><span>进入工作台</span>${ic('arrow')}</a>
       </div>
       <p class="cta-note">Android、Windows、Chrome / Edge 扩展，以及不用安装的网页版</p>
+      <p class="invite">${ic('key', 15)}<span>目前邀请注册：向管理员要一个邀请链接，<a href="${URLS.guide}#start">怎么注册</a></span></p>
     </div>
     <div class="hero-stage">
       ${windowFrame(shot('desk-doc', '笔记的电脑端：左侧是收件箱、速记、知识库和标签，右侧是正在阅读的文档「长上下文推理的显存账」', { w: 1600, h: 1000, eager: true }), 'www.niuwancheng.cn/note')}
@@ -33,9 +34,8 @@ export function homePage(m) {
   <div class="wrap">
     <p id="h-src">支持从这些地方收藏</p>
     <ul class="src-list">
-      <li><i class="dot"></i>小红书</li><li><i class="dot"></i>B 站</li><li><i class="dot"></i>知乎</li><li><i class="dot"></i>抖音</li>
-      <li><i class="dot"></i>微信公众号</li><li><i class="dot"></i>微博</li><li><i class="dot"></i>YouTube</li><li><i class="dot"></i>GitHub</li>
-      <li><i class="dot"></i>掘金</li><li><i class="dot"></i>少数派</li><li><i class="dot"></i>个人博客与任意网页</li>
+      <li>小红书</li><li>B 站</li><li>知乎</li><li>抖音</li><li>微信公众号</li><li>微博</li>
+      <li>YouTube</li><li>GitHub</li><li>掘金</li><li>少数派</li><li>个人博客</li><li>任意网页</li>
     </ul>
   </div>
 </section>
@@ -124,8 +124,10 @@ export const platformScript = `(function(){
   var extOk=!inApp&&/(?:Chrome|Chromium|Edg)\\/\\d/.test(ua)&&!/Android|Mobile|iPhone|iPad|OpenHarmony|OPR\\//i.test(ua);
   window.__plat={p:p,extOk:extOk,inApp:inApp};
   function mark(k){var c=document.querySelectorAll('.plat[data-platform="'+k+'"]'); for(var i=0;i<c.length;i++) c[i].classList.add('is-match');}
-  if(p) mark(p);
-  if(extOk) mark('extension');
+  // 每位访客只推荐一个：安卓 → Android；Windows → Windows；其他电脑上的 Chrome / Edge → 浏览器扩展；其余 → 网页版
+  var rec=p==='android'||p==='windows'?p:extOk?'extension':p?'web':'';
+  if(rec) mark(rec);
+  window.__plat.rec=rec;
   // 推荐的卡片挪到最前（各自保持原顺序）
   var grids=document.querySelectorAll('.grid4');
   for(var g=0;g<grids.length;g++){var hit=grids[g].querySelectorAll('.plat.is-match'); for(var j=hit.length-1;j>=0;j--) grids[g].insertBefore(hit[j],grids[g].firstChild);}
