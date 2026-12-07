@@ -1325,6 +1325,32 @@ async fn web_fallback(State(st): State<St>, req: Request) -> Response {
         }
         return res;
     }
+    // 官网：{base}/site/* 由下载目录里的 site/ 子目录提供（与发布页同一套发布流程）。
+    // 页面目录不带结尾斜杠时补上（例如 /site/guide → /site/guide/），否则相对链接会指错。
+    let site_root = format!("{base}/site");
+    if is_get && (path == site_root || path.starts_with(&format!("{site_root}/"))) {
+        let rest = &path[site_root.len()..];
+        let last = rest.rsplit('/').next().unwrap_or("");
+        if rest.is_empty() || (!last.is_empty() && !last.contains('.')) {
+            let query = req
+                .uri()
+                .query()
+                .map(|q| format!("?{q}"))
+                .unwrap_or_default();
+            let mut res = StatusCode::MOVED_PERMANENTLY.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("{path}/{query}")) {
+                res.headers_mut().insert(header::LOCATION, v);
+            }
+            return res;
+        }
+        return crate::downloads::serve_download(
+            &st.config.data_dir,
+            &format!("/site{rest}"),
+            req.headers(),
+            method == Method::HEAD,
+        )
+        .await;
+    }
     let download_root = format!("{base}/download");
     if is_get && path == download_root {
         let query = req

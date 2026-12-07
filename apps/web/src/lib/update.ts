@@ -203,3 +203,19 @@ export async function openDownloadPage(kind: ShellKind | null, url = DOWNLOAD_PA
 export function downloadHref(): string {
   return inShell() ? DOWNLOAD_PAGE : './download/';
 }
+
+/** 官网首页。壳里是本地页面，用绝对地址（在系统浏览器打开）；浏览器里用相对地址，跟随部署路径。 */
+export const SITE_PAGE = 'https://www.niuwancheng.cn/note/site/';
+export function siteHref(): string {
+  return inShell() ? SITE_PAGE : './site/';
+}
+
+/**
+ * 未登录访客在浏览器里直接打开工作台根地址（{BASE}/，没有 # 路由）时，先去官网首页。
+ * 只认部署路径 /note/：开发服务器、安卓和桌面壳都不跳；带 #/login 等路由的链接照常显示登录页。
+ */
+export function shouldOpenLanding(): boolean {
+  if (inShell()) return false;
+  const { pathname, hash } = window.location;
+  return /\/note\/(index\.html)?$/.test(pathname) && (hash === '' || hash === '#' || hash === '#/');
+}

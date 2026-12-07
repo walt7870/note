@@ -21,7 +21,7 @@ import { SharePage } from './pages/SharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TagPage } from './pages/TagPage';
-import { inShell } from './lib/update';
+import { inShell, shouldOpenLanding, siteHref } from './lib/update';
 import { useSpaceActions } from './pages/spaceActions';
 
 const isPhone = () => window.matchMedia('(max-width: 699px)').matches;
@@ -77,6 +77,10 @@ export function App() {
   }
 
   if (!authed) {
+    if (shouldOpenLanding()) {
+      window.location.replace(siteHref());
+      return null;
+    }
     return (
       <>
         <UpdateBanner />

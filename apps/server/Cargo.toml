@@ -1,6 +1,6 @@
 [package]
 name = "note-server"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 description = "个人笔记服务端（Rust 版）：axum + SQLite（FTS5）"

@@ -15,7 +15,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { seed, type MockDb, type MockNote } from './seed.ts';
+import { seed as defaultSeed, showcaseSeed, type MockDb, type MockNote } from './seed.ts';
+
+// NOTE_MOCK_SEED=showcase：官网截图用的展示数据
+const seed = process.env.NOTE_MOCK_SEED === 'showcase' ? showcaseSeed : defaultSeed;
 import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf } from './accounts.ts';
 import { MAX_THEME_BYTES, validateTheme } from '../../../../packages/theme/src/index.ts';
 import type { App, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';

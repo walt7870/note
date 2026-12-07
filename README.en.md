@@ -213,7 +213,7 @@ scripts/release-clients.sh --upload --skip-build
 
 - The Android signing key lives outside the repository in `~/.config/note/android/` and is created by `scripts/android-keystore.sh`, which never overwrites an existing key. **Back up that directory.** Lose the key and users have to uninstall and reinstall, which wipes memos that haven't been uploaded yet.
 - The script packs the browser extension (`apps/clipper/pack.sh`; with `--skip-build` it reuses the existing zip, and warns and skips it if there is none) and checks the version inside the zip. It checks that the APK certificate matches the previous release, that the versionCode is higher than the published one, and that a version number never gets a different package (the extension zip included). `--github` also requires that release-related directories have no uncommitted changes.
-- The download page keeps only the current and the previous installers and extension zips. Details are in [`apps/download/README.md`](apps/download/README.md) and the header comment of `scripts/release-clients.sh`.
+- The download page keeps the installers and extension zips of every released version; the changelog lists them all. Details are in [`apps/download/README.md`](apps/download/README.md) and the header comment of `scripts/release-clients.sh`.
 
 ## Repository layout
 
@@ -224,7 +224,7 @@ scripts/release-clients.sh --upload --skip-build
 | `apps/mobile` | Android shell (Capacitor) and the native `ShareReceiver` plugin |
 | `apps/desktop` | Windows client (Tauri 2, NSIS installer) |
 | `apps/clipper` | Browser extension "笔记剪藏" (Chrome / Edge, MV3) |
-| `apps/download` | Generator for the client download page |
+| `apps/download` | Generator for the product site (`/note/site/`) and the download page |
 | `packages/agent` | API client, `note` CLI, `note-mcp` |
 | `packages/theme` | Theme templates: presets, validation, three-layer merge, contrast checks, CSS variables |
 | `deploy` | Deploy scripts, systemd unit, openresty config, backups |

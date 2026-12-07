@@ -103,3 +103,62 @@ export function seed(): MockDb {
   ];
   return { notes, spaces, files: new Map() };
 }
+
+// 官网截图用的展示数据：内容真实可读，不含测试用的恶意标题和超长文本。
+// 开发时用 NOTE_MOCK_SEED=showcase npm run dev 启用（见 plugin.ts）。
+const SHOWCASE_DOC = `# 长上下文推理的显存账
+
+长上下文的成本主要在 **KV Cache**：每多一个 token，每一层都要多存一份 K 和 V。
+
+## 怎么估算
+
+显存 ≈ 2 × 层数 × 隐藏维度 × 上下文长度 × 每个数的字节数。以 7B 模型、32K 上下文、FP16 为例，单条请求的 KV Cache 就要 16 GB 左右。
+
+## 几种省法
+
+| 方案 | 思路 | 代价 |
+| --- | --- | --- |
+| PagedAttention | 按页分配，减少碎片 | 实现复杂 |
+| GQA | 多个查询头共用 K、V | 需要重新训练 |
+| 量化 KV | 用 INT8 或 FP8 存 | 少量精度损失 |
+
+> 收藏来源：小红书「推理优化」专辑、B 站讲解视频，以及一篇公众号长文。
+
+- [x] 读完 vLLM 论文
+- [ ] 整理成博客提纲
+`;
+
+export function showcaseSeed(): MockDb {
+  const t = new Date().toISOString();
+  const spaces: Space[] = [
+    { id: 'SPACE_TECH', name: '技术笔记', description: '模型、推理与工程', icon: null, sort_order: 0, note_count: 0, created_at: t, updated_at: t },
+    { id: 'SPACE_READ', name: '读书与摘录', description: '', icon: null, sort_order: 1, note_count: 0, created_at: t, updated_at: t },
+    { id: 'SPACE_XHS', name: '小红书收藏', description: '浏览器扩展同步', icon: null, sort_order: 2, note_count: 0, created_at: t, updated_at: t },
+    { id: 'SPACE_BILI', name: 'B站收藏', description: '浏览器扩展同步', icon: null, sort_order: 3, note_count: 0, created_at: t, updated_at: t },
+  ];
+  const notes: MockNote[] = [
+    n({
+      id: 'S1', title: '大模型推理优化的 7 个技巧，看完显存省一半', source_app: 'xhs', source_url: 'https://www.xiaohongshu.com/explore/1', tags: ['推理'],
+      body_md: '1. 用 PagedAttention 管理 KV Cache\n2. 开启连续批处理\n3. KV Cache 量化到 FP8\n4. 投机解码加速生成\n5. 前缀缓存复用系统提示词\n6. 张量并行拆分大模型\n7. 合理设置最大上下文长度',
+      source: { app: 'xhs', url: 'https://www.xiaohongshu.com/explore/1', original_url: 'https://www.xiaohongshu.com/explore/1', raw_payload: '', enrich_status: 'done', meta: { title: '大模型推理优化的 7 个技巧，看完显存省一半', description: '整理了这半年做推理服务踩过的坑，从显存到吞吐，一条一条讲清楚。', site: '小红书', author: 'AI 工程笔记' } },
+    }, 4),
+    n({ id: 'S2', title: '从零实现 PagedAttention：KV Cache 分页管理全过程', source_app: 'bilibili', source_url: 'https://www.bilibili.com/video/BV1', tags: ['推理'] }, 26),
+    n({ id: 'S3', title: 'SQLite FTS5 做中文全文检索：分词、排序与高亮', source_app: 'wechat', source_url: 'https://mp.weixin.qq.com/s/abc' }, 58),
+    n({ id: 'S4', title: '周末把收件箱清空，把推理相关的收藏归到技术笔记', kind: 'memo', source_app: 'manual', tags: ['待办'] }, 75),
+    n({ id: 'S5', title: '如何评价 Rust 在后端服务里的落地成本？', source_app: 'zhihu', source_url: 'https://www.zhihu.com/question/1' }, 130),
+    n({ id: 'S6', title: '一分钟看懂投机解码：小模型先猜，大模型验证', source_app: 'douyin', source_url: 'https://www.douyin.com/video/1' }, 190),
+    n({ id: 'S7', title: '个人知识管理：收藏不等于学会', source_app: 'web', source_url: 'https://example.com/pkm' }, 260),
+    n({ id: 'S8', title: '想法：给每个知识库加一个「本周新增」视图', kind: 'memo', source_app: 'manual' }, 330),
+    n({ id: 'S9', title: '下周读完《置身事内》第三章，摘录放进读书与摘录', kind: 'memo', source_app: 'manual', tags: ['读书'] }, 600),
+    n({ id: 'S10', title: '周会提到的向量数据库对比，记得找原文链接', kind: 'memo', source_app: 'manual' }, 1500),
+    n({ id: 'S11', title: '博客选题：为什么我把收藏都搬到了自己的笔记里', kind: 'memo', source_app: 'manual', tags: ['博客'] }, 2900),
+    n({ id: 'F1', title: '推理', kind: 'folder', status: 'filed', space_id: 'SPACE_TECH', sort_order: 0 }, 1000),
+    n({ id: 'D1', title: '长上下文推理的显存账', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F1', sort_order: 0, body_md: SHOWCASE_DOC, tags: ['推理', 'KV Cache'] }, 40),
+    n({ id: 'D2', title: '投机解码速记', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F1', sort_order: 1, body_md: '# 投机解码\n\n小模型先猜，大模型并行验证。' }, 1100),
+    n({ id: 'F2', title: '检索', kind: 'folder', status: 'filed', space_id: 'SPACE_TECH', sort_order: 1 }, 1200),
+    n({ id: 'D3', title: 'FTS5 中文检索方案', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F2', sort_order: 0, body_md: '# FTS5 中文检索方案\n\nSQLite 自带的 FTS5 按空格切词，中文需要先分好词再写入索引。\n\n## 写入\n\n- 标题、正文、来源摘要分别切词，用空格连起来写进 FTS5\n- 中文按词切分，英文和数字保持原样\n\n## 查询\n\n1. 查询词用同一套规则切分\n2. 按 bm25 排序，标题命中加权\n3. 在原文中定位命中位置，生成带高亮的摘要\n\n> 索引和查询必须用同一个切词函数，否则会出现搜得到、高亮不上的情况。' }, 1300),
+    n({ id: 'D4', title: '收藏来的小红书：推理优化合集', kind: 'clip', status: 'filed', space_id: 'SPACE_TECH', sort_order: 2, source_app: 'xhs', source_url: 'https://www.xiaohongshu.com/explore/2' }, 1400),
+    n({ id: 'D5', title: '《置身事内》摘录：地方财政那一章', kind: 'doc', status: 'filed', space_id: 'SPACE_READ', body_md: '# 摘录\n\n土地财政的来龙去脉。' }, 2000),
+  ];
+  return { notes, spaces, files: new Map() };
+}

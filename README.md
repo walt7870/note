@@ -213,7 +213,7 @@ scripts/release-clients.sh --upload --skip-build
 
 - 安卓签名密钥在仓库外的 `~/.config/note/android/`，由 `scripts/android-keystore.sh` 生成（已存在时绝不覆盖）。**这个目录必须备份**：密钥丢了，用户只能卸载重装，卸载会清掉手机里还没上传的速记。
 - 脚本会打包浏览器扩展（`apps/clipper/pack.sh`，`--skip-build` 时用已有 zip，没有 zip 就警告并跳过），核对 zip 内版本；APK 的证书指纹与上次发布一致、versionCode 大于线上版本、同一版本号不换包（扩展 zip 也一样）；`--github` 要求发布相关目录没有未提交的改动。
-- 发布页只保留当前和上一个版本的安装包和扩展 zip。细节见 [`apps/download/README.md`](apps/download/README.md) 和 `scripts/release-clients.sh` 开头的注释。
+- 发布页保留全部历史版本的安装包和扩展 zip，更新日志里逐版可下载。细节见 [`apps/download/README.md`](apps/download/README.md) 和 `scripts/release-clients.sh` 开头的注释。
 
 ## 仓库结构
 
@@ -224,7 +224,7 @@ scripts/release-clients.sh --upload --skip-build
 | `apps/mobile` | 安卓壳（Capacitor）和 `ShareReceiver` 原生插件 |
 | `apps/desktop` | Windows 客户端（Tauri 2，NSIS 安装包） |
 | `apps/clipper` | 浏览器扩展「笔记剪藏」（Chrome / Edge，MV3） |
-| `apps/download` | 客户端发布页生成器 |
+| `apps/download` | 官网（`/note/site/`）与下载页生成器 |
 | `packages/agent` | 接口客户端、`note` CLI、`note-mcp` |
 | `packages/theme` | 主题模板：预设、校验、三层叠加、对比度检查、CSS 变量 |
 | `deploy` | 部署脚本、systemd 单元、openresty 配置、备份 |

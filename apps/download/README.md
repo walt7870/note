@@ -1,36 +1,42 @@
-# apps/download：客户端发布页
+# apps/download：官网与下载页
 
-公开地址 `https://www.niuwancheng.cn/note/download/`，由服务端从服务器 `/var/lib/note/downloads/` 直接提供，不需要登录。页面是纯 HTML/CSS 和少量原生 JS，不引框架，不加统计和第三方资源。样式按「A 清爽」样稿（`docs/design/a-crisp/download.html`）还原，颜色、字体、圆角全部来自主题包 `packages/theme` 的默认预设 crisp。
+两组页面由同一个生成器从发布数据 `manifest.json` 生成，服务端从服务器 `/var/lib/note/downloads/` 直接提供，不需要登录：
+
+| 地址 | 页面 | 文件 |
+|---|---|---|
+| `https://www.niuwancheng.cn/note/site/` | 官网首页：产品定位、真实截图、支持的来源、平台下载、进入工作台 | `pages/home.mjs` |
+| `/note/site/features/` | 产品介绍：收藏、浏览器扩展、整理、写作、搜索、更多细节 | `pages/features.mjs` |
+| `/note/site/guide/` | 使用指南：从注册到 API 令牌，左侧目录随滚动高亮 | `pages/guide.mjs` |
+| `/note/site/changelog/` | 更新日志：每一版的说明、安装包、扩展和 SHA-256 | `pages/changelog.mjs` |
+| `/note/download/` | 下载页：平台卡片、分平台安装步骤（标签切换）、文件校验、常见问题 | `pages/download.mjs` |
+
+下载页地址不能改：客户端的「检查更新」、设置页「客户端」和二维码都指向它。
 
 | 文件 | 作用 |
 |---|---|
-| `template.html` | 页面骨架：页面样式（只引用主题变量）、常见安装问题、内联脚本。占位符 `{{THEME_CSS}}`、`{{THEME_COLOR_LIGHT}}`、`{{THEME_COLOR_DARK}}`、`{{FAVICON}}`、`{{MAIN}}`、`{{RELEASED_AT}}`、`{{RENDER_FN}}` |
-| `render.mjs` | `renderMain(manifest, qrSvg)`：把 manifest 渲染成 `<main>` 内容。生成时由 Node 调用，同一个函数也原样内联进页面 |
-| `build.mjs` | `node apps/download/build.mjs <manifest.json> <index.html>`，由 `scripts/release-clients.sh` 调用 |
+| `lib.mjs` | 站点地址、图标（Lucide）、顶栏与页脚、共用样式、共用脚本（复制、菜单） |
+| `pages/*.mjs` | 各页正文与该页专用样式、脚本 |
+| `build.mjs` | `node apps/download/build.mjs <manifest.json> <输出目录>`：写出 `index.html`（下载页）和 `site/`（官网与截图），由 `scripts/release-clients.sh` 调用 |
+| `assets/` | 官网截图，浅色、深色各一套（`*-light.jpg` / `*-dark.jpg`），页面按系统配色切换 |
+| `capture-shots.mjs` | 重新截图：用 Web 端开发服务器的展示数据（`NOTE_MOCK_SEED=showcase`）截图并转成 JPEG |
 
-## 主题
+## 设计约定
 
-- `build.mjs` 把 crisp 主题的 CSS 变量整段内联进 `index.html`（浅色、`prefers-color-scheme` 深色、`data-theme` 手动切换三段），页面仍是单文件、无外部请求。主题 CSS 优先用 `packages/theme/src` 现场生成（Node ≥ 22.18 能直接运行 `.ts`），失败时读 `packages/theme/dist/theme-crisp.css`；两者都没有就报错，提示先在 `packages/theme` 里 `npm run build`。`dist/` 在 `.gitignore` 里，新检出的仓库没有它。
-- `theme-color` 和 favicon 的颜色由 `build.mjs` 从 `packages/theme/presets/crisp.json` 读出。
-- 页面样式只定义尺寸（`--tap: 44px`、`--page`），不写颜色字面量。`build.mjs` 会检查 `template.html` 和 `render.mjs` 里用到的每个 `var(--x)` 都已定义，并拒绝出现预期外的外部地址。
-- 安卓卡片上有本页地址（`https://www.niuwancheng.cn/note/download/`）的二维码，标注「用手机扫码下载」。`build.mjs` 生成时用 `qrcode-generator` 画成内联 SVG 传给 `renderMain`，页面仍无 JS 依赖、无外部请求。二维码固定白底黑码、带 4 格静区（不跟随主题，深色下也能扫），是页面里唯一的颜色字面量。宽度小于 720px 或脚本识别为安卓时隐藏。浏览器里按新 manifest 重新渲染时，脚本从现有 DOM 取出同一段 SVG 传回去。
-- `apps/download` 没有自己的依赖：`build.mjs` 通过 `createRequire` 借用 `apps/web/node_modules` 里的 `qrcode-generator`，找不到时报错并提示先 `(cd apps/web && npm ci)`。`scripts/release-clients.sh` 先构建 Web，满足这个前提。
-- 图标是 Lucide（与 Web 端 `lucide-react` 同一套），以内联 SVG 写在 `render.mjs` 里。
+- 页面是纯 HTML/CSS 和少量原生 JS，不引框架，不加统计、广告和第三方资源。没有脚本时内容、下载链接和安装步骤都能看到（标签页退化为依次显示）。
+- 颜色、字体、圆角全部来自主题包 `packages/theme` 的 crisp 预设：`build.mjs` 把主题 CSS 变量整段内联进每个页面，页面样式只写尺寸和布局。`build.mjs` 会检查每个 `var(--x)` 都有定义、每张引用的截图都存在，并拒绝本站和仓库以外的外部地址。主题 CSS 优先用 `packages/theme/src` 现场生成（Node ≥ 22.18），失败时读 `packages/theme/dist/theme-crisp.css`。
+- 截图必须来自真实界面（`capture-shots.mjs`），不画假界面；展示数据在 `apps/web/dev/mock/seed.ts` 的 `showcaseSeed()`，不含测试用的恶意标题和超长文本。
+- 文案只写已经实现的功能。新增或删减功能时同步改 `pages/features.mjs` 和 `pages/guide.mjs`。
+- 源代码入口：`lib.mjs` 的 `REPO_URL` 为空时不显示。仓库公开后填上地址，顶栏和页脚才会出现「源代码」。
+- 「进入工作台」指向 `/note/`。未登录访客在浏览器里直接打开 `/note/`（没有 `#` 路由）时，Web 端会跳到官网首页（`apps/web/src/lib/update.ts` 的 `shouldOpenLanding`）；安卓、Windows 客户端和带 `#/login` 的链接照常显示登录页。登录页底部有「了解笔记」回到官网。
+- 下载页二维码固定白底黑码（深色下也能扫），由 `build.mjs` 用 `apps/web/node_modules` 里的 `qrcode-generator` 画成内联 SVG，所以先要 `(cd apps/web && npm ci)`。
 
 ## 页面行为
 
-- **不依赖 JS**：版本、下载链接、大小、最低系统、SHA-256、签名证书指纹、更新说明和上一版本，生成时都已写进 `index.html`。
-- **卡片**：Android、Windows、网页版、浏览器扩展「笔记剪藏」各一张，含文件名、大小、系统要求、下载按钮、SHA-256 和安装步骤（Android 在电脑上另有扫码下载的二维码）；Android 另有可展开的「签名证书指纹」。
-- **浏览器扩展卡片**：manifest 有 `extension` 时显示（旧 manifest 没有就不显示）。写明能力（随手收藏；同步小红书、B 站、知乎、抖音收藏）、支持的浏览器（电脑版 Chrome 或 Edge，`min_chrome` 及以上）、安装步骤（解压 → `chrome://extensions` / `edge://extensions` → 开发者模式 → 加载已解压的扩展程序 → 在扩展设置里填服务地址和 API 令牌），以及可展开的「升级到新版本」：解压覆盖原文件夹后在扩展页点「重新加载」。`apps/clipper/manifest.json` 带固定 `key`，扩展 ID 恒为 `niofcpnikdohhfaajgecaicfcffhmjkg`，设置会保留。`chrome://` 地址只写成 `<code>`，不做链接（网页打不开这类地址）。常见问题里有「扩展提示无法加载或清单错误」。卡片下方是次要链接「GitHub Releases」（`https://github.com/walt7870/note/releases`，注明需要仓库访问权限）。
-- **Windows 签名**：按 manifest 的 `windows.signed`。`false` 时标题旁显示「未签名」标记，第一步写明 SmartScreen 会拦、点「更多信息 → 仍要运行」；`true` 时都不显示，只写「运行安装程序，按提示完成安装」；字段缺失（旧 manifest）时不显示标记，只给一句「如果出现……」的条件式提示。上一版本的 Windows 包同样按它自己的 `signed` 显示标记。
-- **有 JS 时**：
-  - 按 UA 把对应平台的卡片挪到第一位，描边改为强调色并标「适合这台设备」，只保留它的主按钮。Android → 安卓卡片；Windows → Windows 卡片（没有 Windows 包时用网页版）；其他平台（包括 iOS、Mac、鸿蒙 NEXT）→ 网页版。
-  - 浏览器扩展单独判断：电脑版 Chrome / Edge（UA 含 `Chrome/`、`Chromium/` 或 `Edg/`，且不是 Android、iPhone、iPad、`Mobile`、Opera、应用内浏览器）时，扩展卡片同样高亮、标「适合这个浏览器」、保留主按钮，排在设备卡片后面。Web 端「设置 → 客户端」用同一规则（`isDesktopChromium`）。
-  - 微信、QQ、飞书、钉钉、微博、支付宝、抖音、头条的内置浏览器会在顶部提示「右上角 … → 在浏览器中打开」。
-  - 校验值右上角有「复制」按钮（无 JS 时隐藏），不支持剪贴板时改为选中文本。
-  - 用 `fetch('manifest.json')` 读一次 manifest，`released_at` 和页面里的不一致时重新渲染。这样发布切换的一瞬间，页面也以 manifest 为准。
-  - 地址没有结尾斜杠（`/note/download`）时补上，因为下载链接都是相对路径。
-- 浅色和深色跟随系统；390、820、1440 宽度下都没有横向滚动，64 位哈希会自动换行。
+- **平台识别**（首页和下载页）：按 UA 给对应平台卡片描边并标「推荐」。Android → 安卓；Windows → Windows；iPhone、iPad、Mac、鸿蒙 → 网页版；电脑版 Chrome / Edge 另外推荐浏览器扩展。下载页「安装步骤」默认打开对应平台的标签，地址带 `#install-android` 等时打开指定标签。
+- **应用内浏览器**：微信、QQ、飞书、钉钉、微博等打开下载页时，顶部提示「在浏览器中打开」。
+- **Windows 签名**：`windows.signed === false` 时卡片写「未做代码签名」，安装步骤写明 SmartScreen 的处理方法。
+- **复制**：校验值旁的「复制」按钮，不支持剪贴板时改为选中文本。
+- 浅色和深色跟随系统；390 与 1440 宽度下没有横向滚动，手机上首屏显示手机截图。
 
 ## manifest.json
 
@@ -69,11 +75,12 @@
     "browsers": ["chrome", "edge"],
     "min_chrome": "116"                     // apps/clipper/manifest.json 的 minimum_chrome_version；没有就不写
   },
-  "previous": {                             // 上一个版本，可回退；首次发布时没有
+  "history": [ { … } ],                      // 全部旧版本（新到旧，结构同 previous），更新日志逐版列出
+  "previous": {                             // 上一个版本（= history[0]，兼容旧客户端）；首次发布时没有
     "version": "…", "released_at": "…", "notes": [],
     "apk": { /* 同上 */ }, "windows": { /* 同上，可选 */ }, "extension": { /* 同上，可选 */ }
   },
-  "files": [                                // 当前和上一版本全部安装包与扩展 zip 的扁平列表
+  "files": [                                // 当前和全部旧版本的安装包与扩展 zip 的扁平列表
     { "file": "note-0.1.0.apk", "display_name": "笔记-0.1.0.apk", "bytes": 1162059, "sha256": "…" }
   ]
 }
@@ -81,7 +88,7 @@
 
 服务端（`apps/server/src/downloads.rs`）只在数组元素里按 `file` 查 `display_name`，嵌套对象 `apk` / `windows` / `extension` 查不到，所以另写一份 `files` 数组，下载时才有中文文件名。服务端的安装包后缀表已含 `zip`（`application/zip`、带 `Content-Disposition`），不需要改服务端。
 
-旧 manifest 没有 `extension` 字段：发布页不显示扩展卡片，「设置 → 客户端」的扩展卡片退回「打开下载页」，`release-manifest.mjs` 生成 previous 时也照常处理。
+旧 manifest 没有 `extension` 字段：发布页不显示扩展卡片，「设置 → 客户端」的扩展卡片退回「打开下载页」，`release-manifest.mjs` 生成 history 时也照常处理。
 
 `file` 只能是 `[A-Za-z0-9._-]`，页面会忽略不符合的值。
 
@@ -100,34 +107,34 @@ scripts/release-clients.sh --build-windows          # 先调用 apps/desktop/scr
 流程、签名和回退规则见 `scripts/release-clients.sh` 开头的注释和 `apps/mobile/README.md`「签名与发布」。要点：
 
 - 发布前在仓库根 `release.json` 里改 `version`、`android_version_code`（必须比已发布的大）和 `notes`。
-- 浏览器扩展：脚本调用 `apps/clipper/pack.sh` 打包（`--skip-build` 时直接用 `apps/clipper/dist/note-clipper-<version>.zip`），核对 zip 内 `note-clipper/manifest.json` 的版本与 `release.json` 一致、`manifest_version` 为 3、带 `key`。没有 zip 时警告并跳过，这一版就不发布扩展。zip 与安装包一样进 SHA256SUMS、远端校验、GitHub release 附件和「只保留当前与上一版本」的清理。
+- 浏览器扩展：脚本调用 `apps/clipper/pack.sh` 打包（`--skip-build` 时直接用 `apps/clipper/dist/note-clipper-<version>.zip`），核对 zip 内 `note-clipper/manifest.json` 的版本与 `release.json` 一致、`manifest_version` 为 3、带 `key`。没有 zip 时警告并跳过，这一版就不发布扩展。zip 与安装包一样进 SHA256SUMS、远端校验和 GitHub release 附件。
 - 签名连续性：本机密钥的证书必须与上次发布的 `apk.cert_sha256` 一致，否则拒绝（防止换机器后误用新生成的密钥）。
 - 同一个版本号不能换包：线上已有该版本且 SHA-256 不同时，上传会被拒绝；扩展 zip 同样适用，所以 zip 发布后改了 `apps/clipper`（包括它的 README）要升版本。
 - `released_at`：同一版本重复执行时，APK、Windows 包、扩展 zip 都没变才保留原发布时间，任何一个变了都记为重新发布。
-- 上传先进 `/var/lib/note/downloads/.staging-<时间>`，远端逐个核对 SHA-256 后，先放安装包，最后替换 `manifest.json` 和 `index.html`。只保留当前和上一版本的安装包，更早的删除。
+- 上传先进 `/var/lib/note/downloads/.staging-<时间>`，远端逐个核对 SHA-256 后，先放安装包，再替换 `manifest.json`、`index.html`，最后整目录替换 `site/`。全部历史版本的安装包都保留（manifest 的 `history`），更新日志里逐版可下载。
 - 远端前缀和目录可以覆盖：`NOTE_SSH`（默认 `s jd`）、`NOTE_DOWNLOAD_DIR`、`REMOTE_SUDO=sudo`。在本机演练：`NOTE_SSH="bash -c" NOTE_DOWNLOAD_DIR=/某个临时目录 scripts/release-clients.sh --upload --skip-build`。
-- `--upload` 以远端的 manifest 判断上一版本，并把结果同步写回本地 `dist-release/`。本地可能没有远端那份旧安装包，所以本地预览里「上一个版本」的链接可能打不开，线上不受影响。
+- `--upload` 以远端的 manifest 判断历史版本，并把结果同步写回本地 `dist-release/`。本地可能没有远端那份旧安装包，所以本地预览里旧版本的链接可能打不开，线上不受影响。
+- 只改官网或下载页（不换安装包）时，同一版本号重复执行 `scripts/release-clients.sh --upload --skip-build` 即可，发布时间保持不变。
 
 ## 本地预览
 
-```bash
-cd dist-release && python3 -m http.server 8000 --bind 127.0.0.1
-# 打开 http://127.0.0.1:8000/
-```
-
-只改页面样式或文案时，不必重新构建 APK：
+页面里的链接是站内绝对路径（`/note/site/…`、`/note/download/…`），预览时要还原这个目录结构：
 
 ```bash
-node apps/download/build.mjs dist-release/manifest.json dist-release/index.html
+node apps/download/build.mjs dist-release/manifest.json /tmp/note-site
+mkdir -p /tmp/note-root/note && ln -sfn /tmp/note-site /tmp/note-root/note/download && ln -sfn /tmp/note-site/site /tmp/note-root/note/site
+cd /tmp/note-root && python3 -m http.server 8000 --bind 127.0.0.1
+# 打开 http://127.0.0.1:8000/note/site/ 和 http://127.0.0.1:8000/note/download/
 ```
 
 ## 对服务端的要求
 
 - `/note/download` 301 到 `/note/download/`；目录请求返回 `index.html`。
+- `/note/site/*` 由同一目录的 `site/` 子目录提供；页面目录不带结尾斜杠时 301 补上（`/note/site/guide` → `/note/site/guide/`）。
 - `index.html`、`manifest.json` 设为 `Cache-Control: no-cache`；安装包文件名带版本号，可以长缓存。
 - 安装包带 `Content-Disposition: attachment; filename="<file>"; filename*=UTF-8''<display_name 的百分号编码>`，`display_name` 从 manifest 的 `files` 数组里取；支持 Range。
 - 不对外提供以 `.` 开头的路径（上传用的 `.staging-*` 目录）。
-- 页面使用内联 `<style>`（主题变量与页面样式两段）和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
+- 页面使用内联 `<style>` 和 `<script>`。如果加 CSP，需要允许 `'unsafe-inline'` 或按内容加 hash。
 
 截至 2026-12-06，`apps/server/src/downloads.rs` 已满足以上各条：301 补斜杠、no-cache、`files` 数组查 `display_name`、Range、拒绝隐藏文件，HTML 也没有 CSP。`manifest.json` 带 `Access-Control-Allow-Origin: *`（已实现，见 `tests/downloads.rs`）：Windows 桌面端的页面来源是 `https://tauri.localhost`，缺这个头就读不到 manifest，也就不会提示更新。安卓壳用原生 HTTP，不受影响。
 

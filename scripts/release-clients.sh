@@ -13,8 +13,9 @@
 #   note-<version>.apk                    当前版本安卓安装包
 #   note-<version>-x64-setup[-unsigned].exe  当前版本 Windows 安装包（有产物时；未签名带 -unsigned）
 #   note-clipper-<version>.zip            当前版本浏览器扩展「笔记剪藏」（apps/clipper/pack.sh 打包；有产物时）
-#   上一版本的安装包与扩展 zip             保留一个版本，可回退
-#   manifest.json / index.html            发布页数据与页面
+#   历史版本的安装包与扩展 zip             全部保留，发布页「历史版本」可下载、可回退
+#   manifest.json / index.html            发布页数据与下载页
+#   site/                                 官网（首页、产品介绍、使用指南、更新日志、截图），服务端在 {BASE}/site/ 提供
 #
 # 环境变量：
 #   NOTE_SSH               远端命令前缀，默认 "s jd"（测试时可用 "bash -c" 模拟本机）
@@ -74,7 +75,7 @@ APK_NAME="note-$VERSION.apk"
 WIN_NAME="note-$VERSION-x64-setup.exe"
 EXT_NAME="note-clipper-$VERSION.zip"
 
-# ---------- 2. 上一次发布的 manifest（决定 previous，并防止版本号倒退） ----------
+# ---------- 2. 上一次发布的 manifest（决定历史版本，并防止版本号倒退） ----------
 LAST="$WORK/last-manifest.json"
 AVAILABLE=""
 if [[ $UPLOAD -eq 1 ]]; then
@@ -254,7 +255,8 @@ else
   unset EXT_FILE EXT_BYTES EXT_SHA256 EXT_MIN_CHROME || true
 fi
 KEEP="$(node "$ROOT/scripts/release-manifest.mjs")"
-node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/index.html" >/dev/null
+node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/page" >/dev/null
+mv "$WORK/page/index.html" "$WORK/index.html"
 
 # SHA256SUMS：本次新安装包，供远端校验
 SUM_FILES="$APK_NAME"
@@ -270,6 +272,7 @@ mv -f "$WORK/$APK_NAME" "$OUT/$APK_NAME"
 cp -f "$WORK/SHA256SUMS" "$OUT/SHA256SUMS"
 mv -f "$WORK/manifest.json" "$OUT/manifest.json"
 mv -f "$WORK/index.html" "$OUT/index.html"
+rm -rf "$OUT/site" && mv "$WORK/page/site" "$OUT/site"
 for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe "$OUT"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"
@@ -289,7 +292,7 @@ fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 STAGE="$REMOTE_DIR/.staging-$TS"
-UPLOAD_FILES="$APK_NAME manifest.json index.html SHA256SUMS"
+UPLOAD_FILES="$APK_NAME manifest.json index.html site SHA256SUMS"
 [[ -n "$WIN_SRC" ]] && UPLOAD_FILES="$WIN_NAME $UPLOAD_FILES"
 [[ -n "$EXT_SRC" ]] && UPLOAD_FILES="$EXT_NAME $UPLOAD_FILES"
 log "上传到 $STAGE"
@@ -314,13 +317,13 @@ while read -r want name; do
   [[ "$got" == "$want" ]] || { echo "[remote] $name 校验失败：$got ≠ $want" >&2; exit 1; }
   say "校验通过 $name"
 done <SHA256SUMS
-[[ -s manifest.json && -s index.html ]] || { echo "[remote] 缺少 manifest.json 或 index.html" >&2; exit 1; }
+[[ -s manifest.json && -s index.html && -s site/index.html ]] || { echo "[remote] 缺少 manifest.json、index.html 或 site/" >&2; exit 1; }
 
 chmod 755 "$DIR"
 # 服务以 note 用户运行（deploy/README.md）；以 root 执行时把文件交给 note
 OWNER=""
 if [[ "$(id -u)" == 0 ]] && id note >/dev/null 2>&1; then OWNER=note:note; fi
-[[ -n "$OWNER" ]] && chown "$OWNER" "$DIR" ./*
+[[ -n "$OWNER" ]] && chown -R "$OWNER" "$DIR" ./*
 # 1) 先放安装包（同一文件系统内 mv 是原子重命名）。已存在同名文件时必须内容一致
 while read -r want name; do
   [[ -n "$name" ]] || continue
@@ -343,7 +346,15 @@ chmod 644 manifest.json index.html
 mv -f manifest.json "$DIR/manifest.json"
 mv -f index.html "$DIR/index.html"
 say "已切换 manifest.json 与 index.html"
-# 4) 只保留当前和上一个版本的安装包与扩展 zip
+# 官网整目录替换：先把新目录放到旁边，再两次重命名（以 . 开头的目录服务端不提供）
+find site -type d -exec chmod 755 {} + && find site -type f -exec chmod 644 {} +
+rm -rf -- "$DIR/.site-new" "$DIR/.site-old"
+mv site "$DIR/.site-new"
+[[ -d "$DIR/site" ]] && mv "$DIR/site" "$DIR/.site-old"
+mv "$DIR/.site-new" "$DIR/site"
+rm -rf -- "$DIR/.site-old"
+say "已切换官网 site/"
+# 4) 删除 manifest 不再引用的安装包与扩展 zip（当前与全部历史版本都保留）
 for f in "$DIR"/note-*.apk "$DIR"/note-*-setup*.exe "$DIR"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"

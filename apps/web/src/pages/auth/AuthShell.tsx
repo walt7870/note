@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, Circle, Download, Eye, EyeOff } from 'lucide-react';
+import { Check, Circle, Download, Eye, EyeOff, Info } from 'lucide-react';
 import { api } from '../../api/client';
 import type { AuthConfig } from '../../api/types';
 import { getBaseUrl } from '../../lib/settings';
 import { useTheme } from '../../lib/theme';
-import { downloadHref } from '../../lib/update';
+import { downloadHref, siteHref } from '../../lib/update';
 
 /** 登录、注册、验证、找回、重置共用的外框：细网格底纹、品牌、居中卡片、页脚。 */
 export function AuthShell({ title, sub, children, foot, backdrop }: { title: ReactNode; sub?: ReactNode; children: ReactNode; foot?: ReactNode; backdrop?: ReactNode }) {
@@ -23,6 +23,11 @@ export function AuthShell({ title, sub, children, foot, backdrop }: { title: Rea
         {children}
         {foot && <div className="auth-switch">{foot}</div>}
         <footer className="login-foot">
+          <a href={siteHref()} target="_blank" rel="noopener noreferrer">
+            <Info size={15} aria-hidden />
+            了解笔记
+          </a>
+          <span className="sep" aria-hidden />
           <a href={downloadHref()} target="_blank" rel="noopener noreferrer">
             <Download size={15} aria-hidden />
             下载客户端

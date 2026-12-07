@@ -2,11 +2,16 @@
 // 由 scripts/release-clients.sh 调用：根据本次构建结果和「上一次发布的 manifest」生成新的 manifest.json。
 // 输入全部来自环境变量（见 release-clients.sh），输出写到 $OUT_MANIFEST。
 //
-// previous 规则：
-//   - 上次发布的版本 ≠ 本次版本：上次的 current 变成 previous（去掉它自己的 previous）。
-//   - 上次发布的版本 = 本次版本（重复执行）：沿用上次的 previous 和 released_at，不把自己当成上一版。
-//   - previous 里的安装包必须在 $AVAILABLE_FILES（本地或远端实际存在的文件，空格分隔）里，否则去掉对应条目。
-//   - 旧 manifest 没有 extension 字段时照常处理：previous 里就没有扩展。
+// history：全部旧版本（新到旧，不含本次），发布页「历史版本」逐版列出安装包与扩展 zip。
+//   由上次的 history（旧 manifest 没有时用它的 previous）加上上次的 current 组成；
+//   previous 保留为 history[0]，兼容旧页面与客户端。
+//
+// 规则：
+//   - 上次发布的版本 ≠ 本次版本：上次的 current 排到 history 最前（去掉它自己的 previous/history）。
+//   - 上次发布的版本 = 本次版本（重复执行）：沿用上次的 history 和 released_at，不把自己当成旧版本。
+//   - history 里的安装包必须在 $AVAILABLE_FILES（本地或远端实际存在的文件，空格分隔）里，否则去掉对应条目；
+//     某个版本一个文件都不剩时整版去掉。
+//   - 旧 manifest 没有 extension 字段时照常处理：那一版就没有扩展。
 //
 // released_at：同一版本重复执行时，APK、Windows 包、扩展 zip 三者的 SHA-256 都没变才保留原发布时间；
 // 任何一个变了（例如本地新打了扩展包）都算重新发布，用当前时间。
@@ -76,18 +81,31 @@ function asPrevious(m) {
   return p.apk || p.windows || p.extension ? p : undefined;
 }
 
-let previous;
+// 上次 manifest 里的旧版本列表：新格式用 history，旧格式只有 previous
+function pastOf(m) {
+  if (!m) return [];
+  if (Array.isArray(m.history)) return m.history;
+  return m.previous ? [m.previous] : [];
+}
+
+let history;
 let releasedAt = nowShanghai();
 if (last && last.version === release.version) {
-  previous = last.previous ? asPrevious(last.previous) : undefined;
+  history = pastOf(last);
   // 内容没变（重复执行、只改说明）时保留原发布时间
   const sameApk = last.apk?.sha256 === apk.sha256;
   const sameWin = (last.windows?.sha256 ?? null) === (windows?.sha256 ?? null);
   const sameExt = (last.extension?.sha256 ?? null) === (extension?.sha256 ?? null);
   if (sameApk && sameWin && sameExt && last.released_at) releasedAt = last.released_at;
 } else {
-  previous = asPrevious(last);
+  history = last ? [last, ...pastOf(last)] : [];
 }
+// 去掉与本次同版本的条目、重复版本和文件已不存在的条目
+const seen = new Set([release.version]);
+history = history
+  .map(asPrevious)
+  .filter((p) => p && !seen.has(p.version) && seen.add(p.version));
+const previous = history[0];
 
 const manifest = {
   schema: 1,
@@ -100,14 +118,14 @@ const manifest = {
   ...(windows ? { windows } : {}),
   ...(extension ? { extension } : {}),
   ...(previous ? { previous } : {}),
+  ...(history.length ? { history } : {}),
 };
 // 扁平文件表：服务端（apps/server/src/downloads.rs）按数组里的 file 字段查 display_name，
-// 生成 Content-Disposition 的中文文件名；也方便脚本核对。包含当前和上一版本的全部安装包与扩展 zip。
-manifest.files = [apk, windows, extension, previous?.apk, previous?.windows, previous?.extension]
-  .filter(Boolean)
+// 生成 Content-Disposition 的中文文件名；也方便脚本核对。包含当前和全部旧版本的安装包与扩展 zip。
+const all = [apk, windows, extension, ...history.flatMap((p) => [p.apk, p.windows, p.extension])].filter(Boolean);
+manifest.files = all
   .map((p) => ({ file: p.file, display_name: p.display_name, bytes: p.bytes, sha256: p.sha256 }));
 writeFileSync(env('OUT_MANIFEST'), JSON.stringify(manifest, null, 2) + '\n');
 
-// 给 shell 用：需要保留的安装包文件名（current + previous），每行一个
-const keep = [apk.file, windows?.file, extension?.file, previous?.apk?.file, previous?.windows?.file, previous?.extension?.file].filter(Boolean);
-console.log(keep.join('\n'));
+// 给 shell 用：需要保留的安装包文件名（当前与全部旧版本），每行一个
+console.log(all.map((p) => p.file).join('\n'));
