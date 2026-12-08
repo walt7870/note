@@ -2,6 +2,7 @@
   "name": "@note/theme",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "笔记程序的主题模板：预设、校验、三层叠加、派生色、对比度检查、CSS 变量输出",
   "type": "module",
   "exports": {

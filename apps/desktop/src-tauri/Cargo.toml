@@ -5,6 +5,7 @@ version = "0.1.0"
 description = "笔记 桌面客户端（Tauri 壳，复用 apps/web）"
 edition = "2021"
 rust-version = "1.80"
+license = "AGPL-3.0-only"
 publish = false
 
 [lib]

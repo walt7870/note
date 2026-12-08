@@ -833,9 +833,11 @@ async fn clipper_meta_kept_after_enrich() {
 /// 真实清单：300 条旧数据全部按标题对上，再跑一遍 import-xhs 不新建。
 #[tokio::test]
 async fn real_list_all_300_match_by_title() {
-    let Ok(md) = std::fs::read_to_string("/Users/waltniu/project/tools/xiaohongshu-favorites.md")
+    let Some(md) = std::env::var("NOTE_XHS_LIST")
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
     else {
-        eprintln!("跳过：真实清单不存在");
+        eprintln!("跳过：未设置 NOTE_XHS_LIST 或文件不存在");
         return;
     };
     let env = TestEnv::new(Opts::default()).await;

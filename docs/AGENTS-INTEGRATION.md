@@ -75,7 +75,7 @@ claude mcp add -s user note -- note-mcp
 claude mcp add -s user note -e NOTE_MCP_WRITE=1 -- note-mcp
 
 # 全局 bin 不稳定时，用绝对路径
-claude mcp add -s user note -- node /Users/waltniu/project/tools/note/packages/agent/bin/note-mcp.js
+claude mcp add -s user note -- node <仓库目录>/packages/agent/bin/note-mcp.js
 
 claude mcp list            # 检查
 claude mcp remove -s user note
@@ -92,7 +92,7 @@ codex mcp add note -- note-mcp
 # 需要 create_memo 时
 codex mcp add note --env NOTE_MCP_WRITE=1 -- note-mcp
 # 绝对路径写法
-codex mcp add note -- node /Users/waltniu/project/tools/note/packages/agent/bin/note-mcp.js
+codex mcp add note -- node <仓库目录>/packages/agent/bin/note-mcp.js
 
 codex mcp list
 codex mcp get note

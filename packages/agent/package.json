@@ -2,6 +2,7 @@
   "name": "@note/agent",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "note 笔记服务的接口客户端、note 命令行与 note-mcp（stdio MCP 服务）",
   "type": "module",
   "bin": {

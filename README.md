@@ -267,3 +267,9 @@ scripts/release-clients.sh --upload --skip-build
 - **浏览器扩展 `key`**（`apps/clipper/manifest.json`，扩展 ID `niofcpnikdohhfaajgecaicfcffhmjkg`）：删掉或换掉后扩展 ID 会变，升级时浏览器当成另一个扩展，服务地址、令牌和同步记录都要重新设置。
 - **Tauri identifier `cn.niuwancheng.note`**（`apps/desktop/src-tauri/tauri.conf.json`）：决定 WebView2 数据目录，改了升级后会读到新的空目录。`build-windows.sh` 和 CI 在构建前会检查它。
 - **Tauri `useHttpsScheme`**（`apps/desktop/src-tauri/src/lib.rs` 中的 `.use_https_scheme(true)`，页面来源 `https://tauri.localhost`）：改了页面来源会变，localStorage 和 IndexedDB 换到新的存储分区。
+
+## 许可证
+
+本项目以 [GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0-only）开源：可以自由使用、修改和分发；修改后若以网络服务的形式提供给他人使用，需要向这些用户公开修改后的源代码。
+
+`apps/clipper/vendor/` 中的第三方库保留各自的许可证（见同目录的 `LICENSE-*.txt`）。

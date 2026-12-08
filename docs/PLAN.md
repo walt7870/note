@@ -108,7 +108,7 @@
 
 - 按 `series:<id>` 标签和系列登记关联，选题时用 `search_notes` 找素材，用 `record_usage` 避免重复使用。
 - `technology-skill` 子模块是公开仓库，同样不能把笔记原文写进去。
-- **需要确认**：video-studio 中登记的 `workdir` 都在 `/Users/niu/...`，本机用户是 `/Users/waltniu`，可能是旧机器的路径。接入前先确认实际工作目录。
+- **需要确认**：video-studio 中登记的 `workdir` 都在 `/Users/niu/...`，本机用户目录不同，可能是旧机器的路径。接入前先确认实际工作目录。
 
 ### 凭证
 

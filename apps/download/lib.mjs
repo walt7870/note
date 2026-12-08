@@ -15,9 +15,8 @@ export const URLS = {
   login: `${BASE}/#/login`,
   assets: `${BASE}/site/assets/`,
 };
-// 源代码仓库：仓库公开后填上地址（例如 https://github.com/walt7870/note），页面才会显示「源代码」入口。
-// 私有仓库对访客是死链，所以现在留空。
-export const REPO_URL = '';
+// 源代码仓库：留空时页面不显示「源代码」入口。
+export const REPO_URL = 'https://github.com/walt7870/note';
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -130,7 +129,7 @@ function footer(m) {
   <nav class="foot-col" aria-label="产品"><h2>产品</h2><a href="${URLS.features}">功能介绍</a><a href="${URLS.features}#clipper">浏览器扩展</a><a href="${URLS.app}">进入工作台</a></nav>
   <nav class="foot-col" aria-label="下载"><h2>下载</h2><a href="${URLS.download}#android">Android</a><a href="${URLS.download}#windows">Windows</a><a href="${URLS.download}#extension">Chrome / Edge 扩展</a><a href="${URLS.download}#web">网页版</a></nav>
   <nav class="foot-col" aria-label="帮助"><h2>帮助</h2><a href="${URLS.guide}">使用指南</a><a href="${URLS.download}#faq">安装问题</a><a href="${URLS.changelog}">更新日志</a>${REPO_URL ? `<a href="${esc(REPO_URL)}" rel="noopener noreferrer">源代码</a>` : ''}</nav>
-</div><div class="wrap foot-note">本站不使用统计、广告和第三方资源。</div></footer>`;
+</div><div class="wrap foot-note">${REPO_URL ? `以 <a href="${esc(REPO_URL)}/blob/main/LICENSE" rel="noopener noreferrer">AGPL-3.0</a> 协议开源。` : ""}本站不使用统计、广告和第三方资源。</div></footer>`;
 }
 
 // 所有页面共用的脚本：复制按钮、菜单在点链接后收起。各页面可追加自己的脚本。
@@ -392,6 +391,8 @@ kbd { white-space: nowrap;
 .foot-col a { color: var(--text-2); text-decoration: none; padding: 4px 0; }
 .foot-col a:hover { color: var(--text); text-decoration: underline; }
 .foot-note { margin-top: 40px; color: var(--text-3); font-size: var(--fs-xs); }
+.foot-note a { color: inherit; }
+.foot-note a:hover { color: var(--text); }
 @media (max-width: 799px) { .foot-in { grid-template-columns: 1fr 1fr; } .foot-brand { grid-column: 1 / -1; } }
 
 /* 页头（内页） */

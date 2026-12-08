@@ -269,3 +269,9 @@ These identifiers determine where clients keep their data or who they are to the
 - **Browser extension `key`** (`apps/clipper/manifest.json`, extension ID `niofcpnikdohhfaajgecaicfcffhmjkg`): removing or replacing it changes the extension ID, so the browser treats an update as a different extension and the server address, token and sync history must be set up again.
 - **Tauri identifier `cn.niuwancheng.note`** (`apps/desktop/src-tauri/tauri.conf.json`): it names the WebView2 data directory, so changing it makes an update start from a new, empty one. `build-windows.sh` and CI check it before building.
 - **Tauri `useHttpsScheme`** (`.use_https_scheme(true)` in `apps/desktop/src-tauri/src/lib.rs`, page origin `https://tauri.localhost`): changing it changes the page origin, which moves localStorage and IndexedDB to a new storage partition.
+
+## License
+
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You may use, modify and redistribute it; if you run a modified version as a network service, you must offer its users the modified source code.
+
+Third-party libraries in `apps/clipper/vendor/` keep their own licenses (see the `LICENSE-*.txt` files there).

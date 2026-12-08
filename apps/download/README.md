@@ -26,7 +26,7 @@
 - 颜色、字体、圆角全部来自主题包 `packages/theme` 的 crisp 预设：`build.mjs` 把主题 CSS 变量整段内联进每个页面，页面样式只写尺寸和布局。`build.mjs` 会检查每个 `var(--x)` 都有定义、每张引用的截图都存在，并拒绝本站和仓库以外的外部地址。主题 CSS 优先用 `packages/theme/src` 现场生成（Node ≥ 22.18），失败时读 `packages/theme/dist/theme-crisp.css`。
 - 截图必须来自真实界面（`capture-shots.mjs`），不画假界面；展示数据在 `apps/web/dev/mock/seed.ts` 的 `showcaseSeed()`，不含测试用的恶意标题和超长文本。
 - 文案只写已经实现的功能。新增或删减功能时同步改 `pages/features.mjs` 和 `pages/guide.mjs`。
-- 源代码入口：`lib.mjs` 的 `REPO_URL` 为空时不显示。仓库公开后填上地址，顶栏和页脚才会出现「源代码」。
+- 源代码入口：`lib.mjs` 的 `REPO_URL`，顶栏和页脚显示「源代码」；留空则不显示。
 - 「进入工作台」指向 `/note/`。未登录访客在浏览器里直接打开 `/note/`（没有 `#` 路由）时，Web 端会跳到官网首页（`apps/web/src/lib/update.ts` 的 `shouldOpenLanding`）；安卓、Windows 客户端和带 `#/login` 的链接照常显示登录页。登录页底部有「了解笔记」回到官网。
 - 下载页二维码固定白底黑码（深色下也能扫），由 `build.mjs` 用 `apps/web/node_modules` 里的 `qrcode-generator` 画成内联 SVG，所以先要 `(cd apps/web && npm ci)`。
 

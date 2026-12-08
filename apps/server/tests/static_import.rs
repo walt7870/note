@@ -297,12 +297,15 @@ async fn import_idempotent_searchable_in_tree() {
     );
 }
 
-const REAL: &str = "/Users/waltniu/project/tools/xiaohongshu-favorites.md";
+/// 真实收藏清单不进仓库：用环境变量 NOTE_XHS_LIST 指向本机文件，未设置时跳过。
+fn real_list() -> Option<String> {
+    std::fs::read_to_string(std::env::var("NOTE_XHS_LIST").ok()?).ok()
+}
 
 #[tokio::test]
 async fn real_list_14_albums_300_notes_second_run_zero() {
-    let Ok(md) = std::fs::read_to_string(REAL) else {
-        eprintln!("跳过：{REAL} 不存在");
+    let Some(md) = real_list() else {
+        eprintln!("跳过：未设置 NOTE_XHS_LIST 或文件不存在");
         return;
     };
     let env = TestEnv::new(Opts::default()).await;
