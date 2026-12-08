@@ -51,6 +51,7 @@ pub const MEMBER_SESSION_SCOPES: [&str; 3] = ["read", "usage", "write"];
 pub const ADMIN_SESSION_SCOPES: [&str; 4] = ["read", "usage", "write", "admin"];
 pub const SESSION_TTL_DAYS: i64 = 90;
 /// 请求体上限：附件上限 + 256 KB 的 multipart 余量。
+/// 请求体上限。改动时同步 deploy/openresty-location.conf 的 client_max_body_size（应相等）。
 pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
 
 pub struct AppState {
