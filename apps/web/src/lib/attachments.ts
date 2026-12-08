@@ -23,6 +23,16 @@ export function toStored(md: string, atts: Map<string, string>): string {
   });
 }
 
+/** 正文里显示的地址：有预览图（长边 1600）时用预览图，省流量；点开大图再看完整图。 */
+export function displayUrl(a: Attachment): string {
+  return a.preview_url || a.url;
+}
+
 export function attachmentMap(list: Attachment[]): Map<string, string> {
-  return new Map(list.map((a) => [a.id, a.url]));
+  return new Map(list.map((a) => [a.id, displayUrl(a)]));
+}
+
+/** 正文里引用了哪些附件（按 id）。 */
+export function referencedIds(md: string): Set<string> {
+  return new Set([...md.matchAll(RE)].map((m) => m[2]));
 }

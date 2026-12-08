@@ -136,7 +136,15 @@ export function sessionOf(auth: string | undefined): { user: MockUser; scopes: s
 }
 
 const publicUser = (u: MockUser) => ({ id: u.id, email: u.email, display_name: u.display_name, role: u.role, created_at: u.created_at });
-const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at });
+// 图片空间：管理员单独设置的上限（字节）；已用量由 plugin 注入（按该用户笔记里的附件统计）
+const DEFAULT_QUOTA = 2048 * 1024 * 1024;
+const quotas = new Map<string, number>();
+let usedOf: (uid: string) => { used_bytes: number; count: number } = () => ({ used_bytes: 0, count: 0 });
+export function setStorageCounter(fn: typeof usedOf) {
+  usedOf = fn;
+}
+export const storageOf = (uid: string) => ({ ...usedOf(uid), quota_bytes: quotas.get(uid) ?? DEFAULT_QUOTA, custom: quotas.has(uid) });
+const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at, storage: storageOf(u.id) });
 
 function passwordProblem(pw: unknown, email: string): string | null {
   if (typeof pw !== 'string' || [...pw].length < 6) return '密码至少 6 个字符';
@@ -273,6 +281,7 @@ export function handleAuthed(
     return send(204), true;
   }
   if (path === '/me' && method === 'GET') return send(200, publicUser(me.user)), true;
+  if (path === '/me/storage' && method === 'GET') return send(200, storageOf(me.user.id)), true;
   if (path === '/me' && method === 'PATCH') {
     if (!need('write')) return true;
     const name = String(body.display_name ?? '').trim();
@@ -344,6 +353,12 @@ export function handleAuthed(
     if (body.status === 'active' || body.status === 'disabled') u.status = body.status;
     if (body.role === 'admin' || body.role === 'member') u.role = body.role;
     if (body.email_verified === true) u.email_verified_at ??= now();
+    if (body.storage_quota_mb === null) quotas.delete(u.id);
+    else if (body.storage_quota_mb !== undefined) {
+      const n = Number(body.storage_quota_mb);
+      if (!Number.isInteger(n) || n < 1 || n > 1048576) return fail(400, 'bad_request', 'storage_quota_mb 必须是 1 到 1048576 之间的整数，或 null'), true;
+      quotas.set(u.id, n * 1024 * 1024);
+    }
     if (u.status === 'disabled') for (const [k, s] of sessions) if (s.userId === u.id && !k.startsWith('mock-token')) sessions.delete(k);
     return send(200, adminUser(u)), true;
   }

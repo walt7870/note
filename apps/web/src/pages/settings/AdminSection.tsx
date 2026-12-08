@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Ban, MailCheck, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
+import { AlertCircle, Ban, HardDrive, MailCheck, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { AdminUser, Invite, Registration, SiteSettings } from '../../api/types';
 import { ConfirmDialog, Dialog } from '../../components/Dialog';
@@ -8,6 +8,8 @@ import { EmptyState } from '../../components/Split';
 import { useToast } from '../../components/Toast';
 import { fullTime, relTime } from '../../lib/format';
 import { displayName, getUser, initialOf } from '../../lib/settings';
+import { formatBytes } from '../../lib/images';
+import { StorageBar } from './AccountSection';
 import { CopyButton, Row, SectionHead, Segmented } from './parts';
 
 /** 仅管理员可见：注册方式、邀请码、用户。 */
@@ -416,6 +418,7 @@ function UsersBlock() {
   const [action, setAction] = useState<UserAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [quotaFor, setQuotaFor] = useState<AdminUser | null>(null);
   const load = useCallback(() => {
     setError(null);
     api.listUsers().then(setItems, (e) => setError(errorMessage(e)));
@@ -464,6 +467,7 @@ function UsersBlock() {
               ...(!(u.email_verified ?? !!u.email_verified_at)
                 ? [{ label: '标记邮箱已验证', icon: <MailCheck size={16} />, run: () => setAction({ user: u, patch: { email_verified: true }, title: '标记邮箱已验证？', message: `确认 ${u.email} 确实属于对方后再标记。标记后对方可以直接登录。`, confirm: '已标记为已验证' }) }]
                 : []),
+              { label: '调整图片空间', icon: <HardDrive size={16} />, run: () => setQuotaFor(u) },
               u.status === 'active'
                 ? { label: '停用账号', icon: <UserX size={16} />, danger: true, disabled: self || lastAdmin, run: () => setAction({ user: u, patch: { status: 'disabled' }, title: '停用账号？', message: `${u.email} 会立即退出所有设备、不能再登录。笔记数据保留，可以随时重新启用。`, confirm: '已停用', danger: true }) }
                 : { label: '重新启用', icon: <UserCheck size={16} />, run: () => setAction({ user: u, patch: { status: 'active' }, title: '重新启用账号？', message: `${u.email} 可以重新登录。`, confirm: '已启用' }) },
@@ -485,6 +489,12 @@ function UsersBlock() {
                     <span className="data-mail">{u.email}</span>
                     <span>{u.last_login_at ? `最近登录 ${relTime(u.last_login_at)}` : '还没登录过'}</span>
                     <span className="hide-xs">注册于 {fullTime(u.created_at).slice(0, 10)}</span>
+                    {u.storage && (
+                      <span className={u.storage.used_bytes >= u.storage.quota_bytes * 0.95 ? 'text-danger' : undefined}>
+                        图片 {formatBytes(u.storage.used_bytes)} / {formatBytes(u.storage.quota_bytes)}
+                        {u.storage.custom ? '（单独设置）' : ''}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <Menu label={`${u.email} 的操作`} items={menu} />
@@ -493,6 +503,15 @@ function UsersBlock() {
           })}
         </ul>
       )}
+      <QuotaDialog
+        user={quotaFor}
+        onClose={() => setQuotaFor(null)}
+        onSaved={(u) => {
+          setItems((xs) => xs?.map((x) => (x.id === u.id ? { ...x, ...u } : x)) ?? xs);
+          toast({ text: `已调整图片空间：${u.email}` });
+          setQuotaFor(null);
+        }}
+      />
       <ConfirmDialog
         open={!!action}
         title={action?.title ?? ''}
@@ -508,5 +527,91 @@ function UsersBlock() {
         }}
       />
     </section>
+  );
+}
+
+/** 调整某个用户的图片空间（GB，可带一位小数）；「恢复默认」清除单独设置。 */
+function QuotaDialog({ user, onClose, onSaved }: { user: AdminUser | null; onClose: () => void; onSaved: (u: AdminUser) => void }) {
+  const [gb, setGb] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (user?.storage) setGb(String(Math.round((user.storage.quota_bytes / 1024 ** 3) * 10) / 10));
+    setErr(null);
+  }, [user]);
+  const save = async (reset: boolean) => {
+    if (!user || busy) return;
+    const n = Number(gb);
+    if (!reset && !(n >= 0.1 && n <= 1024)) return setErr('请输入 0.1 到 1024 之间的数字（单位 GB）');
+    setBusy(true);
+    setErr(null);
+    try {
+      onSaved(await api.patchUser(user.id, { storage_quota_mb: reset ? null : Math.round(n * 1024) }));
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={!!user}
+      title="调整图片空间"
+      onClose={onClose}
+      footer={
+        <>
+          {user?.storage?.custom && (
+            <button className="btn btn-ghost push-right" onClick={() => void save(true)} disabled={busy}>
+              恢复默认
+            </button>
+          )}
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn btn-primary" onClick={() => void save(false)} disabled={busy}>
+            {busy ? '保存中…' : '保存'}
+          </button>
+        </>
+      }
+    >
+      {user?.storage && (
+        <div className="quota-now">
+          <p className="muted">{user.email}</p>
+          <StorageBar s={user.storage} />
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(false);
+        }}
+      >
+        <label className="field-label" htmlFor="quota-gb">
+          上限（GB）
+        </label>
+        <input
+          id="quota-gb"
+          className={`input ${err ? 'is-invalid' : ''}`}
+          inputMode="decimal"
+          value={gb}
+          onChange={(e) => {
+            setGb(e.target.value);
+            setErr(null);
+          }}
+          aria-invalid={!!err || undefined}
+          aria-describedby="quota-hint"
+          autoFocus
+        />
+        <p className="hint" id="quota-hint">
+          调小不会删除已有图片，只是超出后不能再上传。
+        </p>
+        {err && (
+          <p className="field-error" role="alert">
+            <AlertCircle size={15} aria-hidden />
+            {err}
+          </p>
+        )}
+      </form>
+    </Dialog>
   );
 }

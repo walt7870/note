@@ -4,6 +4,7 @@ import { APP_LABELS, type NoteSummary } from '../api/types';
 import { relTime } from '../lib/format';
 import { sanitizeSnippet } from '../lib/markdown';
 import { href } from '../lib/router';
+import { ListThumbs } from './Gallery';
 
 export function KindIcon({ kind, size = 16 }: { kind: NoteSummary['kind']; size?: number }) {
   if (kind === 'folder') return <Folder size={size} aria-hidden />;
@@ -120,6 +121,7 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           ) : (
             note.excerpt && note.excerpt !== note.title && <span className="row-excerpt">{note.excerpt}</span>
           )}
+          <ListThumbs images={note.images} count={note.image_count} />
           <span className="row-meta">
             {app && <span className="row-app">{app}</span>}
             <time dateTime={note.updated_at}>{relTime(note.updated_at)}</time>

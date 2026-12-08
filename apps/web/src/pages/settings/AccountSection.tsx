@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Check, KeyRound, LogOut } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../../api/client';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/Toast';
 import { fullTime } from '../../lib/format';
+import { formatBytes } from '../../lib/images';
+import type { Storage } from '../../api/types';
 import { displayName, getUser, initialOf, isAdmin, setUser, useUser } from '../../lib/settings';
 import { PasswordInput, PasswordRules, passwordOk } from '../auth/AuthShell';
 import { Row, SectionHead } from './parts';
@@ -90,6 +92,9 @@ export function AccountSection({ onLogout }: { onLogout: () => void }) {
             <span className="set-value num">{fullTime(user.created_at)}</span>
           </Row>
         )}
+        <Row label="图片空间" hint="按原图计算，同一张图用在多处只算一次；缩略图不计。需要更多空间请联系管理员。">
+          <StorageMeter />
+        </Row>
         <Row label="密码" hint="修改后，其他设备上的登录会退出，本机保持登录。">
           <button className="btn" onClick={() => setPwOpen(true)}>
             <KeyRound size={15} aria-hidden />
@@ -129,6 +134,52 @@ export function AccountSection({ onLogout }: { onLogout: () => void }) {
       </Dialog>
     </section>
   );
+}
+
+/** 已用 / 上限，带进度条；接近上限时变色并提示。 */
+export function StorageBar({ s }: { s: Storage }) {
+  const ratio = s.quota_bytes > 0 ? Math.min(s.used_bytes / s.quota_bytes, 1) : 0;
+  const tone = ratio >= 0.95 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok';
+  return (
+    <div className="storage">
+      <div className="storage-bar" role="meter" aria-valuemin={0} aria-valuemax={s.quota_bytes} aria-valuenow={s.used_bytes} aria-label="图片空间已用">
+        <span className={`storage-fill storage-${tone}`} style={{ width: `${Math.max(ratio * 100, s.used_bytes > 0 ? 1 : 0)}%` }} />
+      </div>
+      <p className="storage-text num">
+        已用 {formatBytes(s.used_bytes)}，共 {formatBytes(s.quota_bytes)}
+        <span className="muted"> · {s.count} 张</span>
+        {tone !== 'ok' && <span className={`storage-warn storage-${tone}`}>{tone === 'danger' ? '空间快用完了' : '已用 80% 以上'}</span>}
+      </p>
+    </div>
+  );
+}
+
+function StorageMeter() {
+  const [s, setS] = useState<Storage | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setErr(null);
+    try {
+      setS(await api.myStorage());
+    } catch (e) {
+      setErr(errorMessage(e));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (err)
+    return (
+      <p className="field-error" role="alert">
+        <AlertCircle size={15} aria-hidden />
+        读取失败：{err}
+        <button className="link-btn" onClick={() => void load()}>
+          重试
+        </button>
+      </p>
+    );
+  if (!s) return <span className="skeleton" style={{ width: 220, height: 12 }} aria-label="正在读取" />;
+  return <StorageBar s={s} />;
 }
 
 function PasswordDialog({ open, email, onClose }: { open: boolean; email: string; onClose: () => void }) {

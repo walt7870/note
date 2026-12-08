@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor as TEditor } from '@tiptap/react';
 import {
   AlertCircle, Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, CloudOff, FolderInput, Lightbulb, PenLine, RefreshCw, Trash2, X,
@@ -8,7 +8,9 @@ import { KIND_LABELS, STATUS_LABELS, type ClassifySuggestion, type Note, type St
 import { bumpNotes, emitNoteUpdated, useData } from '../lib/data';
 import { fullTime, relTime, uuid } from '../lib/format';
 import { renderMarkdownSafe } from '../lib/markdown';
-import { attachmentMap, toDisplay, toStored } from '../lib/attachments';
+import { attachmentMap, displayUrl, referencedIds, toDisplay, toStored } from '../lib/attachments';
+import { checkImage } from '../lib/images';
+import { ImageGrid } from './Gallery';
 import { href, navigate } from '../lib/router';
 import { Editor, type Outline } from './Editor';
 import { Dialog } from './Dialog';
@@ -32,8 +34,13 @@ const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every(
 
 function summaryOf(n: Note) {
   const { body_md, source, attachments, usages, ...rest } = n;
-  void source; void attachments; void usages;
-  return { ...rest, excerpt: n.excerpt || body_md.slice(0, 160) };
+  void source; void usages;
+  // 列表行的配图与服务端列表接口一致：前 3 张可显示的缩略图 + 总数
+  const images = attachments
+    .filter((a) => (a.state ?? 'ready') === 'ready')
+    .slice(0, 3)
+    .map((a) => ({ id: a.id, thumb_url: a.thumb_url || a.url, width: a.width ?? null, height: a.height ?? null }));
+  return { ...rest, excerpt: n.excerpt || body_md.slice(0, 160), images, image_count: attachments.length };
 }
 
 export interface Crumb {
@@ -48,6 +55,9 @@ interface Props {
   /** 知识库里的目录路径（不含知识库名和本篇），用于面包屑。 */
   trail?: Crumb[];
 }
+
+/** 上传成功但无法插进正文（如服务器无法转换的 HEIC）。 */
+const NO_INLINE = '__no_inline__';
 
 export function NoteView(props: Props) {
   const [note, setNote] = useState<Note | null>(null);
@@ -111,7 +121,7 @@ export function NoteView(props: Props) {
   return <LoadedNote key={note.id} initial={note} {...props} />;
 }
 
-function BackButton({ onBack, label = '返回' }: { onBack: () => void; label?: string }) {
+export function BackButton({ onBack, label = '返回' }: { onBack: () => void; label?: string }) {
   return (
     <button className="btn btn-ghost back-btn" onClick={onBack} aria-label={`返回${label === '返回' ? '' : '「' + label + '」'}`}>
       <ArrowLeft size={18} aria-hidden />
@@ -166,6 +176,11 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
   const blocked = useRef(false); // 冲突未解决时暂停自动保存
   const unmounted = useRef(false);
   const isFolder = note.kind === 'folder';
+  // 正文里没有引用的图片（安卓分享、速记配图、从正文删掉的图）显示在下方「图片」里
+  const loose = useMemo(() => {
+    const used = referencedIds(note.body_md);
+    return note.attachments.filter((a) => !used.has(a.id));
+  }, [note.body_md, note.attachments]);
 
   const atts = useRef(attachmentMap(initial.attachments));
   /** 编辑器当前正文（保存用的形式：附件地址不带签名）。 */
@@ -221,7 +236,7 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
       setTags(nextTags);
     }
     baseRef.current = { title: cur.title, body_md: cur.body_md, tags: cur.tags };
-    cur.attachments.forEach((a) => atts.current.set(a.id, a.url));
+    cur.attachments.forEach((a) => atts.current.set(a.id, displayUrl(a)));
     setNote((old) => ({ ...cur, title: titleTouched ? old.title : cur.title }));
     emitNoteUpdated(summaryOf(cur));
     return true;
@@ -479,7 +494,7 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
     }
   };
   const takeServer = (n: Note) => {
-    n.attachments.forEach((a) => atts.current.set(a.id, a.url));
+    n.attachments.forEach((a) => atts.current.set(a.id, displayUrl(a)));
     baseRef.current = { title: n.title, body_md: n.body_md, tags: n.tags };
     latestMd.current = n.body_md;
     bodyDirty.current = false;
@@ -767,26 +782,31 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
                   markDirty();
                 }}
                 onUploadImage={async (file) => {
+                  const bad = checkImage(file);
+                  if (bad) throw new Error(bad);
                   const a = await api.upload(file, file.name, note.id).catch((e) => {
                     throw new Error(errorMessage(e));
                   });
-                  atts.current.set(a.id, a.url);
-                  return resolveAssetUrl(a.url);
+                  if (a.state && a.state !== 'ready') {
+                    // 无法预览的格式不插进正文，放到下方「图片」里，可下载原图
+                    setNote((old) => (old.attachments.some((x) => x.id === a.id) ? old : { ...old, attachments: [...old.attachments, a] }));
+                    throw new Error(NO_INLINE);
+                  }
+                  atts.current.set(a.id, displayUrl(a));
+                  return resolveAssetUrl(displayUrl(a));
                 }}
-                onUploadError={(m) => setActionError('图片上传失败：' + m)}
+                onUploadError={(m) =>
+                  setActionError(m === NO_INLINE ? '这张图片无法在正文里预览，已保存在下方「图片」里，可下载原图' : '图片上传失败：' + m)
+                }
               />
             )}
 
-            {note.attachments.length > 0 && (
+            {loose.length > 0 && (
               <section className="note-section">
-                <h3 className="section-title">附件</h3>
-                <div className="attachments">
-                  {note.attachments.map((a) => (
-                    <a key={a.id} href={resolveAssetUrl(a.url)} target="_blank" rel="noopener noreferrer" className="attachment">
-                      {a.mime.startsWith('image/') ? <img src={resolveAssetUrl(a.url)} alt={a.name} loading="lazy" /> : <span>{a.name}</span>}
-                    </a>
-                  ))}
-                </div>
+                <h3 className="section-title">
+                  图片 <span className="muted num">{loose.length}</span>
+                </h3>
+                <ImageGrid items={loose} />
               </section>
             )}
 

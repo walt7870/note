@@ -19,9 +19,9 @@ import { seed as defaultSeed, showcaseSeed, type MockDb, type MockNote } from '.
 
 // NOTE_MOCK_SEED=showcase：官网截图用的展示数据
 const seed = process.env.NOTE_MOCK_SEED === 'showcase' ? showcaseSeed : defaultSeed;
-import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf } from './accounts.ts';
+import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf, setStorageCounter, storageOf } from './accounts.ts';
 import { MAX_THEME_BYTES, validateTheme } from '../../../../packages/theme/src/index.ts';
-import type { App, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';
+import type { App, Attachment, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';
 
 // 发布页 manifest 样例，结构与 scripts/release-manifest.mjs 生成的一致（数值为虚构的样例）
 const SAMPLE_HASH = (c: string) => c.repeat(64);
@@ -66,6 +66,12 @@ function legacyManifest() {
 let siteTheme: { value: unknown; at: string | null } = { value: null, at: null };
 
 let db: MockDb = seed();
+// mock 里笔记不分用户：每个账号看到的已用量都是全部附件之和（按 id 去重）
+setStorageCounter(() => {
+  const seen = new Map<string, number>();
+  db.notes.forEach((n) => n.attachments.forEach((a) => seen.set(a.id, a.size ?? 0)));
+  return { used_bytes: [...seen.values()].reduce((x, y) => x + y, 0), count: seen.size };
+});
 let classifyOn = false;
 let ulidCounter = 0;
 
@@ -88,8 +94,28 @@ function plain(md: string) {
 
 function summary(n: Note): NoteSummary {
   const { body_md, source, attachments, usages, ...rest } = n;
-  void source; void attachments; void usages;
-  return { ...rest, excerpt: plain(body_md).slice(0, 160) };
+  void source; void usages;
+  const images = attachments
+    .filter((a) => (a.state ?? 'ready') === 'ready')
+    .slice(0, 3)
+    .map((a) => ({ id: a.id, thumb_url: a.thumb_url || a.url, width: a.width ?? null, height: a.height ?? null }));
+  return { ...rest, excerpt: plain(body_md).slice(0, 160), images, image_count: attachments.length };
+}
+
+/** 从 PNG/JPEG/GIF 文件头读出宽高（读不出返回 null）。 */
+function imageSize(b: Buffer): { width: number; height: number } | null {
+  if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length > 10 && b.toString('ascii', 0, 3) === 'GIF') return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length && b[i] === 0xff) {
+      const marker = b[i + 1];
+      const len = b.readUInt16BE(i + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
 }
 
 function send(res: ServerResponse, status: number, body?: unknown) {
@@ -421,6 +447,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     db.spaces.push(s);
     return send(res, 201, s);
   }
+  if ((m = path.match(/^\/spaces\/([^/]+)\/images$/)) && method === 'GET') {
+    if (!db.spaces.some((x) => x.id === m![1])) return fail(res, 404, 'not_found', 'not found');
+    const all = db.notes
+      .filter((n) => n.space_id === m![1] && n.status !== 'trash')
+      .flatMap((n) => n.attachments.filter((a) => (a.state ?? 'ready') === 'ready').map((a) => ({ ...a, note_id: n.id, note_title: n.title, created_at: n.updated_at })))
+      .reverse();
+    const off = Number(url.searchParams.get('cursor') ?? 0);
+    const lim = Number(url.searchParams.get('limit') ?? 60);
+    return send(res, 200, { items: all.slice(off, off + lim), next_cursor: off + lim < all.length ? String(off + lim) : null });
+  }
   if ((m = path.match(/^\/spaces\/([^/]+)(\/tree)?$/))) {
     const s = db.spaces.find((x) => x.id === m![1]);
     if (!s) return fail(res, 404, 'not_found', 'not found');
@@ -466,13 +502,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const file = fd.get('file');
     if (!(file instanceof Blob)) return fail(res, 400, 'bad_request', 'file required');
     if (!file.type.startsWith('image/')) return fail(res, 400, 'not_image', 'only images');
-    if (file.size > 10 * 1024 * 1024) return fail(res, 413, 'too_large', 'too large');
+    if (file.size > 20 * 1024 * 1024) return fail(res, 413, 'payload_too_large', '单张图片最大 20 MB');
+    const noteId = fd.get('note_id');
+    const owner = typeof noteId === 'string' ? db.notes.find((n) => n.id === noteId) : undefined;
+    if (owner && owner.attachments.length >= 50) return fail(res, 409, 'too_many_attachments', '每条笔记最多 50 张图片');
+    const st = storageOf(me.user.id);
+    if (st.used_bytes + file.size > st.quota_bytes) return fail(res, 413, 'quota_exceeded', '图片空间已用完。删除不用的图片，或联系管理员扩容');
     const id = ulid();
     const data = Buffer.from(await file.arrayBuffer());
     db.files.set(id, { mime: file.type, data });
-    const att = { id, url: `attachments/${id}?sig=mock`, mime: file.type, name: (file as File).name ?? 'image', size: file.size };
-    const noteId = fd.get('note_id');
-    if (typeof noteId === 'string') db.notes.find((n) => n.id === noteId)?.attachments.push(att);
+    // HEIC 在 mock 里当作「服务器无法转换」：只保存原图
+    const heic = /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test((file as File).name ?? '');
+    const dims = heic ? null : imageSize(data);
+    const url = `attachments/${id}?sig=mock`;
+    const att: Attachment = {
+      id, url, mime: file.type, name: (file as File).name ?? 'image', size: file.size,
+      width: dims?.width ?? null, height: dims?.height ?? null,
+      state: heic ? 'original_only' : 'ready',
+      thumb_url: heic ? null : `${url}&v=thumb`,
+      preview_url: heic ? null : url,
+      original_mime: file.type,
+    };
+    owner?.attachments.push(att);
     return send(res, 201, att);
   }
 

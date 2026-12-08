@@ -2,7 +2,7 @@ import { clearToken, getBaseUrl, getToken } from '../lib/settings';
 import type { Theme } from '@note/theme';
 import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
-  Attachment, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
+  Attachment, GalleryImage, Storage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
 } from './types';
 
 const STATUS_TEXT: Record<number, string> = {
@@ -11,7 +11,7 @@ const STATUS_TEXT: Record<number, string> = {
   403: '当前登录没有执行此操作的权限',
   404: '内容不存在或已被删除',
   409: '内容已在别处被修改',
-  413: '文件太大，单个图片最大 10 MB',
+  413: '文件太大，单张图片最大 20 MB',
   429: '操作太频繁，请稍后再试',
   501: '服务端未开启此功能',
   502: '上游服务暂时不可用，请稍后重试',
@@ -39,7 +39,8 @@ const CODE_TEXT: Record<string, string> = {
   invalid_scope: '权限范围不正确，只能从读取、登记使用、写入中选择',
   too_many_tokens: '令牌太多了（最多 50 个），请先吊销不用的',
   invalid_password: '密码不符合规则：6–128 个字符',
-  payload_too_large: '文件太大，单个图片最大 10 MB',
+  payload_too_large: '文件太大，单张图片最大 20 MB',
+  too_many_attachments: '这条笔记的图片已经到上限（50 张）',
   unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
 };
 
@@ -180,7 +181,8 @@ export const api = {
   createInvite: (body: { max_uses?: number; expires_in_days?: number; note?: string }) => send<Invite>('POST', '/admin/invites', body),
   revokeInvite: (id: string) => send<unknown>('DELETE', `/admin/invites/${encodeURIComponent(id)}`),
   listUsers: () => get<AdminUser[]>('/admin/users'),
-  patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean }) =>
+  myStorage: () => get<Storage>('/me/storage'),
+  patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean; storage_quota_mb?: number | null }) =>
     send<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(id)}`, body),
   siteSettings: () => get<SiteSettings>('/admin/settings'),
   putSiteSettings: (body: Partial<SiteSettings>) => send<SiteSettings>('PUT', '/admin/settings', body),
@@ -206,6 +208,8 @@ export const api = {
     send<Space>('PATCH', `/spaces/${encodeURIComponent(id)}`, body),
   deleteSpace: (id: string) => send<unknown>('DELETE', `/spaces/${encodeURIComponent(id)}`),
   tree: (id: string) => get<TreeNode[]>(`/spaces/${encodeURIComponent(id)}/tree`),
+  spaceImages: (id: string, cursor?: string | null) =>
+    get<{ items: GalleryImage[]; next_cursor: string | null }>(`/spaces/${encodeURIComponent(id)}/images`, { cursor, limit: 60 }),
 
   tags: () => get<TagCount[]>('/tags'),
 

@@ -904,6 +904,27 @@ async fn delete_space(
     Ok(no_content())
 }
 
+async fn space_images(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> ApiResult<Response> {
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
+    let q = parse_query(raw.as_deref());
+    let cursor = q_first(&q, "cursor").map(String::from);
+    let limit = q_first(&q, "limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(60)
+        .clamp(1, 200);
+    let store = st.store.clone();
+    let v = st
+        .db
+        .run(move |c| store.space_images(c, &uid, &id, cursor.as_deref(), limit))
+        .await?;
+    Ok(ok_json(200, &v))
+}
+
 async fn space_tree(
     State(st): State<St>,
     headers: HeaderMap,
@@ -1719,6 +1740,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             axum::routing::patch(patch_space).delete(delete_space),
         )
         .route("/spaces/{id}/tree", get(space_tree))
+        .route("/spaces/{id}/images", get(space_images))
         .route("/spaces/{id}/reorder", post(reorder_space))
         .route("/tags", get(list_tags))
         .route("/share", post(share))

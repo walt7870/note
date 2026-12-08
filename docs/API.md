@@ -40,6 +40,8 @@ interface NoteSummary {
   space_id: string | null; parent_id: string | null; sort_order: number;
   source_app: App | null; source_url: string | null;
   created_at: string; updated_at: string; version: number;
+  image_count: number;        // 附件总数（含无法预览的）
+  images: { id: string; thumb_url: string; width: number | null; height: number | null }[];  // 前 3 张可显示的缩略图
 }
 
 interface Note extends NoteSummary {
@@ -73,6 +75,7 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 | `PATCH /spaces/:id` | write | `{name?, description?, icon?, sort_order?}` |
 | `DELETE /spaces/:id` | write | 只能删除空知识库，否则 409 |
 | `GET /spaces/:id/tree` | read | `TreeNode[]`，按 sort_order 排序 |
+| `GET /spaces/:id/images?cursor=&limit=` | read | 图库：该库未删除笔记里可显示的图片，新的在前。`{items: (Attachment & {note_id, note_title, created_at})[], next_cursor}`，limit 默认 60、最大 200 |
 | `POST /spaces/:id/reorder` | write | `{parent_id: string\|null, ids: string[]}`：把 ids 依次设为该父节点（null 为根）下的第 1、2、3… 位，返回新的 `TreeNode[]`。只改 sort_order，不改 version、updated_at、status；ids 必须都是该父节点的直接子节点且不重复，否则 400 `invalid_reorder`；父节点不在该知识库 400 `invalid_parent`；知识库不存在 404。未列出的兄弟节点保持原 sort_order |
 | `GET /tags` | read | `{name, count}[]` |
 | `POST /share` | write | 分享接收入口：`{text?, subject?, url?, app?, device?, client_id?}`。服务端从文本中提取第一个链接，按域名识别来源 app（`mp.weixin.qq.com`→wechat，`xhslink.com`/`xiaohongshu.com`→xhs，`b23.tv`/`bilibili.com`→bilibili，`zhihu.com`→zhihu，`douyin.com`→douyin，`weibo.com`/`weibo.cn`→weibo，其他→web，无链接→manual），以 kind=clip（无链接时为 memo）进入收件箱，原文存入 raw_payload，异步补全。返回 201 `Note` |

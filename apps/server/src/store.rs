@@ -223,6 +223,60 @@ impl Store {
         .optional()?)
     }
 
+    /// 列表里的配图：每条笔记最多 3 张可显示的缩略图，以及图片总数。
+    fn images_for(
+        &self,
+        c: &Connection,
+        uid: &str,
+        ids: &[&str],
+    ) -> ApiResult<HashMap<String, (i64, Vec<Value>)>> {
+        let mut map: HashMap<String, (i64, Vec<Value>)> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(map);
+        }
+        let sql = format!(
+            "SELECT note_id, id, width, height, media_state, cnt FROM (
+               SELECT note_id, id, width, height, media_state,
+                      row_number() OVER (PARTITION BY note_id, media_state = 'ready' ORDER BY created_at, id) AS rn,
+                      count(*) OVER (PARTITION BY note_id) AS cnt
+               FROM attachments WHERE user_id = ? AND note_id IN ({}))
+             WHERE rn <= 3 ORDER BY note_id, rn",
+            vec!["?"; ids.len()].join(",")
+        );
+        let mut args = vec![SqlValue::Text(uid.to_string())];
+        args.extend(ids.iter().map(|i| SqlValue::Text(i.to_string())));
+        let mut st = c.prepare(&sql)?;
+        let rows = st.query_map(params_from_iter(args.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        for row in rows {
+            let (nid, aid, w, h, state, cnt) = row?;
+            let e = map.entry(nid).or_insert((cnt, Vec::new()));
+            if state == "ready" {
+                e.1.push(json!({
+                    "id": aid,
+                    "thumb_url": format!("{}&v=thumb", (self.attachment_url)(uid, &aid)),
+                    "width": w,
+                    "height": h,
+                }));
+            }
+        }
+        Ok(map)
+    }
+
+    fn add_images(map: &mut Map<String, Value>, images: &HashMap<String, (i64, Vec<Value>)>, id: &str) {
+        let (count, list) = images.get(id).cloned().unwrap_or((0, Vec::new()));
+        map.insert("image_count".into(), json!(count));
+        map.insert("images".into(), Value::Array(list));
+    }
+
     /// 标签（uid 为 None 只用于尚未认领的旧数据重建索引）。
     fn tags_for(
         &self,
@@ -521,6 +575,7 @@ impl Store {
             let page: Vec<&NoteRow> = rows.iter().take(limit as usize).collect();
             let ids: Vec<&str> = page.iter().map(|r| r.id.as_str()).collect();
             let tags = self.tags_for(c, Some(uid), &ids)?;
+            let images = self.images_for(c, uid, &ids)?;
             let metas = self.meta_for(c, &ids)?;
             let empty = Vec::new();
             let items: Vec<Value> = page
@@ -537,6 +592,7 @@ impl Store {
                         t.join(" "),
                     ];
                     let mut map = Self::summary_map(r, t);
+                    Self::add_images(&mut map, &images, &r.id);
                     map.insert("snippet".into(), json!(make_snippet(q, &candidates, 100)));
                     Value::Object(map)
                 })
@@ -584,10 +640,15 @@ impl Store {
         let page: Vec<&NoteRow> = rows.iter().take(limit as usize).collect();
         let ids: Vec<&str> = page.iter().map(|r| r.id.as_str()).collect();
         let tags = self.tags_for(c, Some(uid), &ids)?;
+        let images = self.images_for(c, uid, &ids)?;
         let empty = Vec::new();
         let items: Vec<Value> = page
             .iter()
-            .map(|r| Value::Object(Self::summary_map(r, tags.get(&r.id).unwrap_or(&empty))))
+            .map(|r| {
+                let mut map = Self::summary_map(r, tags.get(&r.id).unwrap_or(&empty));
+                Self::add_images(&mut map, &images, &r.id);
+                Value::Object(map)
+            })
             .collect();
         let next = match page.last() {
             Some(last) if rows.len() as i64 > limit => {
@@ -1105,6 +1166,73 @@ impl Store {
             "updated_at": r.get::<_, String>(6)?,
             "note_count": r.get::<_, i64>(7)?,
         }))
+    }
+
+    /// 知识库图库：该库所有笔记（不含回收站）里可显示的图片，按上传时间倒序分页。
+    pub fn space_images(
+        &self,
+        c: &Connection,
+        uid: &str,
+        space_id: &str,
+        cursor: Option<&str>,
+        limit: i64,
+    ) -> ApiResult<Value> {
+        if !c
+            .query_row(
+                "SELECT 1 FROM spaces WHERE id = ? AND user_id = ?",
+                params![space_id, uid],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some()
+        {
+            return Err(not_found("知识库不存在"));
+        }
+        let (after_at, after_id) = match cursor {
+            Some(cur) => {
+                let v = decode_cursor(cur)?;
+                match (v.get(0).and_then(Value::as_str), v.get(1).and_then(Value::as_str)) {
+                    (Some(a), Some(b)) => (a.to_string(), b.to_string()),
+                    _ => return Err(bad_request("cursor 无效")),
+                }
+            }
+            None => ("\u{10ffff}".to_string(), String::new()),
+        };
+        let mut st = c.prepare(&format!(
+            "SELECT {}, n.title FROM attachments a JOIN notes n ON n.id = a.note_id AND n.user_id = a.user_id
+             WHERE a.user_id = ? AND n.space_id = ? AND n.status != 'trash' AND a.media_state = 'ready'
+               AND (a.created_at < ? OR (a.created_at = ? AND a.id < ?))
+             ORDER BY a.created_at DESC, a.id DESC LIMIT ?",
+            crate::attachments::COLS
+                .split(", ")
+                .map(|c| format!("a.{c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))?;
+        let rows = st
+            .query_map(
+                params![uid, space_id, after_at, after_at, after_id, limit + 1],
+                |r| Ok((crate::attachments::row_from(r)?, r.get::<_, String>(16)?)),
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        let page: Vec<_> = rows.iter().take(limit as usize).collect();
+        let items: Vec<Value> = page
+            .iter()
+            .map(|(a, title)| {
+                let mut v = a.to_json(&(self.attachment_url)(uid, &a.id));
+                v["note_id"] = json!(a.note_id);
+                v["note_title"] = json!(title);
+                v["created_at"] = json!(a.created_at);
+                v
+            })
+            .collect();
+        let next = match page.last() {
+            Some((a, _)) if rows.len() as i64 > limit => {
+                json!(encode_cursor(&json!([a.created_at, a.id])))
+            }
+            _ => Value::Null,
+        };
+        Ok(json!({ "items": items, "next_cursor": next }))
     }
 
     pub fn list_spaces(&self, c: &Connection, uid: &str) -> ApiResult<Vec<Value>> {

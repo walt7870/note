@@ -40,14 +40,51 @@ export interface NoteSummary {
   updated_at: string;
   version: number;
   snippet?: string;
+  /** 图片总数（含无法预览的）；列表接口才有 */
+  image_count?: number;
+  /** 最多 3 张可显示的缩略图；列表接口才有 */
+  images?: ListImage[];
 }
 
+export interface ListImage {
+  id: string;
+  thumb_url: string;
+  width: number | null;
+  height: number | null;
+}
+
+/**
+ * 图片附件。state：ready 可显示；original_only 只有原图（如服务器无法转换的 HEIC），只能下载原图；
+ * pending 是升级前上传、正在后台补处理的旧图。thumb_url/preview_url 只在 ready 时有值，没有单独生成时等于 url。
+ */
 export interface Attachment {
   id: string;
   url: string;
   mime: string;
   name: string;
+  /** 原图大小 */
   size: number;
+  width?: number | null;
+  height?: number | null;
+  state?: 'ready' | 'original_only' | 'pending';
+  thumb_url?: string | null;
+  preview_url?: string | null;
+  original_mime?: string;
+}
+
+/** 知识库图库里的一张图 */
+export interface GalleryImage extends Attachment {
+  note_id: string;
+  note_title: string;
+  created_at: string;
+}
+
+export interface Storage {
+  used_bytes: number;
+  count: number;
+  quota_bytes: number;
+  /** 管理员单独设置过上限 */
+  custom: boolean;
 }
 
 export interface Usage {
@@ -170,6 +207,7 @@ export interface AdminUser extends User {
   email_verified?: boolean;
   email_verified_at: string | null;
   last_login_at: string | null;
+  storage?: Storage;
 }
 
 export interface AuthConfig {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, Link2, ListFilter, Pencil, Plus, Trash2, X,
+  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, Images, Link2, ListFilter, Pencil, Plus, Trash2, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { Kind, TreeNode } from '../api/types';
@@ -10,6 +10,7 @@ import { Menu } from '../components/Menu';
 import { MoveDialog } from '../components/MoveDialog';
 import { KindIcon } from '../components/NoteRow';
 import { NoteView } from '../components/NoteView';
+import { SpaceGallery } from '../components/SpaceGallery';
 import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
 import { useToast } from '../components/Toast';
 import { bumpNotes, onNoteUpdated, useData } from '../lib/data';
@@ -51,6 +52,7 @@ function pathTo(nodes: TreeNode[], id: string, acc: string[] = []): string[] | n
 export function SpacePage({ route }: { route: Route }) {
   const spaceId = route.parts[1];
   const openId = route.parts[2];
+  const gallery = !openId && route.query.get('view') === 'gallery';
   const toast = useToast();
   const { spaces, rev } = useData();
   const space = spaces?.find((s) => s.id === spaceId);
@@ -384,6 +386,10 @@ export function SpacePage({ route }: { route: Route }) {
             <Link2 size={15} aria-hidden />
             添加链接
           </button>
+          <a className={`btn ${gallery ? 'is-on' : ''}`} href={href(`/space/${spaceId}?view=gallery`)} aria-current={gallery ? 'page' : undefined} title="这个知识库里的所有图片">
+            <Images size={15} aria-hidden />
+            图库
+          </a>
         </div>
         {!!tree?.length && (
           <label className="filter-input">
@@ -512,11 +518,13 @@ export function SpacePage({ route }: { route: Route }) {
 
   return (
     <Split
-      hasDetail={!!openId}
+      hasDetail={!!openId || gallery}
       list={listPane}
       empty={<EmptyState compact icon={<FileText size={24} />} title="打开一篇文档" desc="从左侧文档树选择，或新建一篇。" />}
       detail={
-        openId && (
+        gallery ? (
+          <SpaceGallery spaceId={spaceId} spaceName={space?.name ?? '知识库'} onBack={() => navigate(`/space/${spaceId}`)} />
+        ) : openId && (
           <NoteView
             id={openId}
             onBack={() => navigate(`/space/${spaceId}`)}
