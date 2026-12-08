@@ -681,11 +681,49 @@ pub async fn admin_revoke_invite(
 
 pub async fn admin_list_users(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     authenticate(&st, &headers, "admin").await?;
-    let list = st.db.run(|c| list_users(c)).await?;
-    Ok(ok_json(
-        200,
-        &Value::Array(list.iter().map(|u| u.admin_json()).collect()),
-    ))
+    let default = st.config.media.default_quota;
+    let list = st
+        .db
+        .run(move |c| {
+            list_users(c)?
+                .iter()
+                .map(|u| with_storage(c, u.admin_json(), &u.id, default))
+                .collect::<ApiResult<Vec<_>>>()
+        })
+        .await?;
+    Ok(ok_json(200, &Value::Array(list)))
+}
+
+/// 在用户 JSON 里加上图片空间：已用、上限、是否单独设置过。
+fn with_storage(
+    c: &rusqlite::Connection,
+    mut v: Value,
+    uid: &str,
+    default: i64,
+) -> ApiResult<Value> {
+    let (used, count) = crate::attachments::storage_used(c, uid)?;
+    let custom: Option<i64> =
+        c.query_row("SELECT storage_quota FROM users WHERE id = ?", [uid], |r| {
+            r.get(0)
+        })?;
+    v["storage"] = json!({
+        "used_bytes": used,
+        "count": count,
+        "quota_bytes": custom.unwrap_or(default),
+        "custom": custom.is_some(),
+    });
+    Ok(v)
+}
+
+/// `GET /me/storage`：自己的图片空间。
+pub async fn get_my_storage(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    let uid = authenticate(&st, &headers, "read").await?.user.id;
+    let default = st.config.media.default_quota;
+    let v = st
+        .db
+        .run(move |c| with_storage(c, json!({}), &uid, default))
+        .await?;
+    Ok(ok_json(200, &v["storage"]))
 }
 
 pub async fn admin_patch_user(
@@ -713,22 +751,45 @@ pub async fn admin_patch_user(
         Some(Value::Bool(v)) => Some(*v),
         Some(_) => return Err(bad_request("email_verified 必须是布尔值")),
     };
-    let u = st
+    // 图片空间（MB）：数字为单独设置，null 恢复默认，不给则不改
+    let quota: Option<Option<i64>> = match b.get("storage_quota_mb") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_f64() {
+            Some(n) if n.fract() == 0.0 && (1.0..=1_048_576.0).contains(&n) => {
+                Some(Some(n as i64 * 1024 * 1024))
+            }
+            _ => {
+                return Err(bad_request(
+                    "storage_quota_mb 必须是 1 到 1048576 之间的整数，或 null",
+                ));
+            }
+        },
+    };
+    let default = st.config.media.default_quota;
+    let v = st
         .db
         .run(move |conn| {
             tx(conn, |c| {
-                update_user_admin(
+                let u = update_user_admin(
                     c,
                     &id,
                     status.as_deref(),
                     role.as_deref(),
                     verified,
                     Some(&actor),
-                )
+                )?;
+                if let Some(q) = quota {
+                    c.execute(
+                        "UPDATE users SET storage_quota = ? WHERE id = ?",
+                        rusqlite::params![q, id],
+                    )?;
+                }
+                with_storage(c, u.admin_json(), &u.id, default)
             })
         })
         .await?;
-    Ok(ok_json(200, &u.admin_json()))
+    Ok(ok_json(200, &v))
 }
 
 pub async fn admin_get_settings(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {

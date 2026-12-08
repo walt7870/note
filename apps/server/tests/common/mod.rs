@@ -78,6 +78,10 @@ pub struct Opts {
     pub prepare: Option<Prepare>,
     pub web_dist: Option<std::path::PathBuf>,
     pub base_path: Option<String>,
+    /// HEIC/AVIF 转换器（默认没有：这两种格式只保存原图）
+    pub heif_convert: Option<std::path::PathBuf>,
+    /// 每个用户的默认图片空间（字节）
+    pub storage_quota: Option<i64>,
 }
 
 pub struct Res {
@@ -133,6 +137,12 @@ impl TestEnv {
             web_dist: o.web_dist.unwrap_or_else(|| data_dir.join("no-web")),
             signing_secret: "test-secret".into(),
             version: "0.0.0-test".into(),
+            media: note_server::media::MediaConfig {
+                exe: env!("CARGO_BIN_EXE_note-server").into(),
+                heif_convert: o.heif_convert,
+                default_quota: o.storage_quota.unwrap_or(2048 * 1024 * 1024),
+                gc_delete: false,
+            },
         };
         if let Some(f) = o.prepare {
             f(&data_dir);

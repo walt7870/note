@@ -17,7 +17,7 @@ path = "src/lib.rs"
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "original-uri"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "signal", "time", "sync", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "signal", "time", "sync", "io-util", "process"] }
 tokio-util = { version = "0.7", features = ["io"] }
 http-body-util = "0.1"
 bytes = "1"
@@ -39,6 +39,8 @@ percent-encoding = "2"
 encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 multer = "3"
+# 图片：缩略图与预览（纯 Rust 解码与 JPEG 编码，可交叉编译到 musl；HEIC/AVIF 由外部 heif-convert 转换）
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 rpassword = "7"
 # 发信：只用 rustls（aws-lc-rs，与 reqwest 相同的加密后端），不依赖 OpenSSL，musl 可交叉编译
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }

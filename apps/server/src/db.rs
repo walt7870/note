@@ -217,6 +217,24 @@ const MIGRATIONS: &[&str] = &[
       ALTER TABLE tokens ADD COLUMN user_id TEXT REFERENCES users(id);
       CREATE INDEX tokens_user ON tokens(user_id, kind);
     "#,
+    // v4：图片处理（去定位后的显示文件、原图、缩略图、预览图）与每个用户的图片空间
+    // sha256/mime/size 指对外显示的文件；orig_* 只在原图与显示文件不同时填写（原图只有作者本人能下载）。
+    // media_state：pending 未处理（旧数据，由后台补处理）；ready 可显示；original_only 只有原图（不给签名地址看）。
+    r#"
+      ALTER TABLE attachments ADD COLUMN orig_sha256 TEXT;
+      ALTER TABLE attachments ADD COLUMN orig_mime TEXT;
+      ALTER TABLE attachments ADD COLUMN orig_size INTEGER;
+      ALTER TABLE attachments ADD COLUMN thumb_sha256 TEXT;
+      ALTER TABLE attachments ADD COLUMN preview_sha256 TEXT;
+      ALTER TABLE attachments ADD COLUMN width INTEGER;
+      ALTER TABLE attachments ADD COLUMN height INTEGER;
+      ALTER TABLE attachments ADD COLUMN media_state TEXT NOT NULL DEFAULT 'pending';
+      CREATE INDEX attachments_state ON attachments(media_state);
+      CREATE INDEX attachments_orig ON attachments(orig_sha256);
+      CREATE INDEX attachments_thumb ON attachments(thumb_sha256);
+      CREATE INDEX attachments_preview ON attachments(preview_sha256);
+      ALTER TABLE users ADD COLUMN storage_quota INTEGER;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

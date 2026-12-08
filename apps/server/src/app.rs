@@ -16,9 +16,10 @@ use std::sync::{Arc, LazyLock};
 use tokio::sync::Semaphore;
 
 use crate::attachments::{
-    MAX_ATTACHMENT_BYTES, attachment_path, detect_image_mime, get_attachment,
-    get_attachment_unscoped, remove_files, sanitize_name, save_attachment, sha256_hex,
-    sign_attachment, store_file, verify_attachment_sig,
+    AttachmentRow, MAX_ATTACHMENT_BYTES, MAX_PER_NOTE, attachment_path, count_for_note,
+    detect_image_mime, find_existing, find_processed, get_attachment, get_attachment_unscoped,
+    insert_attachment, remove_files, sanitize_name, sha256_hex, sign_attachment, storage_quota,
+    storage_used, store_file, verify_attachment_sig,
 };
 use crate::auth::{AuthContext, RateLimiter, has_scope, verify_token};
 use crate::classifier::{
@@ -70,6 +71,8 @@ pub struct AppState {
     pub classifier_http: reqwest::Client,
     /// 同时进行的 scrypt 校验数（每次约 32 MB 内存）
     pub scrypt_gate: Semaphore,
+    /// 图片处理（子进程，同一时间一个）
+    pub media: crate::media::MediaWorker,
     pub api_prefix: String,
 }
 
@@ -1089,6 +1092,135 @@ async fn parse_form(
     Ok((file, note_id))
 }
 
+fn mb(n: i64) -> String {
+    let v = n as f64 / 1024.0 / 1024.0;
+    if v >= 1024.0 {
+        format!("{:.1} GB", v / 1024.0)
+    } else {
+        format!("{v:.0} MB")
+    }
+}
+
+/// HEIC 等转成 JPEG 后，文件名的扩展名跟着改。
+fn rename_for(name: &str, from: &str, to: &str) -> String {
+    if from == to {
+        return name.to_string();
+    }
+    let ext = to.split('/').nth(1).unwrap_or("bin").replace("jpeg", "jpg");
+    match name.rsplit_once('.') {
+        Some((base, _)) if !base.is_empty() => format!("{base}.{ext}"),
+        _ => format!("{name}.{ext}"),
+    }
+}
+
+/// 处理一张图并把产物写进附件目录，填好记录里的文件与处理状态。
+/// `row` 进来时 sha256/mime/size 是原图；同一原图别人处理过就直接复用结果。
+pub(crate) async fn process_into(st: &St, row: &mut AttachmentRow, data: Vec<u8>) -> ApiResult<()> {
+    let orig_sha = row.sha256.clone();
+    let lookup = orig_sha.clone();
+    let template = st.db.run(move |c| find_processed(c, &lookup)).await?;
+    if let Some(t) = template.filter(|t| {
+        t.files()
+            .iter()
+            .all(|f| attachment_path(&st.config.data_dir, f).exists())
+    }) {
+        row.name = rename_for(&row.name, &row.mime, &t.mime);
+        (row.sha256, row.mime, row.size) = (t.sha256, t.mime, t.size);
+        (row.orig_sha256, row.orig_mime, row.orig_size) = (t.orig_sha256, t.orig_mime, t.orig_size);
+        (row.thumb_sha256, row.preview_sha256) = (t.thumb_sha256, t.preview_sha256);
+        (row.width, row.height, row.media_state) = (t.width, t.height, t.media_state);
+        return Ok(());
+    }
+    let p = st
+        .media
+        .process(&st.config.data_dir, &data, &row.mime)
+        .await;
+    if let Some(e) = &p.error {
+        tracing::info!("图片处理：附件 {} {}：{e}", row.id, row.mime);
+    }
+    let dir = st.config.data_dir.clone();
+    let mut r = row.clone();
+    let r = tokio::task::spawn_blocking(move || -> std::io::Result<AttachmentRow> {
+        let put = |bytes: &[u8]| -> std::io::Result<String> {
+            let sha = sha256_hex(bytes);
+            store_file(&dir, &sha, bytes)?;
+            Ok(sha)
+        };
+        put(&data)?;
+        r.media_state = p.state.clone();
+        if let Some((served, mime)) = &p.served {
+            let sha = put(served)?;
+            if sha != orig_sha {
+                r.orig_sha256 = Some(orig_sha.clone());
+                r.orig_mime = Some(r.mime.clone());
+                r.orig_size = Some(r.size);
+                r.name = rename_for(&r.name, &r.mime, mime);
+                (r.sha256, r.mime, r.size) = (sha, mime.clone(), served.len() as i64);
+            }
+            r.thumb_sha256 = p.thumb.as_deref().map(put).transpose()?;
+            r.preview_sha256 = p.preview.as_deref().map(put).transpose()?;
+            (r.width, r.height) = (p.width, p.height);
+        }
+        Ok(r)
+    })
+    .await??;
+    *row = r;
+    Ok(())
+}
+
+/// 后台补处理旧附件（升级前上传、还没去定位和生成缩略图的）。启动时运行一次，处理完就结束。
+pub async fn backfill_media(st: St) -> usize {
+    let mut done = 0;
+    loop {
+        let batch = st
+            .db
+            .run(|c| {
+                let mut q = c.prepare(&format!(
+                    "SELECT {} FROM attachments WHERE media_state = 'pending' ORDER BY created_at, id LIMIT 20",
+                    crate::attachments::COLS
+                ))?;
+                let rows = q
+                    .query_map([], crate::attachments::row_from)?
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(rows)
+            })
+            .await;
+        let batch = match batch {
+            Ok(b) if !b.is_empty() => b,
+            Ok(_) => break,
+            Err(e) => {
+                tracing::warn!("补处理图片：读取失败：{}", e.message);
+                break;
+            }
+        };
+        for mut row in batch {
+            let path = attachment_path(&st.config.data_dir, &row.sha256);
+            let result = match tokio::fs::read(&path).await {
+                Ok(data) => process_into(&st, &mut row, data).await,
+                Err(e) => Err(ApiError::internal(format!("读不到文件：{e}"))),
+            };
+            if let Err(e) = result {
+                tracing::warn!("补处理图片 {}：{}，保留原图", row.id, e.message);
+                row.media_state = "original_only".into();
+            }
+            let r = row.clone();
+            if let Err(e) = st
+                .db
+                .run(move |c| crate::attachments::update_media(c, &r))
+                .await
+            {
+                tracing::warn!("补处理图片 {}：写回失败：{}", row.id, e.message);
+                return done;
+            }
+            done += 1;
+        }
+    }
+    if done > 0 {
+        tracing::info!("补处理图片：完成 {done} 张");
+    }
+    done
+}
+
 async fn upload_attachment(
     State(st): State<St>,
     headers: HeaderMap,
@@ -1109,7 +1241,7 @@ async fn upload_attachment(
         return Err(ApiError::new(
             413,
             "payload_too_large",
-            "单个附件最大 10 MB",
+            "单张图片最大 20 MB",
         ));
     }
     if file.data.is_empty() {
@@ -1123,37 +1255,82 @@ async fn upload_attachment(
         ));
     };
     let note_id = note_id.filter(|s| !s.is_empty());
-    if let Some(nid) = note_id.clone() {
-        let store = st.store.clone();
-        let u2 = uid.clone();
-        st.db
-            .run(move |c| store.must_get_note(c, &u2, &nid).map(|_| ()))
-            .await?;
-    }
     let name = sanitize_name(file.name.as_deref(), mime);
     let data = file.data;
-    let dir = st.config.data_dir.clone();
-    let sha = tokio::task::spawn_blocking(move || -> ApiResult<(String, usize)> {
-        let sha = sha256_hex(&data);
-        store_file(&dir, &sha, &data)?;
-        Ok((sha, data.len()))
-    })
-    .await??;
-    let (sha, size) = sha;
-    let u2 = uid.clone();
-    let row = st
+    let size = data.len() as i64;
+    let (orig_sha, data) = tokio::task::spawn_blocking(move || (sha256_hex(&data), data)).await?;
+    // 已有同一张图：直接返回（不重复计入空间，也不检查数量）
+    let (u2, n2, s2, store) = (
+        uid.clone(),
+        note_id.clone(),
+        orig_sha.clone(),
+        st.store.clone(),
+    );
+    let default_quota = st.config.media.default_quota;
+    let existing = st
         .db
-        .run(move |c| save_attachment(c, &u2, &sha, size, mime, &name, note_id.as_deref()))
+        .run(move |c| {
+            if let Some(nid) = &n2 {
+                store.must_get_note(c, &u2, nid)?;
+            }
+            if let Some(e) = find_existing(c, &u2, &s2, n2.as_deref())? {
+                return Ok(Some(e));
+            }
+            if let Some(nid) = &n2 {
+                if count_for_note(c, &u2, nid)? >= MAX_PER_NOTE {
+                    return Err(ApiError::new(
+                        409,
+                        "too_many_attachments",
+                        format!("每条笔记最多 {MAX_PER_NOTE} 张图片"),
+                    ));
+                }
+            }
+            let (used, _) = storage_used(c, &u2)?;
+            let quota = storage_quota(c, &u2, default_quota)?;
+            if used + size > quota {
+                return Err(ApiError::new(
+                    413,
+                    "quota_exceeded",
+                    format!(
+                        "图片空间已用完（已用 {}，共 {}）。删除不用的图片，或联系管理员扩容",
+                        mb(used),
+                        mb(quota)
+                    ),
+                ));
+            }
+            Ok(None)
+        })
         .await?;
+    let row = match existing {
+        Some(e) => e,
+        None => {
+            let mut row = AttachmentRow {
+                id: crate::ulid::ulid(),
+                note_id,
+                sha256: orig_sha,
+                mime: mime.to_string(),
+                name,
+                size,
+                created_at: crate::jsutil::now_iso(),
+                user_id: Some(uid.clone()),
+                media_state: "pending".into(),
+                ..Default::default()
+            };
+            process_into(&st, &mut row, data.to_vec()).await?;
+            let r2 = row.clone();
+            st.db.run(move |c| insert_attachment(c, &r2)).await?;
+            row
+        }
+    };
     let url = (st.store.attachment_url)(&uid, &row.id);
-    Ok(ok_json(
-        201,
-        &json!({ "id": row.id, "url": url, "mime": row.mime, "name": row.name, "size": row.size }),
-    ))
+    Ok(ok_json(201, &row.to_json(&url)))
 }
 
 /// 读取附件：带有效签名（`?exp=&sig=`，签名含所属用户 id）可直接访问；
 /// 否则需要 read 令牌，且只能读到令牌所属用户自己的附件记录。
+///
+/// `v=thumb` 缩略图、`v=preview` 预览图（没有时退回显示文件）；`v=orig` 原图，只认令牌不认签名。
+/// 签名地址只给已处理好（去掉定位）的图；未处理或只有原图的，只有作者本人用令牌能看到。
 async fn get_attachment_file(
     State(st): State<St>,
     headers: HeaderMap,
@@ -1165,8 +1342,9 @@ async fn get_attachment_file(
         q_first(&q, "exp").map(String::from),
         q_first(&q, "sig").map(String::from),
     );
+    let variant = q_first(&q, "v").unwrap_or("").to_string();
     let mut row = None;
-    if exp.is_some() && sig.is_some() {
+    if exp.is_some() && sig.is_some() && variant != "orig" {
         let aid = id.clone();
         if let Some(r) = st.db.run(move |c| get_attachment_unscoped(c, &aid)).await? {
             if verify_attachment_sig(
@@ -1176,6 +1354,9 @@ async fn get_attachment_file(
                 exp.as_deref(),
                 sig.as_deref(),
             ) {
+                if r.media_state != "ready" {
+                    return Err(not_found("这张图片暂时无法预览"));
+                }
                 row = Some(r);
             }
         }
@@ -1187,19 +1368,47 @@ async fn get_attachment_file(
     let Some(row) = row else {
         return Err(not_found("附件不存在"));
     };
-    let file = attachment_path(&st.config.data_dir, &row.sha256);
+    let jpeg = "image/jpeg".to_string();
+    let (sha, mime, name, download) = match variant.as_str() {
+        "orig" => (
+            row.original_sha().to_string(),
+            row.original_mime().to_string(),
+            rename_for(&row.name, &row.mime, row.original_mime()),
+            true,
+        ),
+        "thumb" if row.thumb_sha256.is_some() => (
+            row.thumb_sha256.clone().unwrap(),
+            jpeg,
+            row.name.clone(),
+            false,
+        ),
+        "preview" if row.preview_sha256.is_some() => (
+            row.preview_sha256.clone().unwrap(),
+            jpeg,
+            row.name.clone(),
+            false,
+        ),
+        _ => (
+            row.sha256.clone(),
+            row.mime.clone(),
+            row.name.clone(),
+            false,
+        ),
+    };
+    let file = attachment_path(&st.config.data_dir, &sha);
     let Ok(f) = tokio::fs::File::open(&file).await else {
         return Err(not_found("附件文件缺失"));
     };
+    let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
     let mut res = Response::new(body);
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(&row.mime)
+        HeaderValue::from_str(&mime)
             .unwrap_or(HeaderValue::from_static("application/octet-stream")),
     );
-    h.insert(header::CONTENT_LENGTH, HeaderValue::from(row.size));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     h.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=86400"),
@@ -1209,8 +1418,9 @@ async fn get_attachment_file(
         HeaderValue::from_static("nosniff"),
     );
     let disp = format!(
-        "inline; filename*=UTF-8''{}",
-        percent_encoding::utf8_percent_encode(&row.name, URI_COMPONENT)
+        "{}; filename*=UTF-8''{}",
+        if download { "attachment" } else { "inline" },
+        percent_encoding::utf8_percent_encode(&name, URI_COMPONENT)
     );
     if let Ok(v) = HeaderValue::from_str(&disp) {
         h.insert(header::CONTENT_DISPOSITION, v);
@@ -1441,6 +1651,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         env: deps.env.unwrap_or_default(),
         classifier_http,
         scrypt_gate: Semaphore::new(2),
+        media: crate::media::MediaWorker::new(config.media.clone()),
         api_prefix: api_prefix.clone(),
     });
 
@@ -1465,6 +1676,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             get(crate::account::get_me).patch(crate::account::patch_me),
         )
         .route("/me/password", post(crate::account::change_password))
+        .route("/me/storage", get(crate::account::get_my_storage))
         .route(
             "/me/tokens",
             get(crate::account::list_my_tokens).post(crate::account::create_my_token),

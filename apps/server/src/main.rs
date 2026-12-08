@@ -7,6 +7,10 @@ use tracing_subscriber::EnvFilter;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 图片处理子进程（服务内部调用）
+    if args.first().map(String::as_str) == Some("media-process") {
+        std::process::exit(note_server::media::run_subcommand(&args));
+    }
     if !(args.is_empty() || args[0] == "serve") {
         std::process::exit(note_server::admin::run(&args));
     }

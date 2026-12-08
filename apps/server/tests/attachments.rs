@@ -30,7 +30,27 @@ async fn upload_magic_dedupe_signed_access_size_limit() {
         "{url}"
     );
     let keys: Vec<&String> = a.data.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["id", "url", "mime", "name", "size"]);
+    assert_eq!(
+        keys,
+        [
+            "id",
+            "url",
+            "mime",
+            "name",
+            "size",
+            "width",
+            "height",
+            "state",
+            "thumb_url",
+            "preview_url",
+            "original_mime"
+        ]
+    );
+    // 这张测试 PNG 的 IDAT 校验和是错的：能保存和显示，但解码不了，没有尺寸和缩略图，缩略图地址退回原地址
+    assert_eq!(a.data["state"], "ready");
+    assert_eq!(a.data["width"], serde_json::Value::Null);
+    assert_eq!(a.data["thumb_url"], url);
+    assert_eq!(a.data["preview_url"], url);
 
     // 同一笔记同一内容：返回已有记录
     let again = env
@@ -90,12 +110,12 @@ async fn upload_magic_dedupe_signed_access_size_limit() {
     assert_eq!(not_form.status, 400);
     assert_eq!(not_form.data["error"]["message"], "缺少文件字段 file");
 
-    // 超过 10 MB
-    let mut big = vec![0u8; 10 * 1024 * 1024 + 1];
+    // 超过 20 MB
+    let mut big = vec![0u8; 20 * 1024 * 1024 + 1];
     big[..png.len()].copy_from_slice(&png);
     let r413 = env.upload(&big, "big.png", "image/png", None, None).await;
     assert_eq!(r413.status, 413);
-    assert_eq!(r413.data["error"]["message"], "单个附件最大 10 MB");
+    assert_eq!(r413.data["error"]["message"], "单张图片最大 20 MB");
 
     // 笔记里带附件，地址带签名
     let got = env.get(&format!("/notes/{nid}")).await.data;

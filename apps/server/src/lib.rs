@@ -15,6 +15,7 @@ pub mod errors;
 pub mod import_xhs;
 pub mod jsutil;
 pub mod mail;
+pub mod media;
 pub mod netguard;
 pub mod server;
 pub mod share;

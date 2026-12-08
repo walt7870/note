@@ -268,26 +268,47 @@ async fn public_site() {
     let dl = env.dir.path().join("downloads");
     std::fs::create_dir_all(dl.join("site/guide")).unwrap();
     std::fs::write(dl.join("index.html"), "download-page").unwrap();
-    std::fs::write(dl.join("site/index.html"), "<!doctype html><title>笔记</title>").unwrap();
+    std::fs::write(
+        dl.join("site/index.html"),
+        "<!doctype html><title>笔记</title>",
+    )
+    .unwrap();
     std::fs::write(dl.join("site/guide/index.html"), "guide").unwrap();
     std::fs::write(dl.join("site/shot.webp"), b"RIFF").unwrap();
     let get = |p: &'static str| {
         let env = &env;
         async move {
-            env.req_with("GET", p, ReqOpts { token: Some(None), ..Default::default() }).await
+            env.req_with(
+                "GET",
+                p,
+                ReqOpts {
+                    token: Some(None),
+                    ..Default::default()
+                },
+            )
+            .await
         }
     };
     let r = get("/note/site").await;
-    assert_eq!((r.status, r.header("location").as_deref()), (301, Some("/note/site/")));
+    assert_eq!(
+        (r.status, r.header("location").as_deref()),
+        (301, Some("/note/site/"))
+    );
     let r = get("/note/site/guide").await;
-    assert_eq!((r.status, r.header("location").as_deref()), (301, Some("/note/site/guide/")));
+    assert_eq!(
+        (r.status, r.header("location").as_deref()),
+        (301, Some("/note/site/guide/"))
+    );
     let r = get("/note/site/").await;
     assert_eq!(r.status, 200);
     assert!(r.text.contains("笔记"));
     assert_eq!(r.header("cache-control").as_deref(), Some("no-cache"));
     assert_eq!(get("/note/site/guide/").await.text, "guide");
     let img = get("/note/site/shot.webp").await;
-    assert_eq!((img.status, img.header("content-type").as_deref()), (200, Some("image/webp")));
+    assert_eq!(
+        (img.status, img.header("content-type").as_deref()),
+        (200, Some("image/webp"))
+    );
     assert_eq!(get("/note/site/missing.html").await.status, 404);
     assert_eq!(get("/note/site/..%2findex.html").await.status, 404);
     assert_eq!(get("/note/site/../index.html").await.status, 404);

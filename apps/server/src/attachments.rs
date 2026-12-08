@@ -1,4 +1,5 @@
-//! 附件：只收图片（按文件头魔数判断），单个最大 10 MB，按 SHA-256 去重存放在 数据目录/attachments/。
+//! 附件：只收图片（按文件头魔数判断），单个最大 20 MB、每条笔记最多 50 张，按 SHA-256 去重存放在 数据目录/attachments/。
+//! 上传后在子进程里处理（见 media.rs）：对外显示的文件去掉定位信息，另存原图、缩略图和预览图，都按内容哈希存放。
 //! 访问地址带短期签名（HMAC-SHA256），便于 `<img>` 直接引用。
 //!
 //! 多用户：磁盘文件按内容哈希跨用户共用，但附件记录（attachments 行）按用户区分，
@@ -13,10 +14,11 @@ use std::path::{Path, PathBuf};
 use subtle::ConstantTimeEq;
 
 use crate::errors::ApiResult;
-use crate::jsutil::{js_num_to_string, js_number, now_iso, now_ms, truncate};
-use crate::ulid::ulid;
+use crate::jsutil::{js_num_to_string, js_number, now_ms, truncate};
 
-pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
+/// 每条笔记最多挂多少张图
+pub const MAX_PER_NOTE: i64 = 50;
 /// 签名有效期（秒）。Note 每次读取都会重新签发。
 pub const SIGNATURE_TTL_SECONDS: i64 = 7 * 24 * 3600;
 
@@ -68,19 +70,82 @@ pub fn attachment_path(data_dir: &Path, sha256: &str) -> PathBuf {
         .join(sha256)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AttachmentRow {
     pub id: String,
     pub note_id: Option<String>,
+    /// 对外显示的文件（ready 时已去定位；original_only/pending 时就是原图）
     pub sha256: String,
     pub mime: String,
     pub name: String,
     pub size: i64,
     pub created_at: String,
     pub user_id: Option<String>,
+    /// 原图（与显示文件不同时才有）
+    pub orig_sha256: Option<String>,
+    pub orig_mime: Option<String>,
+    pub orig_size: Option<i64>,
+    pub thumb_sha256: Option<String>,
+    pub preview_sha256: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    /// pending / ready / original_only
+    pub media_state: String,
 }
 
-fn row_from(r: &rusqlite::Row) -> rusqlite::Result<AttachmentRow> {
+impl AttachmentRow {
+    /// 用户上传的原始内容的哈希（去重、配额都按它算）
+    pub fn original_sha(&self) -> &str {
+        self.orig_sha256.as_deref().unwrap_or(&self.sha256)
+    }
+    pub fn original_mime(&self) -> &str {
+        self.orig_mime.as_deref().unwrap_or(&self.mime)
+    }
+    pub fn original_size(&self) -> i64 {
+        self.orig_size.unwrap_or(self.size)
+    }
+    /// 这条记录用到的全部文件
+    pub fn files(&self) -> Vec<String> {
+        [
+            Some(&self.sha256),
+            self.orig_sha256.as_ref(),
+            self.thumb_sha256.as_ref(),
+            self.preview_sha256.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect()
+    }
+    /// 接口里的附件描述。`url` 是带签名的显示地址；缩略图、预览图在它后面加 `&v=`。
+    pub fn to_json(&self, url: &str) -> serde_json::Value {
+        let ready = self.media_state == "ready";
+        let variant = |has: bool, v: &str| -> serde_json::Value {
+            if !ready {
+                serde_json::Value::Null
+            } else if has {
+                format!("{url}&v={v}").into()
+            } else {
+                url.into()
+            }
+        };
+        serde_json::json!({
+            "id": self.id,
+            "url": url,
+            "mime": self.mime,
+            "name": self.name,
+            "size": self.original_size(),
+            "width": self.width,
+            "height": self.height,
+            "state": self.media_state,
+            "thumb_url": variant(self.thumb_sha256.is_some(), "thumb"),
+            "preview_url": variant(self.preview_sha256.is_some(), "preview"),
+            "original_mime": self.original_mime(),
+        })
+    }
+}
+
+pub fn row_from(r: &rusqlite::Row) -> rusqlite::Result<AttachmentRow> {
     Ok(AttachmentRow {
         id: r.get(0)?,
         note_id: r.get(1)?,
@@ -90,10 +155,18 @@ fn row_from(r: &rusqlite::Row) -> rusqlite::Result<AttachmentRow> {
         size: r.get(5)?,
         created_at: r.get(6)?,
         user_id: r.get(7)?,
+        orig_sha256: r.get(8)?,
+        orig_mime: r.get(9)?,
+        orig_size: r.get(10)?,
+        thumb_sha256: r.get(11)?,
+        preview_sha256: r.get(12)?,
+        width: r.get(13)?,
+        height: r.get(14)?,
+        media_state: r.get(15)?,
     })
 }
 
-const COLS: &str = "id, note_id, sha256, mime, name, size, created_at, user_id";
+pub const COLS: &str = "id, note_id, sha256, mime, name, size, created_at, user_id, orig_sha256, orig_mime, orig_size, thumb_sha256, preview_sha256, width, height, media_state";
 
 pub fn sanitize_name(name: Option<&str>, mime: &str) -> String {
     let base: String = name
@@ -140,44 +213,113 @@ pub fn store_file(data_dir: &Path, sha: &str, data: &[u8]) -> std::io::Result<()
     std::fs::rename(&tmp, &file)
 }
 
-/// 保存附件记录。调用前应已校验大小与魔数、写好文件，并确认 note_id 属于 uid。
-/// 同一用户的同一内容挂在同一笔记（或都未挂）时直接返回已有记录；不同用户各自一条记录。
-pub fn save_attachment(
+/// 同一用户、同一原图、挂在同一笔记（或都未挂）的已有记录。
+pub fn find_existing(
     c: &Connection,
     uid: &str,
-    sha: &str,
-    size: usize,
-    mime: &str,
-    name: &str,
+    orig_sha: &str,
     note_id: Option<&str>,
-) -> ApiResult<AttachmentRow> {
-    let existing = c
-        .query_row(
-            &format!(
-                "SELECT {COLS} FROM attachments WHERE user_id = ? AND sha256 = ? AND note_id IS ? LIMIT 1"
-            ),
-            params![uid, sha, note_id],
-            row_from,
-        )
-        .optional()?;
-    if let Some(e) = existing {
-        return Ok(e);
-    }
-    let row = AttachmentRow {
-        id: ulid(),
-        note_id: note_id.map(String::from),
-        sha256: sha.to_string(),
-        mime: mime.to_string(),
-        name: name.to_string(),
-        size: size as i64,
-        created_at: now_iso(),
-        user_id: Some(uid.to_string()),
-    };
+) -> ApiResult<Option<AttachmentRow>> {
+    Ok(c.query_row(
+        &format!(
+            "SELECT {COLS} FROM attachments WHERE user_id = ? AND coalesce(orig_sha256, sha256) = ? AND note_id IS ? LIMIT 1"
+        ),
+        params![uid, orig_sha, note_id],
+        row_from,
+    )
+    .optional()?)
+}
+
+/// 任何用户已经处理好的同一原图（可直接复用处理结果，不再解码）。
+pub fn find_processed(c: &Connection, orig_sha: &str) -> ApiResult<Option<AttachmentRow>> {
+    Ok(c.query_row(
+        &format!(
+            "SELECT {COLS} FROM attachments WHERE coalesce(orig_sha256, sha256) = ? AND media_state = 'ready' LIMIT 1"
+        ),
+        [orig_sha],
+        row_from,
+    )
+    .optional()?)
+}
+
+/// 用户已用的图片空间：按原图去重后的原图大小之和（缩略图、预览图、去定位副本不计）。
+pub fn storage_used(c: &Connection, uid: &str) -> ApiResult<(i64, i64)> {
+    Ok(c.query_row(
+        "SELECT coalesce(sum(sz), 0), count(*) FROM (
+           SELECT max(coalesce(orig_size, size)) AS sz FROM attachments WHERE user_id = ?
+           GROUP BY coalesce(orig_sha256, sha256))",
+        [uid],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
+/// 用户的图片空间上限：管理员单独设置过的值，否则为默认值。
+pub fn storage_quota(c: &Connection, uid: &str, default: i64) -> ApiResult<i64> {
+    let v: Option<i64> = c
+        .query_row("SELECT storage_quota FROM users WHERE id = ?", [uid], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten();
+    Ok(v.unwrap_or(default))
+}
+
+pub fn count_for_note(c: &Connection, uid: &str, note_id: &str) -> ApiResult<i64> {
+    Ok(c.query_row(
+        "SELECT count(*) FROM attachments WHERE user_id = ? AND note_id = ?",
+        params![uid, note_id],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn insert_attachment(c: &Connection, a: &AttachmentRow) -> ApiResult<()> {
     c.execute(
-        "INSERT INTO attachments (id, note_id, sha256, mime, name, size, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        params![row.id, row.note_id, row.sha256, row.mime, row.name, row.size, row.created_at, uid],
+        &format!("INSERT INTO attachments ({COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+        params![
+            a.id, a.note_id, a.sha256, a.mime, a.name, a.size, a.created_at, a.user_id,
+            a.orig_sha256, a.orig_mime, a.orig_size, a.thumb_sha256, a.preview_sha256,
+            a.width, a.height, a.media_state
+        ],
     )?;
-    Ok(row)
+    Ok(())
+}
+
+/// 把处理结果写回已有记录（后台补处理旧附件用）。
+pub fn update_media(c: &Connection, a: &AttachmentRow) -> ApiResult<()> {
+    c.execute(
+        "UPDATE attachments SET sha256 = ?, mime = ?, size = ?, orig_sha256 = ?, orig_mime = ?, orig_size = ?,
+           thumb_sha256 = ?, preview_sha256 = ?, width = ?, height = ?, media_state = ? WHERE id = ?",
+        params![
+            a.sha256, a.mime, a.size, a.orig_sha256, a.orig_mime, a.orig_size, a.thumb_sha256,
+            a.preview_sha256, a.width, a.height, a.media_state, a.id
+        ],
+    )?;
+    Ok(())
+}
+
+/// 全库是否还有记录用到这个文件（任何用户、任何一列）。
+pub fn file_in_use(c: &Connection, sha: &str) -> ApiResult<bool> {
+    Ok(c
+        .query_row(
+            "SELECT 1 FROM attachments WHERE sha256 = ?1 OR orig_sha256 = ?1 OR thumb_sha256 = ?1 OR preview_sha256 = ?1 LIMIT 1",
+            [sha],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// 从候选文件里挑出已不再被任何记录引用的（调用方随后删除磁盘文件）。
+pub fn unused_files(c: &Connection, mut shas: Vec<String>) -> ApiResult<Vec<String>> {
+    shas.sort();
+    shas.dedup();
+    let mut out = Vec::new();
+    for sha in shas {
+        if !file_in_use(c, &sha)? {
+            out.push(sha);
+        }
+    }
+    Ok(out)
 }
 
 /// 当前用户的附件记录；别人的返回 None。

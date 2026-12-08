@@ -34,9 +34,10 @@ StateDirectory=note
 StateDirectoryMode=0700
 UMask=0077
 
-# 低内存机器：常驻约 10–20 MB，并发登录/注册时 scrypt 最多 2×32 MB
-MemoryHigh=192M
-MemoryMax=256M
+# 低内存机器：常驻约 10–20 MB，并发登录/注册时 scrypt 最多 2×32 MB；
+# 图片处理子进程同一时间一个，解码上限约 5000 万像素（最多约 260 MB），HEIC 转换约 60 MB
+MemoryHigh=448M
+MemoryMax=640M
 TasksMax=64
 LimitNOFILE=4096
 

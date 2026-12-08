@@ -323,19 +323,16 @@ impl Store {
             }),
             None => Value::Null,
         };
-        let mut st = c.prepare("SELECT id, mime, name, size FROM attachments WHERE note_id = ? AND user_id = ? ORDER BY created_at, id")?;
+        let mut st = c.prepare(&format!(
+            "SELECT {} FROM attachments WHERE note_id = ? AND user_id = ? ORDER BY created_at, id",
+            crate::attachments::COLS
+        ))?;
         let attachments = st
-            .query_map(params![id, uid], |row| {
-                let aid: String = row.get(0)?;
-                Ok(json!({
-                    "id": aid,
-                    "url": (self.attachment_url)(uid, &aid),
-                    "mime": row.get::<_, String>(1)?,
-                    "name": row.get::<_, String>(2)?,
-                    "size": row.get::<_, i64>(3)?,
-                }))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
+            .query_map(params![id, uid], crate::attachments::row_from)?
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .map(|a| a.to_json(&(self.attachment_url)(uid, &a.id)))
+            .collect::<Vec<_>>();
         let mut st = c.prepare(
             "SELECT project, ref, by_name, at FROM usages WHERE note_id = ? AND user_id = ? ORDER BY at, id",
         )?;
@@ -907,11 +904,15 @@ impl Store {
                 params![r.parent_id, now, id, uid],
             )?;
             let shas: Vec<String> = c
-                .prepare(
-                    "SELECT DISTINCT sha256 FROM attachments WHERE note_id = ? AND user_id = ?",
-                )?
-                .query_map(params![id, uid], |row| row.get(0))?
-                .collect::<Result<_, _>>()?;
+                .prepare(&format!(
+                    "SELECT {} FROM attachments WHERE note_id = ? AND user_id = ?",
+                    crate::attachments::COLS
+                ))?
+                .query_map(params![id, uid], crate::attachments::row_from)?
+                .collect::<Result<Vec<_>, _>>()?
+                .iter()
+                .flat_map(|a| a.files())
+                .collect();
             c.execute(
                 "DELETE FROM attachments WHERE note_id = ? AND user_id = ?",
                 params![id, uid],
@@ -922,21 +923,7 @@ impl Store {
                 params![id, uid],
             )?;
             // 磁盘文件按内容哈希跨用户共用：只有全库再无任何记录引用时才删除文件（这里故意不按用户过滤）
-            let mut out = Vec::new();
-            for sha in shas {
-                let used = c
-                    .query_row(
-                        "SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1",
-                        [&sha],
-                        |_| Ok(()),
-                    )
-                    .optional()?
-                    .is_some();
-                if !used {
-                    out.push(sha);
-                }
-            }
-            Ok(out)
+            crate::attachments::unused_files(c, shas)
         })
     }
 

@@ -138,6 +138,9 @@ async fn first_admin_claims_legacy_data() {
     assert_eq!(n1["usages"][0]["ref"], "docs/q.md");
     assert_eq!(n1["version"], 2);
     let att = n1["attachments"][0]["url"].as_str().unwrap().to_string();
+    // 旧附件要先经后台补处理（去定位、缩略图），签名地址才给看；正式运行时启动后自动进行
+    assert_eq!(env.req_as(None, "GET", &att, None).await.status, 404);
+    assert_eq!(note_server::app::backfill_media(env.st.clone()).await, 1);
     assert_eq!(env.req_as(None, "GET", &att, None).await.status, 200);
     assert_eq!(
         env.req_as(Some(AGENT), "GET", "/attachments/A1", None)

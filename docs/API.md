@@ -45,7 +45,7 @@ interface NoteSummary {
 interface Note extends NoteSummary {
   body_md: string;
   source: Source | null;
-  attachments: { id: string; url: string; mime: string; name: string; size: number }[];
+  attachments: Attachment[];  // 见下方「附件」
   usages: { project: string; ref: string; by: string; at: string }[];
 }
 
@@ -76,8 +76,9 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 | `POST /spaces/:id/reorder` | write | `{parent_id: string\|null, ids: string[]}`：把 ids 依次设为该父节点（null 为根）下的第 1、2、3… 位，返回新的 `TreeNode[]`。只改 sort_order，不改 version、updated_at、status；ids 必须都是该父节点的直接子节点且不重复，否则 400 `invalid_reorder`；父节点不在该知识库 400 `invalid_parent`；知识库不存在 404。未列出的兄弟节点保持原 sort_order |
 | `GET /tags` | read | `{name, count}[]` |
 | `POST /share` | write | 分享接收入口：`{text?, subject?, url?, app?, device?, client_id?}`。服务端从文本中提取第一个链接，按域名识别来源 app（`mp.weixin.qq.com`→wechat，`xhslink.com`/`xiaohongshu.com`→xhs，`b23.tv`/`bilibili.com`→bilibili，`zhihu.com`→zhihu，`douyin.com`→douyin，`weibo.com`/`weibo.cn`→weibo，其他→web，无链接→manual），以 kind=clip（无链接时为 memo）进入收件箱，原文存入 raw_payload，异步补全。返回 201 `Note` |
-| `POST /attachments` | write | multipart，字段 `file`，可带 `note_id`；只接受图片，单个最大 10 MB；按 SHA-256 去重。返回 `{id, url, mime, name, size}` |
-| `GET /attachments/:id` | read 或签名 | 返回文件；`url` 字段自带短期签名参数 `?sig=`，方便 `<img>` 直接引用。正文里保存不带签名的路径 `/note/api/v1/attachments/<id>`（`GET /notes/:id` 原样返回），这种请求带 read 令牌即可访问；签名错误或过期且无令牌时 401 |
+| `POST /attachments` | write | multipart，字段 `file`，可带 `note_id`；只接受图片，单张最大 20 MB，每条笔记最多 50 张（409 `too_many_attachments`），超出图片空间 413 `quota_exceeded`；同一用户同一原图挂在同一笔记时返回已有记录。返回附件对象（见下） |
+| `GET /attachments/:id` | read 或签名 | 返回对外显示的文件（已去掉定位）；`?v=thumb` 缩略图、`?v=preview` 预览图（没有时退回显示文件）；`?v=orig` 原图，只认令牌、不认签名，以附件形式下载。`url` 字段自带短期签名参数 `?sig=`，方便 `<img>` 直接引用。正文里保存不带签名的路径 `/note/api/v1/attachments/<id>`（`GET /notes/:id` 原样返回），这种请求带 read 令牌即可访问；签名错误或过期且无令牌时 401；`state` 不是 `ready` 的附件签名访问返回 404 |
+| `GET /me/storage` | read | 自己的图片空间 `{used_bytes, count, quota_bytes, custom}`：按原图去重计算，缩略图、预览图不计 |
 | `GET /classifier/providers` | admin | 已配置的分类服务（不返回密钥） |
 
 ## 分类服务接口（预留）
@@ -121,6 +122,11 @@ interface ShareReceiverPlugin {
 - `admin` scope 包含其余全部权限。
 - `/notes/:id/classify` 可带 `{provider}`，返回 `{provider, suggestions}`；上游失败返回 502。
 - 附件 URL 形如 `?exp=…&sig=…`，有效期 7 天，每次读取笔记时重新签名，客户端不要长期缓存。
+- 附件对象：`{id, url, mime, name, size, width, height, state, thumb_url, preview_url, original_mime}`。
+  - `state`：`ready` 可显示；`original_only` 只有原图（HEIC/AVIF 而服务器没有转换器，或图片无法解析），签名地址不可用，界面显示「无法预览」并提供原图下载；`pending` 是升级前上传、正在后台补处理的旧图。
+  - `mime`、`name` 指对外显示的文件（HEIC 转成 JPEG 后为 `image/jpeg`、扩展名 `.jpg`）；`original_mime` 是原图类型；`size` 是原图大小。
+  - `width`、`height` 是按 EXIF 方向转正后的尺寸，无法解码时为 null。`thumb_url`（短边 360）与 `preview_url`（长边 1600）只在 `ready` 时有值，没有单独生成时等于 `url`。
+- 上传的图片在服务端子进程里处理：对外显示的文件去掉 EXIF 里的 GPS 与 XMP（拍摄时间、方向等保留，像素数据不重新编码），原图另存且只有作者本人能下载。
 - `DELETE ?purge=1` 与 `DELETE /spaces/:id` 成功返回 204。
 - 移动成环返回 400 `move_cycle`；move 请求体必须带 `space_id`。
 - folder 默认 `filed`；`GET /notes` 会返回 folder，列表需要按 `kind` 过滤。
@@ -239,8 +245,8 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 |---|---|
 | `GET /admin/invites` / `POST /admin/invites` | 创建 `{max_uses (1–100，默认 1), expires_in_days (1–90，默认 7), note?}` → `{id, code, invite_url, ...}`；邀请码 12 位，去掉易混字符 |
 | `DELETE /admin/invites/:id` | 作废 |
-| `GET /admin/users` | 用户列表（不含密码哈希） |
-| `PATCH /admin/users/:id` | `{status?, role?}`；不能停用或降级最后一个管理员，也不能停用自己 |
+| `GET /admin/users` | 用户列表（不含密码哈希），每项带 `storage` 图片空间 |
+| `PATCH /admin/users/:id` | `{status?, role?, email_verified?, storage_quota_mb?}`；不能停用或降级最后一个管理员，也不能停用自己 |
 | `GET /admin/settings` / `PUT /admin/settings` | `{registration: "invite" \| "open" \| "closed", site_name}` |
 
 ### 邮件
@@ -303,8 +309,8 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 **管理员接口**
 
-- `GET /admin/users` 每项：`id, email, display_name, role, status, email_verified, email_verified_at, created_at, last_login_at`。
-- `PATCH /admin/users/:id` 另接受 `email_verified: true|false`（未配发信时手动验证）。错误码：停用自己 400 `cannot_disable_self`，降级或停用最后一个可用管理员 409 `last_admin`。
+- `GET /admin/users` 每项：`id, email, display_name, role, status, email_verified, email_verified_at, created_at, last_login_at, storage`；`storage` 为 `{used_bytes, count, quota_bytes, custom}`。
+- `PATCH /admin/users/:id` 另接受 `email_verified: true|false`（未配发信时手动验证），以及 `storage_quota_mb`：1–1048576 的整数为单独设置该用户的图片空间，`null` 恢复默认（`NOTE_STORAGE_QUOTA_MB`，默认 2048）。错误码：停用自己 400 `cannot_disable_self`，降级或停用最后一个可用管理员 409 `last_admin`。
 - 邀请：`{id, code, invite_url, max_uses, used_count, expires_at, note, created_by, created_at, revoked_at, status, used_by}`，`status` 为 `active | used_up | expired | revoked`，`used_by` 为 `[{email, at}]`（按时间先后，只记录实际新建的账号；用已存在的邮箱注册时 `used_count` 照样加一但不出现在 `used_by` 里，所以两者可能不相等）；参数越界 400。
 - 令牌列表（`GET /me/tokens`）每项：`{id, name, scopes, kind, created_at, expires_at, last_used_at}`；`last_used_at` 最多每分钟更新一次，从未使用为 `null`。
 
@@ -405,5 +411,5 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 ### 附件
 
-扩展转存图片、截图走现有的 `POST /attachments`（只收图片：jpeg、png、gif、webp、avif、heic；单个 10 MB；按 SHA-256 去重），先建笔记、再带 `note_id` 上传，最后把正文里的图片链接换成不带签名的 `/note/api/v1/attachments/<id>`。
+扩展转存图片、截图走现有的 `POST /attachments`（只收图片：jpeg、png、gif、webp、avif、heic、bmp；单张 20 MB；按 SHA-256 去重），先建笔记、再带 `note_id` 上传，最后把正文里的图片链接换成不带签名的 `/note/api/v1/attachments/<id>`。
 

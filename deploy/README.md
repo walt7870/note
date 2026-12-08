@@ -126,6 +126,8 @@ s jd "$NS settings set site-name 笔记"
 
 2. 写 `/etc/note/note.env`（参考 `note.env.example`），权限 600。发信见上面「发信配置」。
 
+   安装 HEIC/AVIF 转换器（可选，iPhone 照片需要）：`apt install libheif-examples`。服务启动时自动查找 `/usr/bin/heif-convert`，日志里会写「图片：HEIC/AVIF 转换器 …」。
+
 3. 放 openresty 配置并在主配置里 include：
 
    ```bash
@@ -225,9 +227,10 @@ s jd 'chown -R note:note /var/lib/note/downloads'
 - 状态与日志：`systemctl status note`、`journalctl -u note -n 100 --no-pager`；调试时在 `note.env` 设 `NOTE_LOG=debug` 后重启。
 - 改 `note.env` 后：`systemctl restart note`。
 - 备份恢复：`gunzip -c /var/lib/note/backups/note-<时间>.db.gz > /tmp/note.db`，`systemctl stop note`，替换 `/var/lib/note/note.db`（同时删掉旧的 `note.db-wal`、`note.db-shm`），`chown note:note /var/lib/note/note.db`，`systemctl start note`。
-- 附件：`/var/lib/note/attachments/` 按内容哈希存放、只增不改，建议另行 `rsync -a` 到其他机器；数据库备份不含附件。
+- 附件：`/var/lib/note/attachments/` 按内容哈希存放、只增不改，建议另行 `rsync -a` 到其他机器；数据库备份不含附件。每张图除原图外还有去定位的显示文件（原图带定位时）、缩略图和预览图，也都按内容哈希存放在这里。
+- 图片处理：上传后由 `note-server media-process` 子进程处理，处理中的临时文件在 `/var/lib/note/tmp/media-*`（启动时清理）。升级前上传的图片在启动后由后台补处理，日志里有「补处理图片：完成 N 张」。
 - 分类服务（默认不启用）：在 `/var/lib/note/classifier.json` 写配置（格式见 `docs/API.md`，`chown note:note`），密钥写进 `/etc/note/note.env`，然后 `systemctl restart note`。
-- 内存：服务常驻约 10–20 MB；单元设了 `MemoryMax=256M`。
+- 内存：服务常驻约 10–20 MB；图片处理子进程同一时间一个，最多约 260 MB。单元设了 `MemoryMax=640M`。
 
 ## 加固说明
 

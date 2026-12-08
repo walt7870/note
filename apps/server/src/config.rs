@@ -36,6 +36,8 @@ pub struct Config {
     pub web_dist: PathBuf,
     pub signing_secret: String,
     pub version: String,
+    /// 图片处理、图片空间与附件清理
+    pub media: crate::media::MediaConfig,
 }
 
 /// 环境变量来源：正式运行读进程环境，测试中可以替换为固定表。
@@ -207,6 +209,7 @@ pub fn load_config(env: &EnvSource) -> std::io::Result<Config> {
         cors_origins: origins,
         web_dist: web_dist_from(env),
         version: VERSION.to_string(),
+        media: crate::media::MediaConfig::from_env(env),
     })
 }
 

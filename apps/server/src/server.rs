@@ -21,6 +21,19 @@ pub async fn serve_on(
     if let Err(e) = st.enricher.resume_pending().await {
         tracing::warn!("恢复未完成的补全失败：{e}");
     }
+    // 图片处理：清掉上次异常退出留下的临时目录，并在后台补处理旧附件
+    if let Ok(mut rd) = tokio::fs::read_dir(st.config.data_dir.join("tmp")).await {
+        while let Ok(Some(e)) = rd.next_entry().await {
+            if e.file_name().to_string_lossy().starts_with("media-") {
+                let _ = tokio::fs::remove_dir_all(e.path()).await;
+            }
+        }
+    }
+    match &st.config.media.heif_convert {
+        Some(p) => tracing::info!("图片：HEIC/AVIF 转换器 {}", p.display()),
+        None => tracing::info!("图片：未找到 heif-convert，HEIC/AVIF 只保存原图"),
+    }
+    tokio::spawn(crate::app::backfill_media(st.clone()));
     let svc = app.into_make_service_with_connect_info::<SocketAddr>();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, svc).with_graceful_shutdown(async move {
