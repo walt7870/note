@@ -70,7 +70,7 @@
         <rect x="56" y="420" width="168" height="64" rx="6" fill="#1b1d21"/>
         <rect x="56" y="420" width="168" height="64" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
         <text x="140.0" y="458" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">GitHub Releases</text>
-        <text x="140.0" y="475" fill="#b0b5bd" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">安装包 · 需仓库权限</text>
+        <text x="140.0" y="475" fill="#b0b5bd" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">安装包 · 公开仓库</text>
         <rect x="304" y="72" width="176" height="64" rx="6" fill="#1b1d21"/>
         <rect x="304" y="72" width="176" height="64" rx="6" fill="#e8eaed" fill-opacity="0.03" stroke="#e8eaed" stroke-opacity="0.4" stroke-width="1"/>
         <rect x="310" y="78" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>

@@ -67,7 +67,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-zh-dark-title architecture-zh-dark-desc">
         <title id="architecture-zh-dark-title">笔记程序：各端经同一套 REST 接口读写</title>
-        <desc id="architecture-zh-dark-desc">架构图：电脑浏览器与 Windows 客户端（Tauri）、安卓手机与平板（Capacitor）经 openresty 访问 Rust 版 note-server（axum，systemd 运行），数据存 SQLite+FTS5 与附件目录，按用户隔离，凭邀请码注册并验证邮箱；本机 note CLI 与 note-mcp 用个人 API 令牌走同一套 HTTPS 接口，供 Claude Code 和 Codex 读取。iOS 与鸿蒙为后续。</desc>
+        <desc id="architecture-zh-dark-desc">架构图：电脑浏览器与 Windows 客户端（Tauri）、安卓手机与平板（Capacitor）经 openresty 访问 Rust 版 note-server（axum，systemd 运行），数据存 SQLite+FTS5 与附件目录，按用户隔离，凭邀请码注册并验证邮箱；浏览器扩展「笔记剪藏」用个人令牌收藏网页并同步各站点收藏；图片在服务端子进程里去定位、转码、生成缩略图；本机 note CLI 与 note-mcp 用个人 API 令牌走同一套 HTTPS 接口，供 Claude Code 和 Codex 读取。iOS 与鸿蒙为后续。</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#9298a1"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3cc0a5"/></marker>
@@ -87,7 +87,7 @@
         <text x="868.0" y="408.5" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="500" text-anchor="middle">本机 macOS</text>
         <path d="M 288,120 L 304,120 Q 312,120 312,128 L 312,184 Q 312,192 320,192 L 336,192" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#arrow-link)"/>
         <path d="M 288,208 L 336,208" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#arrow-link)"/>
-        <path d="M 288,296 L 304,296 Q 312,296 312,288 L 312,232 Q 312,224 320,224 L 336,224" fill="none" stroke="#e8eaed" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+        <path d="M 288,296 L 304,296 Q 312,296 312,288 L 312,232 Q 312,224 320,224 L 336,224" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#arrow-link)"/>
         <path d="M 464,208 L 536,208" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#arrow)"/>
         <path d="M 704,208 L 760,208" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#arrow)"/>
         <path d="M 376,432 L 376,240" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#arrow-link)"/>
@@ -112,9 +112,11 @@
         <text x="172.0" y="214" fill="#e8eaed" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">安卓手机与平板</text>
         <text x="172.0" y="231" fill="#b0b5bd" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">Capacitor</text>
         <rect x="56" y="264" width="232" height="64" rx="6" fill="#1b1d21"/>
-        <rect x="56" y="264" width="232" height="64" rx="6" fill="rgba(232,234,237,0.02)" stroke="rgba(232,234,237,0.4)" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="172.0" y="302" fill="#e8eaed" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">iOS · 鸿蒙</text>
-        <text x="172.0" y="319" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">后续接入</text>
+        <rect x="56" y="264" width="232" height="64" rx="6" fill="rgba(176,181,189,0.1)" stroke="#9298a1" stroke-width="1"/>
+        <rect x="62" y="270" width="32" height="16" rx="2" fill="transparent" stroke="rgba(232,234,237,0.25)" stroke-width="0.8"/>
+        <text x="78.0" y="282" fill="#9298a1" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">MV3</text>
+        <text x="172.0" y="302" fill="#e8eaed" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">浏览器扩展「笔记剪藏」</text>
+        <text x="172.0" y="319" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">随手收藏 · 站点收藏同步</text>
         <rect x="336" y="176" width="128" height="64" rx="6" fill="#1b1d21"/>
         <rect x="336" y="176" width="128" height="64" rx="6" fill="rgba(232,234,237,0.03)" stroke="rgba(232,234,237,0.4)" stroke-width="1"/>
         <rect x="342" y="182" width="32" height="16" rx="2" fill="transparent" stroke="rgba(232,234,237,0.25)" stroke-width="0.8"/>
@@ -126,7 +128,7 @@
         <rect x="542" y="182" width="40" height="16" rx="2" fill="transparent" stroke="rgba(60,192,165,0.5)" stroke-width="0.8"/>
         <text x="562.0" y="194" fill="#6fd8c1" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">RUST</text>
         <text x="620.0" y="214" fill="#e8eaed" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">note-server</text>
-        <text x="620.0" y="231" fill="#b0b5bd" font-size="11" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">Rust · axum · systemd</text>
+        <text x="620.0" y="231" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="400" text-anchor="middle">axum · 图片子进程</text>
         <rect x="760" y="176" width="144" height="64" rx="6" fill="#1b1d21"/>
         <rect x="760" y="176" width="144" height="64" rx="6" fill="rgba(232,234,237,0.05)" stroke="#b0b5bd" stroke-width="1"/>
         <rect x="766" y="182" width="24" height="16" rx="2" fill="transparent" stroke="rgba(232,234,237,0.25)" stroke-width="0.8"/>
@@ -164,12 +166,10 @@
         <text x="392.0" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">存储</text>
         <rect x="440.0" y="576" width="16" height="12" rx="2" fill="rgba(176,181,189,0.1)" stroke="#9298a1" stroke-width="1"/>
         <text x="462.0" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">客户端 / 读取方</text>
-        <rect x="579.6" y="576" width="16" height="12" rx="2" fill="rgba(232,234,237,0.02)" stroke="rgba(232,234,237,0.4)" stroke-width="1" stroke-dasharray="3,2"/>
-        <text x="601.6" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">后续</text>
-        <line x1="649.6" y1="582" x2="675.6" y2="582" stroke="#e8eaed" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <text x="683.6" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">HTTPS 请求</text>
-        <line x1="774.8" y1="582" x2="800.8" y2="582" stroke="#9298a1" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <text x="808.8" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">本机内调用</text>
+        <line x1="579.6" y1="582" x2="605.6" y2="582" stroke="#e8eaed" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="613.6" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">HTTPS 请求</text>
+        <line x1="704.8" y1="582" x2="730.8" y2="582" stroke="#9298a1" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="738.8" y="586" fill="#b0b5bd" font-size="12" font-family="'Geist', -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">本机内调用</text>
       </svg>
     </div>
   </div>

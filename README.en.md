@@ -4,7 +4,7 @@ English | [中文](README.md)
 
 A personal note app in the spirit of Yuque. Content shared from other apps and quick memos land in an inbox first; you then file them by hand into spaces, folders and tags, and search everything with full-text search. Agents such as Claude Code and Codex can search and read the notes through the `note` CLI and `note-mcp`.
 
-- **Current version**: 0.2.0 (the source of truth is [`release.json`](release.json))
+- **Current version**: 0.4.0 (the source of truth is [`release.json`](release.json))
 - **Server**: Rust (axum + SQLite FTS5), a single static binary run by systemd
 - **Clients**: one web UI wrapped for every platform: browser / PWA, Android phones and tablets (Capacitor), Windows (Tauri); iOS and HarmonyOS are planned
 - **Multi-user**: email + password sign-in, invite-only sign-up, email verification and password reset, data isolated per user
@@ -16,12 +16,13 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture.en-dark.svg">
-  <img alt="Architecture: the desktop browser and Windows client (Tauri) and the Android phone and tablet app (Capacitor) reach the Rust note-server (axum, systemd; SQLite + FTS5, attachments; data isolated per user, invite sign-up, email verification) through openresty; the local note CLI and note-mcp use a personal API token on the same HTTPS API for Claude Code and Codex" src="docs/diagrams/architecture.en.svg">
+  <img alt="Architecture: the desktop browser and Windows client (Tauri) and the Android phone and tablet app (Capacitor) and the Clipper browser extension reach the Rust note-server (axum, systemd; SQLite + FTS5, attachments; data isolated per user, invite sign-up, email verification) through openresty; the local note CLI and note-mcp use a personal API token on the same HTTPS API for Claude Code and Codex" src="docs/diagrams/architecture.en.svg">
 </picture>
 
 - Every client loads the same `apps/web` build. Native features, such as receiving Android system shares, live only in the shells and talk to the web layer through the bridge contract in [`docs/API.md`](docs/API.md) (section 安卓壳与 Web 的桥接).
 - note-server is the only write path. The API lives under `/note/api/v1`, and the same process serves the web app and the `/note/download/` page.
 - The CLI, the MCP server and the web app all use the same REST API; there is no side channel.
+- Components, data model, image pipeline, auto-update, deployment, security boundaries and key decisions are written up in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Chinese).
 
 ## Features
 
@@ -34,7 +35,7 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 |---|---|
 | Inbox | Shares and memos arrive here, grouped by source, ready for bulk filing |
 | Quick memo | Open and type. Offline memos go into a queue (IndexedDB) and upload once you are back online, without duplicates |
-| System share (Android) | Share text, links or images (up to 9, 10 MB each) from any app and confirm on the share screen |
+| System share (Android) | Share text, links or images (up to 9, 20 MB each) from any app and confirm on the share screen |
 | Source enrichment | After saving, a background job fetches title, author and cover (Bilibili API, Open Graph). If that fails, the original shared text is kept. Guarded against SSRF |
 | Spaces | Space → folder tree → Markdown document, edited with TipTap. Autosave; on a version conflict you choose, nothing is silently overwritten |
 | Tags | Many-to-many, with namespaces by convention, e.g. `topic:kv-cache`, `series:<series id>` |
@@ -237,6 +238,7 @@ The documents below are written in Chinese.
 
 | Document | Covers |
 |---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Overall architecture (Chinese): components, data model, entry points, auto-update, deployment, security boundaries, key decisions |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan and settled decisions |
 | [`docs/API.md`](docs/API.md) | API contract: notes, shares, attachments, bridge, theme templates, multi-user accounts |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | Installing the `note` CLI and `note-mcp`, tokens, registration, tool reference |
@@ -269,6 +271,7 @@ These identifiers determine where clients keep their data or who they are to the
 - **Browser extension `key`** (`apps/clipper/manifest.json`, extension ID `niofcpnikdohhfaajgecaicfcffhmjkg`): removing or replacing it changes the extension ID, so the browser treats an update as a different extension and the server address, token and sync history must be set up again.
 - **Tauri identifier `cn.niuwancheng.note`** (`apps/desktop/src-tauri/tauri.conf.json`): it names the WebView2 data directory, so changing it makes an update start from a new, empty one. `build-windows.sh` and CI check it before building.
 - **Tauri `useHttpsScheme`** (`.use_https_scheme(true)` in `apps/desktop/src-tauri/src/lib.rs`, page origin `https://tauri.localhost`): changing it changes the page origin, which moves localStorage and IndexedDB to a new storage partition.
+- **Windows updater signing key** (outside the repo in `~/.config/note/updater/`; the public key is in `tauri.conf.json`): if the private key is lost, installed clients can no longer accept updates and users must reinstall by hand. Back it up separately.
 
 ## License
 

@@ -1,13 +1,14 @@
 # 图示
 
-仓库 README 用的 4 张图，按 diagram-design 技能（`~/.codex/skills/diagram-design`）的版式与连线规则绘制，配色换成笔记程序的默认主题预设 crisp（清爽）。每张图有中文、英文两种语言，各分浅色、深色两版，共 16 个 SVG。
+仓库 README 与 `docs/ARCHITECTURE.md` 用的 5 张图，按 diagram-design 技能（`~/.codex/skills/diagram-design`）的版式与连线规则绘制，配色换成笔记程序的默认主题预设 crisp（清爽）。每张图有中文、英文两种语言，各分浅色、深色两版，共 20 个 SVG。
 
 | 图 | 类型 | 讲什么 |
 |---|---|---|
-| `architecture` | Architecture | 各端（电脑：浏览器 / Windows 客户端（Tauri）；安卓手机与平板（Capacitor）；iOS 与鸿蒙为后续）经 openresty `/note/` 访问 Rust 版 note-server（axum，systemd 运行）。数据存在 SQLite + FTS5 和附件目录里。旁注说明多用户：数据按用户隔离、凭邀请码注册、邮件验证。本机的 `note` CLI 和 `note-mcp` 用个人 API 令牌走同一套 HTTPS 接口，Claude Code 和 Codex 通过 MCP 读取。 |
+| `architecture` | Architecture | 各端（电脑：浏览器 / Windows 客户端（Tauri）；安卓手机与平板（Capacitor））和浏览器扩展「笔记剪藏」经 openresty `/note/` 访问 Rust 版 note-server（axum，图片在子进程里处理）。数据存在 SQLite + FTS5 和附件目录里。旁注说明多用户：数据按用户隔离、凭邀请码注册、邮件验证。本机的 `note` CLI 和 `note-mcp` 用个人 API 令牌走同一套 HTTPS 接口，Claude Code 和 Codex 通过 MCP 读取。 |
 | `capture-flow` | Data flow | 一条笔记的流转：分享、速记或 `create_memo` 先把原文存进收件箱，人工整理后归入知识库与标签，agent 用 `search_notes` 检索，再用 `record_usage` 登记用途。图里标出私有、按用户隔离的边界；图例注明原文不写进公开仓库。 |
 | `share-sequence` | Sequence | 安卓分享链路：其他 App → 系统分享 → `ShareReceiver` 插件（冷启动时排队，运行中推事件）→ Web `#/share` → `POST /share` 和 `/attachments` → 服务端存入收件箱，随后异步补全来源（带 SSRF 防护）。 |
 | `deployment` | Deployment | 部署方式：本机构建 Web，用 `cargo zigbuild` 编出 musl 静态二进制，上传到 `/opt/note/releases/<ts>` 并切换 `current`。systemd 运行 `note` 服务，监听 `127.0.0.1:18940`，由 openresty 在 443 端口的 `/note/` 反代。服务经本机 PMail 的 SMTP（127.0.0.1:587）发验证与找回密码邮件。数据在 `/var/lib/note`，其中 `downloads/` 放发布页与安装包（`release-clients.sh` 上传），安装包也可用 `gh release` 发到 GitHub Releases；cron 每天备份，保留 14 天。 |
+| `updates` | Data flow | 自动更新（0.4.0 起）：`deploy.sh` 每次部署生成界面包 `app-update/bundle.json` 与 zip；`release-clients.sh` 发版时更新 `download/` 的 `manifest.json`、APK、扩展 zip，以及带 minisign 签名的 `latest.json`（签名私钥在仓库外）。安卓 AppUpdate 热更新界面包并可一键安装 APK，扩展弹窗提示新版本，Windows 用 tauri-plugin-updater 校验签名后安装。旁注：界面包先试用、未确认就回滚，APK 与 exe 安装前校验哈希与签名。 |
 
 ## 文件
 
@@ -125,7 +126,7 @@ for f in ~/project/tools/note/docs/diagrams/src/*.html; do python3 scripts/self_
 
 每张图都按技能的复杂度预算删减过，没画进去的内容如下：
 
-- `architecture`：没有画 LLM 分类服务（目前默认不启用，画上就超过 9 个节点）。SQLite + FTS5 和附件目录合成一个存储节点。iOS 和鸿蒙合成一个虚线节点。多用户（按用户隔离、邀请码注册、邮件验证）写成旁注，不加节点；邮件发送画在 `deployment`。浏览器和 Windows 客户端合成「电脑」一个节点。
+- `architecture`：没有画 LLM 分类服务（目前默认不启用，画上就超过 9 个节点）。SQLite + FTS5 和附件目录合成一个存储节点。iOS 和鸿蒙尚未开发，不画节点（0.4.0 起原位置换成浏览器扩展）。多用户（按用户隔离、邀请码注册、邮件验证）写成旁注，不加节点；邮件发送画在 `deployment`。浏览器和 Windows 客户端合成「电脑」一个节点。
 - `capture-flow`：系统分享和速记合成一个入口节点。「来源补全尽力而为」不单独占节点，写成旁注。「原文不写进公开仓库」放大字号后放不进分区标签，挪到图例。
 - `share-sequence`：一次分享最多 9 张图、单张不超过 10 MB 等细节留在 `apps/mobile/README.md`。`/attachments` 的响应没有画出。
 - `deployment`：没有画健康检查、自动回滚和只保留 5 个版本的策略，`openresty-location.conf` 也没有画出。`note.env` 与服务之间的「环境变量」连线删掉了（连线预算 8 条，让给上传安装包和发信）；签名密钥、`classifier.json` 不画。基础设施节点 6 个（类型预算上限）（本机构建、openresty、note 服务、数据目录、配置与定时任务、PMail），客户端和 GitHub Releases 是外部端点。

@@ -397,7 +397,7 @@ def d_architecture(c: Canvas):
     # arrows: clients -> openresty left edge (ports 192 / 208 / 224)
     c.arrow([(288, 120), (312, 120), (312, 192), (336, 192)], "link")
     c.arrow([(288, 208), (336, 208)], "link")
-    c.arrow([(288, 296), (312, 296), (312, 224), (336, 224)], "link", dash="5,4", width=1)
+    c.arrow([(288, 296), (312, 296), (312, 224), (336, 224)], "link")
     # openresty -> note-server -> store
     c.arrow([(464, 208), (536, 208)], "muted")
     c.arrow([(704, 208), (760, 208)], "muted")
@@ -416,10 +416,10 @@ def d_architecture(c: Canvas):
            T(L, "浏览器 / Windows 客户端（Tauri）", "browser / Windows (Tauri)"), "PC")
     c.node(56, 176, 232, 64, "input", T(L, "安卓手机与平板", "Android phone · tablet"),
            "Capacitor", "APK")
-    c.node(56, 264, 232, 64, "optional", T(L, "iOS · 鸿蒙", "iOS · HarmonyOS"),
-           T(L, "后续接入", "planned"), None)
+    c.node(56, 264, 232, 64, "input", T(L, "浏览器扩展「笔记剪藏」", "Clipper extension"),
+           T(L, "随手收藏 · 站点收藏同步", "clip pages · sync favorites"), "MV3")
     c.node(336, 176, 128, 64, "external", "openresty", "HTTPS · /note/", "443")
-    c.node(536, 176, 168, 64, "focal", "note-server", "Rust · axum · systemd", "RUST")
+    c.node(536, 176, 168, 64, "focal", "note-server", T(L, "axum · 图片子进程", "axum · image worker"), "RUST")
     c.node(760, 176, 144, 64, "store", "SQLite + FTS5", T(L, "note.db · 附件目录", "note.db · files"), "DB")
     c.node(336, 432, 136, 64, "backend", "note CLI", T(L, "脚本与终端", "scripts · shell"), "CLI")
     c.node(552, 432, 128, 64, "focal", "note-mcp", T(L, "MCP（stdio）", "MCP · stdio"), "MCP")
@@ -439,7 +439,6 @@ def d_architecture(c: Canvas):
         ("external", T(L, "反向代理", "Proxy")),
         ("store", T(L, "存储", "Store")),
         ("input", T(L, "客户端 / 读取方", "Client / reader")),
-        ("optional", T(L, "后续", "Planned")),
         ("line:link", T(L, "HTTPS 请求", "HTTPS request")),
         ("line:muted", T(L, "本机内调用", "Local call")),
     ])
@@ -451,10 +450,13 @@ ARCH = dict(
     title=("笔记程序：各端经同一套 REST 接口读写", "note: every client talks to one REST API"),
     desc=("架构图：电脑浏览器与 Windows 客户端（Tauri）、安卓手机与平板（Capacitor）经 openresty 访问 Rust 版 note-server"
           "（axum，systemd 运行），数据存 SQLite+FTS5 与附件目录，按用户隔离，凭邀请码注册并验证邮箱；"
+          "浏览器扩展「笔记剪藏」用个人令牌收藏网页并同步各站点收藏；图片在服务端子进程里去定位、转码、生成缩略图；"
           "本机 note CLI 与 note-mcp 用个人 API 令牌走同一套 HTTPS 接口，供 Claude Code 和 Codex 读取。iOS 与鸿蒙为后续。",
           "Architecture diagram: the desktop browser and Windows client (Tauri) and the Android phone and tablet app "
           "(Capacitor) reach the Rust note-server (axum, run by systemd) through openresty; notes live in SQLite with "
           "FTS5 plus an attachment directory, isolated per user, with invite-code sign-up and email verification; the "
+          "Clipper browser extension saves pages and syncs site favorites with a personal token; images are stripped of "
+          "location, converted and thumbnailed in a child process; the "
           "local note CLI and note-mcp use a personal API token on the same HTTPS API so Claude Code and Codex can "
           "read notes. iOS and HarmonyOS are planned."),
 )
@@ -712,7 +714,7 @@ def d_deploy(c: Canvas):
            T(L, "浏览器、安卓、Windows", "web · Android · PC"))
     c.node(56, 192, 168, 164, "backend", T(L, "本机构建", "Local build"), "deploy · release", "MACOS",
            chips=[("web/dist", "vite"), ("note-server", "musl"), (T(L, "安装包", "clients"), "apk · exe")])
-    c.node(56, 420, 168, 64, "external", "GitHub Releases", T(L, "安装包 · 需仓库权限", "installers · private"))
+    c.node(56, 420, 168, 64, "external", "GitHub Releases", T(L, "安装包 · 公开仓库", "public installers"))
     c.node(304, 72, 176, 64, "external", "openresty", ":443 · /note/", "443")
     c.node(736, 72, 168, 64, "backend", "PMail", T(L, "本机 SMTP · 发验证邮件", "local SMTP · mail"), "SMTP")
     c.node(528, 192, 176, 100, "focal", T(L, "note 服务", "note service"), "/opt/note/current",
@@ -748,7 +750,74 @@ DEPLOY = dict(
           "download page and installers, which can also go to GitHub Releases; a daily cron backup is kept 14 days."),
 )
 
-DIAGRAMS = [ARCH, CAPTURE, SHARE, DEPLOY]
+# --------------------------------------------------------------------------
+# 5. Updates (Data flow)
+# --------------------------------------------------------------------------
+
+def d_updates(c: Canvas):
+    L, t = c.lang, c.t
+    c.zone(40, 48, 240, 384, T(L, "本机发布", "LOCAL · RELEASE"))
+    c.zone(320, 48, 288, 384, T(L, "服务器 /note/", "SERVER · /note/"))
+    c.zone(648, 48, 272, 384, T(L, "客户端", "CLIENTS"), align="right")
+
+    # local -> server
+    c.arrow([(264, 128), (336, 128)], "link")
+    c.arrow([(264, 248), (336, 248)], "link")
+    c.arrow([(264, 264), (296, 264), (296, 368), (336, 368)], "link")
+    # signing key -> release script (signs the Windows installer)
+    c.arrow([(160, 336), (160, 280)], "muted", dash="5,4")
+    # server -> clients
+    c.arrow([(592, 120), (664, 120)], "muted")
+    c.arrow([(592, 232), (624, 232), (624, 144), (664, 144)], "muted")
+    c.arrow([(592, 256), (664, 256)], "muted")
+    c.arrow([(592, 368), (664, 368)], "muted")
+
+    c.label_above(300, 128, T(L, "部署", "DEPLOY"), t["link"])
+    c.label_above(300, 248, T(L, "发版", "SHIP"), t["link"])
+    c.label_beside(160, 308, T(L, "签名", "SIGN"), t["muted"])
+
+    c.node(56, 96, 208, 64, "backend", "deploy.sh", T(L, "Web 打成界面包", "web build -> bundle"), "WEB")
+    c.node(56, 216, 208, 64, "backend", "release-clients.sh", T(L, "APK · exe · 扩展 zip", "APK · exe · zip"), "REL")
+    c.node(56, 336, 208, 64, "store", T(L, "更新签名私钥", "Updater key"), T(L, "仓库外 · 需备份", "outside repo · back up"), "KEY")
+    c.node(336, 96, 256, 64, "store", "app-update/", "bundle.json · bundle-<id>.zip", "SHA256")
+    c.node(336, 216, 256, 64, "store", "download/", "manifest.json · APK · zip", "SHA256")
+    c.node(336, 336, 256, 64, "store", "download/latest.json", T(L, "exe + minisign 签名", "exe + minisign signature"), "SIG")
+    c.node(664, 96, 240, 64, "focal", T(L, "安卓 AppUpdate", "Android AppUpdate"), T(L, "界面包热更新 · APK 一键安装", "UI bundle · one-tap APK"), "APK")
+    c.node(664, 224, 240, 64, "input", T(L, "笔记剪藏", "Clipper"), T(L, "弹窗提示新版本", "popup update notice"), "MV3")
+    c.node(664, 336, 240, 64, "focal", T(L, "Windows 客户端", "Windows client"), "tauri-plugin-updater", "EXE")
+
+    note = T(L, "安卓界面包先试用，未确认就回滚；APK 与 exe 安装前校验哈希与签名",
+             "Android bundles run on trial and roll back; APK and exe are verified first")
+    c.callout(904, 474, note, ("M 884 458 Q 888 446 884 436", (884, 434)), anchor="end")
+
+    c.legend(528, [
+        ("focal", T(L, "重点：客户端更新逻辑", "Focal: client updater")),
+        ("backend", T(L, "发布脚本", "Release script")),
+        ("store", T(L, "文件 / 密钥", "File · key")),
+        ("input", T(L, "提示型", "Notice only")),
+        ("line:link", T(L, "上传", "Upload")),
+        ("line:muted", T(L, "客户端读取", "Client fetch")),
+    ])
+
+
+UPDATES = dict(
+    name="updates", w=960, h=600, fn=d_updates,
+    eyebrow=("自动更新 · 0.4.0 起", "Auto-update · since 0.4.0"),
+    title=("部署即更新界面，发版即更新安装包", "Deploys update the UI, releases update the apps"),
+    desc=("自动更新：deploy.sh 每次部署把 Web 打成界面包，放在 /note/app-update/（bundle.json 带 sha256）；安卓壳后台下载、校验后下次启动切换，"
+          "新包先试用，首屏 ready() 确认，20 秒内或连续两次启动未确认就回滚并拉黑。release-clients.sh 发版时更新 download/ 的 manifest.json、"
+          "APK 与扩展 zip，安卓可一键下载安装（核对 sha256、包名、版本号、签名证书），扩展弹窗提示新版本；Windows 安装包用仓库外私钥签名，"
+          "latest.json 带签名，tauri-plugin-updater 校验后安装。",
+          "Auto-update: every deploy.sh run packs the web build into a UI bundle under /note/app-update/ (bundle.json "
+          "carries its sha256); the Android shell downloads and verifies it in the background and switches on the next "
+          "launch; a new bundle runs on trial until the page calls ready(), and is rolled back and blacklisted if that "
+          "does not happen within 20 seconds or two launches. release-clients.sh updates manifest.json, the APK and the "
+          "extension zip under download/; Android offers a one-tap install that checks sha256, package, version code and "
+          "signing certificate, and the extension popup shows a notice. The Windows installer is signed with a key kept "
+          "outside the repo; latest.json carries the signature and tauri-plugin-updater verifies it before installing."),
+)
+
+DIAGRAMS = [ARCH, CAPTURE, SHARE, DEPLOY, UPDATES]
 
 # --------------------------------------------------------------------------
 # HTML page (from assets/template.html / template-dark.html)

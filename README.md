@@ -4,7 +4,7 @@
 
 类似语雀的个人笔记程序：把各 App 分享来的内容和随手速记先收进收件箱，再按知识库、目录和标签人工整理，支持全文检索；Claude Code、Codex 等 agent 可以通过 `note` 命令行和 `note-mcp` 检索、读取这些笔记。
 
-- **当前版本**：0.2.0（以 [`release.json`](release.json) 为准）
+- **当前版本**：0.4.0（以 [`release.json`](release.json) 为准）
 - **服务端**：Rust（axum + SQLite FTS5），单个静态二进制，systemd 运行
 - **客户端**：一套 Web 交互，各端套壳：浏览器 / PWA、安卓手机与平板（Capacitor）、Windows（Tauri）；iOS、鸿蒙在后续计划中
 - **多用户**：邮箱 + 密码登录，凭邀请码注册，邮箱验证与找回密码，数据按用户隔离
@@ -16,12 +16,13 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture.zh-dark.svg">
-  <img alt="架构：电脑浏览器与 Windows 客户端（Tauri）、安卓手机与平板（Capacitor）经 openresty 访问 Rust 版 note-server（axum、systemd；SQLite + FTS5 与附件目录，数据按用户隔离，邀请码注册、邮件验证）；本机 note CLI 与 note-mcp 用个人 API 令牌走同一套 HTTPS 接口，供 Claude Code 和 Codex 读取" src="docs/diagrams/architecture.zh.svg">
+  <img alt="架构：电脑浏览器与 Windows 客户端（Tauri）、安卓手机与平板（Capacitor）、浏览器扩展「笔记剪藏」经 openresty 访问 Rust 版 note-server（axum、systemd；SQLite + FTS5 与附件目录，数据按用户隔离，邀请码注册、邮件验证）；本机 note CLI 与 note-mcp 用个人 API 令牌走同一套 HTTPS 接口，供 Claude Code 和 Codex 读取" src="docs/diagrams/architecture.zh.svg">
 </picture>
 
 - 所有端加载同一份 `apps/web` 构建产物；原生能力（如安卓的系统分享接收）只放在壳里，按 [`docs/API.md`](docs/API.md)「安卓壳与 Web 的桥接」约定调用。
 - note-server 是唯一的写入口，接口在 `/note/api/v1`，同时托管 Web 页面和 `/note/download/` 发布页。
 - CLI、MCP 和网页用的是同一套 REST 接口，没有旁路。
+- 部件、数据模型、图片管线、自动更新、部署、安全边界与关键决定，见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 功能
 
@@ -34,7 +35,7 @@
 |---|---|
 | 收件箱 | 分享和速记先进收件箱，按来源分组，可批量归类 |
 | 速记 | 打开即写；断网时进入离线队列（IndexedDB），联网后自动补传，不会重复 |
-| 系统分享（安卓） | 从其他 App 分享文字、链接、图片（最多 9 张，单张不超过 10 MB），在分享页确认后保存 |
+| 系统分享（安卓） | 从其他 App 分享文字、链接、图片（最多 9 张，单张不超过 20 MB），在分享页确认后保存 |
 | 来源补全 | 保存后在后台抓标题、作者、封面等元数据（B 站接口、Open Graph），失败时保留原始分享文本；带 SSRF 防护 |
 | 知识库 | 知识库 → 目录树 → Markdown 文档，编辑器为 TipTap；自动保存，版本冲突时让人选，不静默覆盖 |
 | 标签 | 多对多，约定命名空间，如 `topic:kv-cache`、`series:<系列 id>` |
@@ -235,6 +236,7 @@ scripts/release-clients.sh --upload --skip-build
 
 | 文档 | 内容 |
 |---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 整体架构：部件、数据模型、内容入口、自动更新、部署、安全边界、关键决定 |
 | [`docs/PLAN.md`](docs/PLAN.md) | 规划与已定事项 |
 | [`docs/API.md`](docs/API.md) | 接口约定：笔记、分享、附件、桥接、主题模板、多用户与账号 |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | `note` CLI 与 `note-mcp` 的安装、令牌、注册与工具说明 |
@@ -267,6 +269,7 @@ scripts/release-clients.sh --upload --skip-build
 - **浏览器扩展 `key`**（`apps/clipper/manifest.json`，扩展 ID `niofcpnikdohhfaajgecaicfcffhmjkg`）：删掉或换掉后扩展 ID 会变，升级时浏览器当成另一个扩展，服务地址、令牌和同步记录都要重新设置。
 - **Tauri identifier `cn.niuwancheng.note`**（`apps/desktop/src-tauri/tauri.conf.json`）：决定 WebView2 数据目录，改了升级后会读到新的空目录。`build-windows.sh` 和 CI 在构建前会检查它。
 - **Tauri `useHttpsScheme`**（`apps/desktop/src-tauri/src/lib.rs` 中的 `.use_https_scheme(true)`，页面来源 `https://tauri.localhost`）：改了页面来源会变，localStorage 和 IndexedDB 换到新的存储分区。
+- **Windows 更新签名密钥**（仓库外的 `~/.config/note/updater/`，公钥写在 `tauri.conf.json`）：私钥丢失后无法再发布能被已安装客户端接受的更新，只能让用户手动重装；需要单独备份。
 
 ## 许可证
 

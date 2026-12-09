@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="960" height="600" viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="updates-en-dark-title updates-en-dark-desc" id="updates-en-dark-root">
+        <title id="updates-en-dark-title">Deploys update the UI, releases update the apps</title>
+        <desc id="updates-en-dark-desc">Auto-update: every deploy.sh run packs the web build into a UI bundle under /note/app-update/ (bundle.json carries its sha256); the Android shell downloads and verifies it in the background and switches on the next launch; a new bundle runs on trial until the page calls ready(), and is rolled back and blacklisted if that does not happen within 20 seconds or two launches. release-clients.sh updates manifest.json, the APK and the extension zip under download/; Android offers a one-tap install that checks sha256, package, version code and signing certificate, and the extension popup shows a notice. The Windows installer is signed with a key kept outside the repo; latest.json carries the signature and tauri-plugin-updater verifies it before installing.</desc>
+        <defs>
+      <style>#updates-en-dark-root { --color-paper:   #1b1d21;
+      --color-ink:     #e8eaed;
+      --color-muted:   #b0b5bd;
+      --color-accent:  #3cc0a5;
+      --font-sans:     -apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+      --font-serif:    Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif;
+      --font-mono:     ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace; }
+      #updates-en-dark-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #updates-en-dark-root .diagram-container { width: 100%; overflow-x: auto; }
+      #updates-en-dark-root .diagram-container { overflow-x: visible; }</style>
+          <marker id="updates-en-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#9298a1"/></marker>
+          <marker id="updates-en-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3cc0a5"/></marker>
+          <marker id="updates-en-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#e8eaed"/></marker>
+          <marker id="updates-en-dark-arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polyline points="0 0, 8 3, 0 6" fill="none" stroke="#9298a1" stroke-width="1.2"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#1b1d21"/>
+        <rect x="40" y="48" width="240" height="384" rx="8" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="52" y="52" width="128" height="16" rx="2" fill="#1b1d21"/>
+        <text x="116.0" y="64" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">LOCAL · RELEASE</text>
+        <rect x="320" y="48" width="288" height="384" rx="8" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="332" y="52" width="128" height="16" rx="2" fill="#1b1d21"/>
+        <text x="396.0" y="64" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">SERVER · /note/</text>
+        <rect x="648" y="48" width="272" height="384" rx="8" fill="#e8eaed" fill-opacity="0.025" stroke="#e8eaed" stroke-opacity="0.22" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <rect x="840" y="52" width="68" height="16" rx="2" fill="#1b1d21"/>
+        <text x="874.0" y="64" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" text-anchor="middle" letter-spacing="0.06em">CLIENTS</text>
+        <path d="M 264,128 L 336,128" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#updates-en-dark-arrow-link)"/>
+        <path d="M 264,248 L 336,248" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#updates-en-dark-arrow-link)"/>
+        <path d="M 264,264 L 288,264 Q 296,264 296,272 L 296,360 Q 296,368 304,368 L 336,368" fill="none" stroke="#e8eaed" stroke-width="1.3" marker-end="url(#updates-en-dark-arrow-link)"/>
+        <path d="M 160,336 L 160,280" fill="none" stroke="#9298a1" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#updates-en-dark-arrow)"/>
+        <path d="M 592,120 L 664,120" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow)"/>
+        <path d="M 592,232 L 616,232 Q 624,232 624,224 L 624,152 Q 624,144 632,144 L 664,144" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow)"/>
+        <path d="M 592,256 L 664,256" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow)"/>
+        <path d="M 592,368 L 664,368" fill="none" stroke="#9298a1" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow)"/>
+        <rect x="272.0" y="105.0" width="56" height="16" rx="2" fill="#1b1d21"/>
+        <text x="300" y="117.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">DEPLOY</text>
+        <rect x="280.0" y="225.0" width="40" height="16" rx="2" fill="#1b1d21"/>
+        <text x="300" y="237.0" fill="#e8eaed" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">SHIP</text>
+        <rect x="168.0" y="300.0" width="40" height="16" rx="2" fill="#1b1d21"/>
+        <text x="188.0" y="312.0" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.02em">SIGN</text>
+        <rect x="56" y="96" width="208" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="96" width="208" height="64" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <rect x="62" y="102" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="78.0" y="114" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">WEB</text>
+        <text x="160.0" y="134" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">deploy.sh</text>
+        <text x="160.0" y="151" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">web build -&gt; bundle</text>
+        <rect x="56" y="216" width="208" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="216" width="208" height="64" rx="6" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <rect x="62" y="222" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="78.0" y="234" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">REL</text>
+        <text x="160.0" y="254" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">release-clients.sh</text>
+        <text x="160.0" y="271" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">APK · exe · zip</text>
+        <rect x="56" y="336" width="208" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="56" y="336" width="208" height="64" rx="6" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <rect x="62" y="342" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="78.0" y="354" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">KEY</text>
+        <text x="160.0" y="374" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Updater key</text>
+        <text x="160.0" y="391" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">outside repo · back up</text>
+        <rect x="336" y="96" width="256" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="336" y="96" width="256" height="64" rx="6" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <rect x="342" y="102" width="52" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="368.0" y="114" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">SHA256</text>
+        <text x="464.0" y="134" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">app-update/</text>
+        <text x="464.0" y="151" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">bundle.json · bundle-&lt;id&gt;.zip</text>
+        <rect x="336" y="216" width="256" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="336" y="216" width="256" height="64" rx="6" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <rect x="342" y="222" width="52" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="368.0" y="234" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">SHA256</text>
+        <text x="464.0" y="254" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">download/</text>
+        <text x="464.0" y="271" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">manifest.json · APK · zip</text>
+        <rect x="336" y="336" width="256" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="336" y="336" width="256" height="64" rx="6" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <rect x="342" y="342" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="358.0" y="354" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">SIG</text>
+        <text x="464.0" y="374" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">download/latest.json</text>
+        <text x="464.0" y="391" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">exe + minisign signature</text>
+        <rect x="664" y="96" width="240" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="664" y="96" width="240" height="64" rx="6" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <rect x="670" y="102" width="32" height="16" rx="2" fill="none" stroke="#3cc0a5" stroke-opacity="0.5" stroke-width="0.8"/>
+        <text x="686.0" y="114" fill="#6fd8c1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">APK</text>
+        <text x="784.0" y="134" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Android AppUpdate</text>
+        <text x="784.0" y="151" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">UI bundle · one-tap APK</text>
+        <rect x="664" y="224" width="240" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="664" y="224" width="240" height="64" rx="6" fill="#b0b5bd" fill-opacity="0.1" stroke="#9298a1" stroke-width="1"/>
+        <rect x="670" y="230" width="32" height="16" rx="2" fill="none" stroke="#e8eaed" stroke-opacity="0.25" stroke-width="0.8"/>
+        <text x="686.0" y="242" fill="#9298a1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">MV3</text>
+        <text x="784.0" y="262" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Clipper</text>
+        <text x="784.0" y="279" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">popup update notice</text>
+        <rect x="664" y="336" width="240" height="64" rx="6" fill="#1b1d21"/>
+        <rect x="664" y="336" width="240" height="64" rx="6" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <rect x="670" y="342" width="32" height="16" rx="2" fill="none" stroke="#3cc0a5" stroke-opacity="0.5" stroke-width="0.8"/>
+        <text x="686.0" y="354" fill="#6fd8c1" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle" letter-spacing="0.04em">EXE</text>
+        <text x="784.0" y="374" fill="#e8eaed" font-size="12" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-weight="600" text-anchor="middle">Windows client</text>
+        <text x="784.0" y="391" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" text-anchor="middle">tauri-plugin-updater</text>
+        <text x="904" y="474" fill="#e8eaed" font-size="14" font-family="Georgia, 'Times New Roman', 'Songti SC', 'STSong', 'Noto Serif CJK SC', SimSun, serif" font-style="italic" text-anchor="end">Android bundles run on trial and roll back; APK and exe are verified first</text>
+        <path d="M 884 458 Q 888 446 884 436" fill="none" stroke="#e8eaed" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="884" cy="434" r="2" fill="#e8eaed"/>
+        <line x1="40" y1="528" x2="920" y2="528" stroke="#e8eaed" stroke-opacity="0.12" stroke-width="0.8"/>
+        <text x="40" y="554" fill="#b0b5bd" font-size="11" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', monospace" font-weight="500" letter-spacing="0.08em">LEGEND</text>
+        <rect x="110.2" y="544" width="16" height="12" rx="2" fill="#3cc0a5" fill-opacity="0.14" stroke="#3cc0a5" stroke-width="1"/>
+        <text x="132.2" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Focal: client updater</text>
+        <rect x="294.79999999999995" y="544" width="16" height="12" rx="2" fill="#23262b" stroke="#e8eaed" stroke-opacity="0.7" stroke-width="1"/>
+        <text x="316.79999999999995" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Release script</text>
+        <rect x="433.19999999999993" y="544" width="16" height="12" rx="2" fill="#e8eaed" fill-opacity="0.05" stroke="#b0b5bd" stroke-width="1"/>
+        <text x="455.19999999999993" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">File · key</text>
+        <rect x="545.1999999999999" y="544" width="16" height="12" rx="2" fill="#b0b5bd" fill-opacity="0.1" stroke="#9298a1" stroke-width="1"/>
+        <text x="567.1999999999999" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Notice only</text>
+        <line x1="663.8" y1="550" x2="689.8" y2="550" stroke="#e8eaed" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow-link)"/>
+        <text x="697.8" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Upload</text>
+        <line x1="761.4" y1="550" x2="787.4" y2="550" stroke="#9298a1" stroke-width="1.2" marker-end="url(#updates-en-dark-arrow)"/>
+        <text x="795.4" y="554" fill="#b0b5bd" font-size="11" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">Client fetch</text>
+      </svg>
