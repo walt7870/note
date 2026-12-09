@@ -72,6 +72,27 @@ mkdir -p "$STAGE/bin" "$STAGE/web" "$STAGE/deploy"
 install -m 755 "$BIN" "$STAGE/bin/note-server"
 if [[ -d "$ROOT/apps/web/dist" ]]; then
   rsync -a --exclude .DS_Store "$ROOT/apps/web/dist" "$STAGE/web/"
+  # 安卓壳的界面热更新包：dist 打成 zip，连同 bundle.json 放进 dist/app-update/，随这次发布一起原子切换
+  # （壳只接受比自己更新、校验和一致、min_shell_api 不超过自己的包；见 AppUpdatePlugin.java）
+  INFO_JSON="$STAGE/web/dist/build-info.json"
+  [[ -f "$INFO_JSON" ]] || die "dist 里没有 build-info.json，无法生成界面热更新包"
+  BID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$INFO_JSON")"
+  [[ "$BID" =~ ^[0-9]{10,16}-[0-9a-z]{4,40}$ ]] || die "build-info.json 里的 id 不合规：$BID"
+  mkdir -p "$STAGE/web/dist/app-update"
+  ZIP="$STAGE/web/dist/app-update/bundle-$BID.zip"
+  (cd "$STAGE/web/dist" && zip -qrX "$ZIP" . -x 'app-update/*')
+  python3 - "$INFO_JSON" "$ZIP" > "$STAGE/web/dist/app-update/bundle.json" <<'PYEOF'
+import hashlib, json, os, sys
+info = json.load(open(sys.argv[1]))
+z = sys.argv[2]
+print(json.dumps({
+    "id": info["id"], "built_at": info["built_at"], "version": info.get("version"),
+    "min_shell_api": info.get("min_shell_api", 1),
+    "file": os.path.basename(z), "size": os.path.getsize(z),
+    "sha256": hashlib.sha256(open(z, "rb").read()).hexdigest(),
+}, ensure_ascii=False))
+PYEOF
+  log "界面热更新包：bundle-$BID.zip（$(du -h "$ZIP" | cut -f1)）"
 else
   log "没有 apps/web/dist，本次只发布接口"
 fi

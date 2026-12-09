@@ -126,6 +126,8 @@ pub async fn serve_web(web_dist: &Path, rel_path: &str, head: bool) -> Option<Re
         if name == "sw.js"
             || name.ends_with(".webmanifest")
             || name == "manifest.json"
+            || name == "bundle.json"
+            || name == "build-info.json"
             || name.ends_with(".html")
         {
             cache = "no-cache";

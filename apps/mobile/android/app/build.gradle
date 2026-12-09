@@ -10,8 +10,9 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 // ---------- 版本：统一取仓库根 release.json ----------
 def releaseJsonFile = rootProject.file('../../../release.json')
 def releaseInfo = releaseJsonFile.exists() ? new groovy.json.JsonSlurper().parse(releaseJsonFile) : [:]
-def appVersionName = (releaseInfo.version ?: '0.0.0').toString()
-def appVersionCode = (releaseInfo.android_version_code ?: 1) as int
+// 测试应用内更新时可用 -PnoteVersionName=0.2.9 -PnoteVersionCode=2 打一个「旧版本」，正式发布不要传
+def appVersionName = (project.findProperty('noteVersionName') ?: releaseInfo.version ?: '0.0.0').toString()
+def appVersionCode = (project.findProperty('noteVersionCode') ?: releaseInfo.android_version_code ?: 1) as int
 
 // ---------- release 签名（密钥与口令都在仓库外，见 apps/mobile/README.md「签名与发布」） ----------
 // 优先级：环境变量 NOTE_ANDROID_STORE_FILE 等 > NOTE_ANDROID_KEYSTORE_PROPERTIES 指向的文件
@@ -62,6 +63,12 @@ android {
             }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        // 只用于在模拟器上验证应用内更新：与 release 同签名（证书校验是真的），但可调试（run-as 能改数据模拟坏的界面包）。不发布。
+        releaseTest {
+            initWith release
+            debuggable true
+            matchingFallbacks = ['release']
         }
     }
 }

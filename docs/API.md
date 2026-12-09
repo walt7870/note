@@ -121,6 +121,24 @@ interface ShareReceiverPlugin {
 - 拖放只在两个应用同时可见（分屏、小窗）时可用；vivo「拖放直达」顶部的应用图标行是系统与合作方白名单，第三方应用无法加入。
 - 单张图片上限 20 MB，最多 9 张。`dropState` 用于显示「松手保存到笔记」覆盖层。
 
+0.4.0 起还有 `AppUpdate` 插件（界面热更新 + APK 一键更新，实现与规则见 `apps/mobile/README.md`「应用内更新」）：
+
+```ts
+interface AppUpdateInfo { shell_api: number; apk_version_code: number; builtin_id: string | null; bundle_id: string | null; pending_id: string | null; trial: boolean }
+interface AppUpdatePlugin {
+  ready(): Promise<AppUpdateInfo>;    // 首屏渲染后必须调用；试用中的新界面包 20 秒内没确认会回滚
+  info(): Promise<AppUpdateInfo>;
+  checkBundle(): Promise<{ status: 'ready' | 'latest' | 'failed'; id?: string }>;
+  applyNow(): Promise<void>;          // 立即切换到已下载的界面包（页面重新加载）
+  installApk(o: { file: string; sha256: string; version_code: number }): Promise<void>;  // 失败 code：need_permission / not_newer / bad_package / network
+  addListener(event: 'bundleReady', cb: (e: { id: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'apkProgress', cb: (e: { received: number; total: number }) => void): Promise<PluginListenerHandle>;
+}
+```
+
+- 界面包清单：`GET /note/app-update/bundle.json` → `{id, built_at, version, min_shell_api, file, size, sha256}`，zip 在同目录。每次部署生成。
+- Windows 桌面壳（0.4.0 起）：Web 可调用 `invoke('update_status')`（已下载好的新版本号或 null）与 `invoke('install_update')`；版本信息来自 `/note/download/latest.json`（tauri-plugin-updater 格式）。
+
 - `files[].path` 为应用缓存目录中的文件路径，Web 层用 `Capacitor.convertFileSrc(path)` 读取后上传到 `/attachments`。
 - Web 收到分享后进入「分享接收」页 `#/share`，用户确认后调用 `POST /share`（图片随后上传并关联）。
 - 浏览器（PWA）中没有该插件时，Web 层退化为手动粘贴。

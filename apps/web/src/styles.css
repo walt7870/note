@@ -701,6 +701,7 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .update-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .update-banner-text strong { font-weight: 600; font-size: var(--fs-m); }
 .update-sub { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-sub.is-error { color: var(--danger); white-space: normal; }
 
 /* ================= 速记 ================= */
 .memo-wrap { max-width: 744px; }

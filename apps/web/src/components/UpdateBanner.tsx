@@ -1,10 +1,49 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, Download, X } from 'lucide-react';
-import { DOWNLOAD_PAGE, checkForUpdate, dismissUpdate, openDownloadPage, type UpdateInfo } from '../lib/update';
+import { ArrowUpCircle, Download, RefreshCw, Sparkles, X } from 'lucide-react';
+import { DOWNLOAD_PAGE, checkForUpdate, desktopPendingUpdate, dismissUpdate, installDesktopUpdate, openDownloadPage, shellKind, type UpdateInfo } from '../lib/update';
+import { applyBundleNow, hasAppUpdate, installApk, usePendingBundle } from '../lib/appUpdate';
+
+type InstallState = { state: 'idle' } | { state: 'busy'; progress: number | null } | { state: 'error'; text: string; fallback: boolean } | { state: 'launched' };
+
+/** 安卓壳里「下载并安装」：下载、校验后打开系统安装界面。失败时说明原因，并保留去发布页下载的退路。 */
+export function useApkInstall(apk: UpdateInfo['apk']) {
+  const [st, setSt] = useState<InstallState>({ state: 'idle' });
+  const can = !!apk && hasAppUpdate();
+  const run = async () => {
+    if (!apk || st.state === 'busy') return;
+    setSt({ state: 'busy', progress: 0 });
+    try {
+      await installApk(apk, (progress) => setSt({ state: 'busy', progress }));
+      setSt({ state: 'launched' });
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      setSt(
+        code === 'need_permission'
+          ? { state: 'error', text: '请在打开的设置里允许「笔记」安装应用，返回后再点一次', fallback: false }
+          : code === 'bad_package'
+            ? { state: 'error', text: `安装包校验没通过（${(e as Error).message}），请到发布页下载`, fallback: true }
+            : { state: 'error', text: '下载失败，请检查网络后重试，或到发布页下载', fallback: true },
+      );
+    }
+  };
+  return { can, st, run };
+}
+
+export function InstallButton({ inst, className = 'btn btn-primary btn-small' }: { inst: ReturnType<typeof useApkInstall>; className?: string }) {
+  const { st, run } = inst;
+  const busy = st.state === 'busy';
+  return (
+    <button type="button" className={className} onClick={() => void run()} disabled={busy} aria-busy={busy}>
+      {busy ? <RefreshCw size={16} aria-hidden className="spin" /> : <Download size={16} aria-hidden />}
+      {busy ? (st.progress !== null ? `下载中 ${Math.round(st.progress * 100)}%` : '下载中…') : st.state === 'launched' ? '重新打开安装' : '下载并安装'}
+    </button>
+  );
+}
 
 /** 原生壳里有新版本时出现；每个版本关闭一次后不再出现。浏览器里永远不渲染。 */
 export function UpdateBanner() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const inst = useApkInstall(info?.apk);
 
   useEffect(() => {
     let alive = true;
@@ -23,39 +62,132 @@ export function UpdateBanner() {
     };
   }, []);
 
-  if (!info) return null;
+  const desktop = useDesktopPending();
+  if (desktop) return <DesktopBar version={desktop} />;
+  if (!info) return <BundleBar />;
   const close = () => {
     dismissUpdate(info.latest);
     setInfo(null);
   };
+  const st = inst.st;
   return (
     <aside className="update-banner" role="status" aria-label="新版本提示">
       <ArrowUpCircle size={18} aria-hidden className="update-ic" />
       <div className="update-banner-text">
-        <strong>
-          笔记 {info.latest} 可以更新了
-        </strong>
-        <span className="update-sub">
-          当前 {info.current}
-          {info.notes.length > 0 && `。${info.notes[0]}`}
+        <strong>笔记 {info.latest} 可以更新了</strong>
+        <span className={`update-sub ${st.state === 'error' ? 'is-error' : ''}`}>
+          {st.state === 'error'
+            ? st.text
+            : st.state === 'launched'
+              ? '已打开系统安装界面，点「安装」即可；装好后会自动保留登录和数据'
+              : `当前 ${info.current}${info.notes.length > 0 ? `。${info.notes[0]}` : ''}`}
         </span>
       </div>
-      <a
+      {inst.can && !(st.state === 'error' && st.fallback) ? (
+        <InstallButton inst={inst} />
+      ) : (
+        <a
+          className="btn btn-primary btn-small"
+          href={DOWNLOAD_PAGE}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => {
+            if (info.kind === 'tauri') {
+              e.preventDefault();
+              void openDownloadPage(info.kind);
+            }
+          }}
+        >
+          <Download size={16} aria-hidden />
+          去下载
+        </a>
+      )}
+      <button className="icon-btn icon-btn-sm" aria-label="关闭，这个版本不再提示" title="这个版本不再提示" onClick={close}>
+        <X size={18} />
+      </button>
+    </aside>
+  );
+}
+
+/** 安卓壳已在后台下载好新界面：下次打开自动生效，也可以现在就切换（页面会重新加载，内容都已保存）。 */
+function BundleBar() {
+  const id = usePendingBundle();
+  const [hidden, setHidden] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!id || hidden === id) return null;
+  return (
+    <aside className="update-banner" role="status" aria-label="界面更新提示">
+      <Sparkles size={18} aria-hidden className="update-ic" />
+      <div className="update-banner-text">
+        <strong>界面有更新</strong>
+        <span className="update-sub">已在后台下载好，下次打开自动生效</span>
+      </div>
+      <button
+        type="button"
         className="btn btn-primary btn-small"
-        href={DOWNLOAD_PAGE}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(e) => {
-          if (info.kind === 'tauri') {
-            e.preventDefault();
-            void openDownloadPage(info.kind);
-          }
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void applyBundleNow().catch(() => setBusy(false));
         }}
       >
-        <Download size={16} aria-hidden />
-        去下载
-      </a>
-      <button className="icon-btn icon-btn-sm" aria-label="关闭，这个版本不再提示" title="这个版本不再提示" onClick={close}>
+        <RefreshCw size={16} aria-hidden className={busy ? 'spin' : undefined} />
+        现在更新
+      </button>
+      <button className="icon-btn icon-btn-sm" aria-label="下次打开再更新" title="下次打开再更新" onClick={() => setHidden(id)}>
+        <X size={18} />
+      </button>
+    </aside>
+  );
+}
+
+/** Windows 桌面壳：后台下载好的新版本。启动后稍等再查，之后每 30 分钟查一次（壳本身每 6 小时检查服务器）。 */
+function useDesktopPending(): string | null {
+  const [v, setV] = useState<string | null>(null);
+  useEffect(() => {
+    if (shellKind() !== 'tauri') return;
+    let alive = true;
+    const poll = () => void desktopPendingUpdate().then((x) => alive && setV(x));
+    const first = window.setTimeout(poll, 15000);
+    const every = window.setInterval(poll, 30 * 60 * 1000);
+    return () => {
+      alive = false;
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, []);
+  return v;
+}
+
+function DesktopBar({ version }: { version: string }) {
+  const [hidden, setHidden] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(false);
+  if (hidden) return null;
+  return (
+    <aside className="update-banner" role="status" aria-label="新版本提示">
+      <ArrowUpCircle size={18} aria-hidden className="update-ic" />
+      <div className="update-banner-text">
+        <strong>笔记 {version} 已下载好</strong>
+        <span className={`update-sub ${err ? 'is-error' : ''}`}>{err ? '安装没能启动，可以从托盘退出后重新打开再试' : '重启即可更新；也可以稍后从托盘退出时自动安装'}</span>
+      </div>
+      <button
+        type="button"
+        className="btn btn-primary btn-small"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setErr(false);
+          void installDesktopUpdate().catch(() => {
+            setBusy(false);
+            setErr(true);
+          });
+        }}
+      >
+        <RefreshCw size={16} aria-hidden className={busy ? 'spin' : undefined} />
+        重启更新
+      </button>
+      <button className="icon-btn icon-btn-sm" aria-label="稍后更新" title="稍后更新" onClick={() => setHidden(true)}>
         <X size={18} />
       </button>
     </aside>

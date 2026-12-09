@@ -4,6 +4,7 @@ import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
 import { UpdateBanner } from './components/UpdateBanner';
+import { startAppUpdate } from './lib/appUpdate';
 import { startShareBridge, useDropState, useShares } from './lib/bridge';
 import { bumpNotes, refreshAll, useData } from './lib/data';
 import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
@@ -40,6 +41,8 @@ export function App() {
     });
     // 分享桥接在根部注册：冷启动取待处理分享，运行中监听；未登录时先存着，登录后再进分享页。
     void startShareBridge(() => navigate('/share'));
+    // 首屏已渲染：告诉安卓壳这个界面启动成功（新界面包试用期内没确认会自动回滚），并开始监听界面更新
+    void startAppUpdate();
   }, []);
 
   useEffect(() => {

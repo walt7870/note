@@ -71,6 +71,17 @@
 - **Capabilities**（`src-tauri/capabilities/main.json`）只给主窗口一个权限 `core:app:allow-version`。托盘、快捷键、单实例、窗口状态、打开外链都在 Rust 侧完成，前端调用不到。opener 插件启动时关掉了 `open_js_links_on_click`，不注入前端脚本。实测前端调用 `plugin:opener|open_url` 会被拒绝
 - `withGlobalTauri: false`，不暴露 `window.__TAURI__`。
 
+## 自动更新（0.4.0 起）
+
+用 `tauri-plugin-updater`，代码在 `src-tauri/src/updates.rs`：
+- 启动 10 秒后、之后每 6 小时读 `https://www.niuwancheng.cn/note/download/latest.json`（`scripts/release-clients.sh` 生成），有新版本就在后台下载并校验签名。
+- 下载好后，Web 横幅显示「笔记 x.y.z 已下载好」，点「重启更新」立即安装。不点的话，从托盘「退出」时自动安装。安装程序以 passive 模式运行，只显示进度，不用点下一步。
+- 签名密钥在仓库外：`scripts/updater-key.sh` 生成到 `~/.config/note/updater/`（私钥、口令、公钥），公钥写在 `tauri.conf.json` 的 `plugins.updater.pubkey`。`build-windows.sh` 通过环境变量把私钥交给 tauri，生成 `.exe.sig`，没有签名就构建失败。
+- **私钥或口令丢了，已安装的客户端就再也收不到自动更新**，只能手动下载覆盖安装。务必和安卓签名密钥一起备份。
+- 0.3.0 及更早的版本没有自动更新，需要手动装一次 0.4.0，之后自动更新。
+- 只在 Windows 上检查：目前只发布 Windows 安装包。
+- **未在 Windows 实机验证**：已确认构建出签名、`latest.json` 内容正确、签名能用公钥验证；下载、安装、重启的流程需要在 Windows 上跑一遍（见下方验收清单最后一项）。原有的「去下载」横幅仍保留，作为退路。
+
 ## 环境（本机 macOS arm64，2026-12-06）
 
 | 工具 | 版本 | 安装 |
@@ -200,6 +211,11 @@ cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles 
 17. 新建一个**中文用户名**的本地账户（如「测试用户」），登录后完成 A1–A3、B5、D15。
 18. 在用户名或安装目录**带空格**的情况下重复安装和启动。安装器的目录页可以改路径，例如改成 `%LOCALAPPDATA%\Programs\My Note`。
 19. 高 DPI（150%、200%）下界面清晰，托盘图标清晰。
+
+**F. 自动更新（0.4.0 起）**
+20. 装好 0.4.0 并登录，发布更高版本后重新打开应用：约 10 秒后后台下载，15 秒左右出现「笔记 x.y.z 已下载好」横幅。点「重启更新」：应用退出，安装程序只显示进度（passive，不弹「正在运行」确认），装完自动打开新版本，仍是登录状态，离线速记还在。
+21. 不点横幅，从托盘「退出」：同样自动安装，下次打开就是新版本。
+22. 把 latest.json 里的 signature 改坏（只在测试目录里改）：不会出现横幅，日志里是签名校验失败，旧版照常使用。
 
 ## 已知限制
 

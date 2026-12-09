@@ -65,6 +65,18 @@
     "macOS": {
       "minimumSystemVersion": "11.0"
     },
-    "publisher": "niuwancheng.cn"
+    "publisher": "niuwancheng.cn",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyMDZGQ0M4NzZEMTRBNzcKUldSM1N0RjJ5UHdHRWpaZEs4L2UyRVFRcHRvMjZYdmJkY2N2R0NmMFdQUTFsb2g3NzhFVkpaRE0K",
+      "endpoints": [
+        "https://www.niuwancheng.cn/note/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

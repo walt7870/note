@@ -205,6 +205,10 @@ systemctl reload openresty
 
 改主配置 `/usr/local/openresty/nginx/conf/nginx.conf` 前先备份为 `nginx.conf.bak-note-<时间>`（见首次部署第 3 步）。只改 `/etc/note/openresty-location.conf` 时同样先检查再重载。
 
+## 安卓界面热更新包
+
+`deploy.sh` 每次都会把 Web 构建打成 `web/dist/app-update/bundle-<id>.zip` 和 `bundle.json`，随发布目录一起原子切换，线上地址 `/note/app-update/bundle.json`（不缓存）。安卓壳 0.4.0 起据此在后台更新界面，坏包会自动回滚。所以**部署 Web 就等于给所有安卓客户端推送界面**，部署前先在浏览器里确认能正常打开。
+
 ## 客户端下载目录
 
 `https://www.niuwancheng.cn/note/download/` 公开访问，文件放在服务器 `/var/lib/note/downloads/`（不在 release 里，重新部署不会冲掉），由 note-server 直接提供，已被现有 `/note/` 反代覆盖，不用改 openresty。

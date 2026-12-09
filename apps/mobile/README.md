@@ -145,6 +145,33 @@ if (Capacitor.isPluginAvailable('ShareReceiver')) {
 - **图标**：自适应图标，墨绿底（`#2F5D50`）+ 白色「纸张 + 三行字」几何图形，带 Android 13 主题图标（monochrome）。启动页只有纯色背景（浅色 `#F7F7F5` / 深色 `#1C1C1E`），Android 12+ 由系统显示应用图标。
 - **调试**：debug 包可用 `chrome://inspect` 调试 WebView；release 包自动关闭。
 
+## 应用内更新（0.4.0 起，`AppUpdatePlugin.java`）
+
+两条路，互不依赖：
+
+**界面热更新**：界面（apps/web）改动不必再发 APK。
+- 每次 `deploy/deploy.sh` 都会把 Web 构建打成 `app-update/bundle-<id>.zip`，连同 `app-update/bundle.json`（`id`、`built_at`、`sha256`、`size`、`min_shell_api`）随这次发布一起原子切换。
+- 壳启动 5 秒后在后台读 `bundle.json`。只接受比当前界面更新（`built_at` 更大）、没被拉黑、`min_shell_api` 不超过本壳 `SHELL_API` 的包。下载后校验 sha256，解压到 `files/bundles/<id>/`（防目录穿越、限制大小和文件数），再核对包里的 `build-info.json`。
+- 下次冷启动时切换（Web 横幅也提供「现在更新」）。切换用 Capacitor 自带的 serverBasePath，页面来源仍是 `https://localhost`，登录、离线速记、待确认分享都不受影响。
+- **试用与回滚**：新包先是「试用」，Web 首屏渲染后调用 `ready()` 确认。20 秒内没确认，立即回到上一个确认过的包或安装包自带的界面；连续两次冷启动都没确认（比如启动就崩），下次启动时回滚。回滚的包会被拉黑，不再下载。
+- 装了新 APK 后一律回到安装包自带的界面，旧下载全部删除。
+- 界面开始依赖新的原生能力时，调高 `apps/web/vite.config.ts` 的 `MIN_SHELL_API`，并给壳的 `SHELL_API` 加一，旧壳就不会下载这份界面，改为提示装新 APK。
+
+**APK 一键更新**：发布页有更高版本时，横幅和「设置 → 客户端」显示「下载并安装」。
+- 第一次会跳到系统的「安装未知应用」设置，允许后再点一次。
+- 下载发布页的 APK，依次核对 sha256（来自 manifest）、包名、版本号（等于 manifest 的 `version_code` 且比已装的高）、签名证书（必须包含已安装应用当前的证书），全部通过才打开系统安装界面。用户仍要在系统界面点一次「更新」，这是安卓对非商店应用的要求。
+- 任何一步失败都退回「去下载」，到发布页手动下载。
+
+**验证方式**（2026-12-08，模拟器 API 34，release 签名的 `releaseTest` 包）：
+```bash
+cd android && ./gradlew assembleReleaseTest -PnoteVersionName=0.2.9 -PnoteVersionCode=2
+```
+`releaseTest` 与 release 同签名、但可调试（`run-as` 能改数据），只用于测试，不发布。已验证：
+- 0.2.9 一键更新到线上 0.3.0（首次跳设置、允许后下载、校验、系统安装、装好后为 0.3.0）。
+- 放一个不会调用 `ready()` 的坏界面包：20 秒后自动回到自带界面并拉黑。
+- 连续两次启动 5 秒内强制停止：第三次启动时回滚并拉黑。
+- 线上部署后后台下载新界面包，「现在更新」切换、确认，冷启动后仍是新包（页面里读到的 `build-info.json` 是下载的版本）。
+
 ## 已做的验证（2026-12-06，模拟器 API 34，WebView 113）
 
 | 场景 | 方法 | 结果 |

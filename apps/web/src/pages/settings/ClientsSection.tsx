@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowUpCircle, CheckCircle2, Download, ExternalLink, Monitor, Puzzle, RefreshCw, Smartphone, TabletSmartphone, TriangleAlert } from 'lucide-react';
 import { QrCode } from '../../components/QrCode';
+import { InstallButton, useApkInstall } from '../../components/UpdateBanner';
+import { appUpdateInfo, bundleLabel, checkBundle, hasAppUpdate, usePendingBundle, type AppUpdateInfo } from '../../lib/appUpdate';
 import {
   DOWNLOAD_PAGE, checkNow, currentVersion, devicePlatform, downloadHref, fetchManifest, inShell, isDesktopChromium, openDownloadPage, packageHref, shellKind,
   type DevicePlatform, type Manifest, type ManualCheck,
@@ -311,6 +313,12 @@ export function ClientsSection() {
 function ShellStatus() {
   const kind = shellKind();
   const [version, setVersion] = useState<string | null>(null);
+  const [bundle, setBundle] = useState<AppUpdateInfo | null>(null);
+  const [bundleCheck, setBundleCheck] = useState<'ready' | 'latest' | 'failed' | null>(null);
+  const pendingBundle = usePendingBundle();
+  useEffect(() => {
+    if (hasAppUpdate()) appUpdateInfo().then(setBundle, () => setBundle(null));
+  }, [pendingBundle]);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<ManualCheck | null>(null);
   useEffect(() => {
@@ -320,9 +328,13 @@ function ShellStatus() {
   const check = async () => {
     setChecking(true);
     setResult(null);
-    setResult(await checkNow());
+    setBundleCheck(null);
+    const [r, b] = await Promise.all([checkNow(), hasAppUpdate() ? checkBundle().then((x) => x.status, () => 'failed' as const) : Promise.resolve(null)]);
+    setResult(r);
+    setBundleCheck(b);
     setChecking(false);
   };
+  const inst = useApkInstall(result?.status === 'newer' ? result.apk : undefined);
   return (
     <div className="client-shell" role="group" aria-label="当前客户端">
       <CheckCircle2 size={18} aria-hidden className="client-shell-ic" />
@@ -331,14 +343,26 @@ function ShellStatus() {
         {result?.status === 'latest' && <span>已是最新版本</span>}
         {result?.status === 'newer' && <span className="is-new">有新版本 {result.latest}，当前 {result.current}</span>}
         {result?.status === 'failed' && <span className="is-error">检查失败，请确认网络后重试</span>}
+        {inst.st.state === 'error' && <span className="is-error">{inst.st.text}</span>}
+        {inst.st.state === 'launched' && <span>已打开系统安装界面，点「安装」即可</span>}
+        {bundle && (
+          <span>
+            界面版本 {bundleLabel(bundle.bundle_id)}
+            {bundle.bundle_id !== bundle.builtin_id ? '（已在线更新）' : ''}
+            {pendingBundle || bundleCheck === 'ready' ? '，新界面已下载，下次打开生效' : bundleCheck === 'latest' ? '，已是最新' : ''}
+          </span>
+        )}
       </div>
       <div className="client-shell-actions">
-        {result?.status === 'newer' && (
-          <ExtLink className="btn btn-primary" href={DOWNLOAD_PAGE}>
-            <ArrowUpCircle size={15} aria-hidden />
-            去下载
-          </ExtLink>
-        )}
+        {result?.status === 'newer' &&
+          (inst.can && !(inst.st.state === 'error' && inst.st.fallback) ? (
+            <InstallButton inst={inst} className="btn btn-primary" />
+          ) : (
+            <ExtLink className="btn btn-primary" href={DOWNLOAD_PAGE}>
+              <ArrowUpCircle size={15} aria-hidden />
+              去下载
+            </ExtLink>
+          ))}
         {kind && (
           <button type="button" className="btn" onClick={() => void check()} disabled={checking} aria-busy={checking}>
             <RefreshCw size={14} aria-hidden className={checking ? 'spin' : undefined} />

@@ -2,7 +2,7 @@
 //! （不在 releases 里，重新部署不会冲掉）。
 //!
 //! - `/download/`（及子目录的 `.../`）返回该目录的 index.html，不列目录；
-//! - index.html、manifest.json 不缓存；文件名带版本号的安装包长缓存，其余短缓存；
+//! - index.html、manifest.json、latest.json（Windows 自动更新）不缓存；文件名带版本号的安装包长缓存，其余短缓存；
 //! - 安装包带 `Content-Disposition: attachment`，中文名取同目录 manifest.json 中该文件的 `display_name`；
 //! - 支持单段 Range 请求（206 / 416），带 `Accept-Ranges: bytes`、ETag、Last-Modified，支持 If-Range；
 //! - 防路径穿越：拒绝 `..`、反斜杠、NUL、隐藏文件；规范化后（解析符号链接）必须仍在下载目录内。
@@ -76,7 +76,8 @@ pub fn is_package(name: &str) -> bool {
 
 pub fn cache_control(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    if lower == "index.html" || lower == "manifest.json" || lower.ends_with(".html") {
+    // latest.json：Windows 客户端自动更新读取的版本信息，必须每次都拿最新的
+    if lower == "index.html" || lower == "manifest.json" || lower == "latest.json" || lower.ends_with(".html") {
         "no-cache"
     } else if is_package(name) && VERSIONED.is_match(name) {
         "public, max-age=31536000, immutable"
@@ -409,6 +410,7 @@ mod tests {
         );
         assert_eq!(cache_control("note-latest.apk"), "public, max-age=300");
         assert_eq!(cache_control("manifest.json"), "no-cache");
+        assert_eq!(cache_control("latest.json"), "no-cache");
         assert_eq!(cache_control("index.html"), "no-cache");
         assert_eq!(
             content_type("a.APK"),

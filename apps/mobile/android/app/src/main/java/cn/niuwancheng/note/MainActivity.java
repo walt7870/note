@@ -13,6 +13,9 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // 插件必须在 super.onCreate 之前注册：Bridge 在其中创建，并立即把启动 intent 交给插件
         registerPlugin(ShareReceiverPlugin.class);
+        registerPlugin(AppUpdatePlugin.class);
+        // 决定这次用哪个界面（安装包自带 / 已下载的新界面包 / 试用失败回滚），必须在 Bridge 读取 serverBasePath 之前
+        AppUpdatePlugin.prepare(this);
 
         // 进程被回收后恢复、或从最近任务重新打开时，系统会再次带上当初的分享 intent，不能重复投递
         Intent launch = getIntent();

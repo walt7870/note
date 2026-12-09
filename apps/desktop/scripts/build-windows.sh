@@ -30,6 +30,16 @@ done
 # Windows SDK / CRT 缓存放在仓库外，多次构建共用（首次下载约 1 GB）
 export XWIN_CACHE_DIR="${XWIN_CACHE_DIR:-$HOME/.cache/cargo-xwin}"
 
+# 自动更新签名：私钥和口令在仓库外（scripts/updater-key.sh 生成），只通过环境变量交给 tauri，不打印
+key_dir="${NOTE_UPDATER_KEY_DIR:-$HOME/.config/note/updater}"
+if [[ ! -f "$key_dir/updater.key" || ! -f "$key_dir/password" ]]; then
+  echo "缺少更新签名密钥（$key_dir），先运行 scripts/updater-key.sh" >&2
+  exit 1
+fi
+TAURI_SIGNING_PRIVATE_KEY="$(cat "$key_dir/updater.key")"
+TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$key_dir/password")"
+export TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
 echo "构建 笔记 ${version}（${target}），Web 资源：${web_dist}"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cd "$here"
@@ -45,8 +55,11 @@ mkdir -p "$here/dist"
 # 目前没有代码签名：文件名带 -unsigned，避免被当成正式签名版发出去。接入签名后去掉后缀（见 README「代码签名」）
 name="note-setup-$version-x64-unsigned.exe"
 out="$here/dist/$name"
-rm -f "$here/dist/note-setup-$version-x64.exe" "$here/dist/note-setup-$version-x64.exe.sha256"
+rm -f "$here/dist/note-setup-$version-x64.exe" "$here/dist/note-setup-$version-x64.exe.sha256" "$here/dist/note-setup-$version-x64.exe.sig"
 cp "$src" "$out"
+# 自动更新用的签名（对安装包字节签名，与文件名无关）；没有就说明签名环节出了问题，不能发布
+[[ -s "$src.sig" ]] || { echo "没有生成更新签名 $src.sig" >&2; exit 1; }
+cp "$src.sig" "$out.sig"
 sha="$(shasum -a 256 "$out" | awk '{print $1}')"
 echo "$sha  $name" > "$out.sha256"
 

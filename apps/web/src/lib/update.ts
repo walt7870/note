@@ -46,6 +46,7 @@ export interface ManifestPackage {
   min_android?: string;
   min_os?: string;
   signed?: boolean;
+  version_code?: number;
   /** 浏览器扩展：支持的浏览器（chrome、edge）与最低 Chrome 主版本号 */
   browsers?: string[];
   min_chrome?: string;
@@ -133,6 +134,16 @@ export interface UpdateInfo {
   current: string;
   latest: string;
   notes: string[];
+  /** 安卓：可一键安装时的安装包信息 */
+  apk?: { file: string; sha256: string; version_code: number };
+}
+
+/** manifest 里的安卓包信息完整时返回，供 AppUpdate.installApk 使用。 */
+export function apkPackage(m: Manifest): UpdateInfo['apk'] {
+  const file = safeFile(m.apk?.file);
+  const sha256 = m.apk?.sha256 ?? '';
+  const version_code = Number(m.apk?.version_code ?? 0);
+  return file && /^[0-9a-f]{64}$/.test(sha256) && version_code > 0 ? { file, sha256, version_code } : undefined;
 }
 
 /** 有可安装的新版本且这个版本没被关闭过时返回信息，否则返回 null。 */
@@ -149,7 +160,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     if (!latest || !hasPackage || !isNewer(latest, current)) return null;
     if (localStorage.getItem(DISMISS_PREFIX + latest)) return null;
     const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === 'string').slice(0, 3) : [];
-    return { kind, current, latest, notes };
+    return { kind, current, latest, notes, apk: kind === 'android' ? apkPackage(m) : undefined };
   } catch (e) {
     console.info('检查更新失败，跳过', e);
     return null;
@@ -157,7 +168,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
 }
 
 export type ManualCheck =
-  | { status: 'newer'; current: string; latest: string }
+  | { status: 'newer'; current: string; latest: string; apk?: UpdateInfo['apk'] }
   | { status: 'latest'; current: string; latest: string }
   | { status: 'failed' };
 
@@ -171,11 +182,30 @@ export async function checkNow(): Promise<ManualCheck> {
     const latest = m.version ?? '';
     const hasPackage = kind === 'android' ? !!safeFile(m.apk?.file) : !!safeFile(m.windows?.file);
     if (!current || !latest) return { status: 'failed' };
-    return hasPackage && isNewer(latest, current) ? { status: 'newer', current, latest } : { status: 'latest', current, latest };
+    return hasPackage && isNewer(latest, current)
+      ? { status: 'newer', current, latest, apk: kind === 'android' ? apkPackage(m) : undefined }
+      : { status: 'latest', current, latest };
   } catch (e) {
     console.info('检查更新失败', e);
     return { status: 'failed' };
   }
+}
+
+/** Windows 桌面壳（0.4.0 起）在后台已下载并校验好的新版本号；没有或旧壳不支持时为 null。 */
+export async function desktopPendingUpdate(): Promise<string | null> {
+  const t = tauri();
+  if (!t) return null;
+  try {
+    const v = await t.invoke('update_status');
+    return typeof v === 'string' ? v : null;
+  } catch {
+    return null; // 旧壳没有这个命令
+  }
+}
+
+/** 立即安装已下载的新版本：安装程序接管，当前窗口会关闭，装好后重新打开即可。 */
+export async function installDesktopUpdate(): Promise<void> {
+  await tauri()!.invoke('install_update');
 }
 
 export function dismissUpdate(version: string) {

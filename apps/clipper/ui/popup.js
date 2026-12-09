@@ -198,4 +198,43 @@ async function init() {
   initClip();
 }
 
+// ---- 新版本提示：扩展不在应用商店，浏览器不会自动更新，这里读发布页 manifest.json 提醒（最多 6 小时查一次） ----
+const DOWNLOAD_PAGE = 'https://www.niuwancheng.cn/note/download/';
+const UPDATE_KEY = 'updateCheck';
+
+function newer(a, b) {
+  const p = (v) => String(v).split(/[-+]/)[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const x = p(a);
+  const y = p(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  }
+  return false;
+}
+
+async function checkExtensionUpdate() {
+  try {
+    const current = chrome.runtime.getManifest().version;
+    const cache = (await chrome.storage.local.get(UPDATE_KEY))[UPDATE_KEY] || {};
+    let latest = cache.latest;
+    if (!latest || Date.now() - (cache.at || 0) > 6 * 3600 * 1000) {
+      const res = await fetch(`${DOWNLOAD_PAGE}manifest.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const m = await res.json();
+      // 发布页里有扩展包时才提示
+      latest = m && m.extension && m.extension.file && typeof m.version === 'string' ? m.version : null;
+      await chrome.storage.local.set({ [UPDATE_KEY]: { latest, at: Date.now() } });
+    }
+    if (!latest || !newer(latest, current)) return;
+    const box = $('ext-update');
+    box.textContent = `笔记剪藏 ${latest} 可以更新了（当前 ${current}）。`;
+    box.append(el('a', { href: DOWNLOAD_PAGE, target: '_blank', rel: 'noopener', text: '下载新版' }));
+    box.append(el('span', { class: 'muted small', text: '解压覆盖原来的文件夹，再在扩展管理页点「重新加载」即可，设置和登录都会保留。' }));
+    box.hidden = false;
+  } catch {
+    /* 断网或发布页不可用：不打扰 */
+  }
+}
+
 init();
+void checkExtensionUpdate();

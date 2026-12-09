@@ -10,7 +10,11 @@
 //! %LOCALAPPDATA%\cn.niuwancheng.note，登录令牌和离线速记队列都在里面，永远不能改；
 //! use_https_scheme 决定页面来源，同样不能改。
 //!
-//! Web 页面只调用 plugin:app|version（读版本号做更新提示）；其余能力都在 Rust 侧完成，所以 capabilities 只授予这一项。
+//! - 自动更新（Windows）：启动后和每 6 小时在后台检查 latest.json，有新版本就静默下载并校验签名，
+//!   Web 横幅提示「重启更新」；从托盘退出时自动安装。
+//!
+//! Web 页面只调用 plugin:app|version（读版本号做更新提示）和本文件的 update_status / install_update 两个命令；
+//! 其余能力都在 Rust 侧完成，所以 capabilities 只授予读版本号这一项（应用自己的命令默认允许）。
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -21,6 +25,8 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+mod updates;
 
 const MAIN: &str = "main";
 const MEMO_ROUTE: &str = "#/memo";
@@ -92,6 +98,8 @@ fn open_memo(app: &AppHandle) {
 
 fn quit(app: &AppHandle) {
     let _ = app.save_window_state(state_flags());
+    // 已下载好新版本：退出时顺带安装（安装程序以 passive 模式运行，结束后程序已是新版本）
+    updates::install_if_ready(app);
     app.exit(0);
 }
 
@@ -141,6 +149,9 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
+        .invoke_handler(tauri::generate_handler![updates::update_status, updates::install_update])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -187,6 +198,8 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+
+            updates::start(&handle);
 
             // 全局快捷键：被其他程序占用时只记日志，不影响启动
             if let Err(e) = app.global_shortcut().register(memo_shortcut()) {

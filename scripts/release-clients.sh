@@ -258,6 +258,24 @@ KEEP="$(node "$ROOT/scripts/release-manifest.mjs")"
 node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/page" >/dev/null
 mv "$WORK/page/index.html" "$WORK/index.html"
 
+# latest.json：Windows 客户端自动更新读取（tauri-plugin-updater）。签名由 build-windows.sh 用仓库外的私钥生成，
+# 对安装包字节签名；客户端下载后用内置公钥校验，签名不对不会安装
+rm -f "$OUT/latest.json"
+if [[ -n "$WIN_SRC" ]]; then
+  if [[ -s "$WIN_SRC.sig" ]]; then
+    jq -n \
+      --arg v "$VERSION" \
+      --arg notes "$(jq -r '(.notes // []) | join("\n")' "$RELEASE_JSON")" \
+      --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      --arg sig "$(cat "$WIN_SRC.sig")" \
+      --arg url "${PUBLIC_URL}${WIN_NAME}" \
+      '{version: $v, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' >"$WORK/latest.json"
+    log "生成 latest.json（Windows 自动更新）"
+  else
+    warn "Windows 安装包没有更新签名（$WIN_SRC.sig），本次不生成 latest.json，已安装的客户端不会自动更新"
+  fi
+fi
+
 # SHA256SUMS：本次新安装包，供远端校验
 SUM_FILES="$APK_NAME"
 [[ -n "$WIN_SRC" ]] && SUM_FILES="$SUM_FILES $WIN_NAME"
@@ -272,6 +290,7 @@ mv -f "$WORK/$APK_NAME" "$OUT/$APK_NAME"
 cp -f "$WORK/SHA256SUMS" "$OUT/SHA256SUMS"
 mv -f "$WORK/manifest.json" "$OUT/manifest.json"
 mv -f "$WORK/index.html" "$OUT/index.html"
+[[ -f "$WORK/latest.json" ]] && mv -f "$WORK/latest.json" "$OUT/latest.json"
 rm -rf "$OUT/site" && mv "$WORK/page/site" "$OUT/site"
 for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe "$OUT"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
@@ -293,6 +312,7 @@ fi
 TS="$(date +%Y%m%d-%H%M%S)"
 STAGE="$REMOTE_DIR/.staging-$TS"
 UPLOAD_FILES="$APK_NAME manifest.json index.html site SHA256SUMS"
+[[ -f "$OUT/latest.json" ]] && UPLOAD_FILES="$UPLOAD_FILES latest.json"
 [[ -n "$WIN_SRC" ]] && UPLOAD_FILES="$WIN_NAME $UPLOAD_FILES"
 [[ -n "$EXT_SRC" ]] && UPLOAD_FILES="$EXT_NAME $UPLOAD_FILES"
 log "上传到 $STAGE"
@@ -346,6 +366,12 @@ chmod 644 manifest.json index.html
 mv -f manifest.json "$DIR/manifest.json"
 mv -f index.html "$DIR/index.html"
 say "已切换 manifest.json 与 index.html"
+# Windows 自动更新信息：安装包已经就位后再切换
+if [[ -f latest.json ]]; then
+  chmod 644 latest.json
+  mv -f latest.json "$DIR/latest.json"
+  say "已切换 latest.json"
+fi
 # 官网整目录替换：先把新目录放到旁边，再两次重命名（以 . 开头的目录服务端不提供）
 find site -type d -exec chmod 755 {} + && find site -type f -exec chmod 644 {} +
 rm -rf -- "$DIR/.site-new" "$DIR/.site-old"
