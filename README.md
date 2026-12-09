@@ -98,7 +98,7 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
 
 ## 客户端
 
-发布页：<https://www.niuwancheng.cn/note/download/>。页面按访问设备把对应的安装包放在第一位，电脑版 Chrome、Edge 访问时同时高亮浏览器扩展；每张卡片列出大小、SHA-256 和安装步骤。安装包和扩展 zip 同时发到 GitHub Releases（<https://github.com/walt7870/note/releases>，私有仓库，需要访问权限）。
+发布页：<https://www.niuwancheng.cn/note/download/>。页面按访问设备把对应的安装包放在第一位，电脑版 Chrome、Edge 访问时同时高亮浏览器扩展；每张卡片列出大小、SHA-256 和安装步骤。安装包和扩展 zip 同时发到 GitHub Releases（<https://github.com/walt7870/note/releases>）。
 
 | 平台 | 安装包 | 系统要求 |
 |---|---|---|

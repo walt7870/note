@@ -140,7 +140,7 @@ API 令牌放在 `~/.config/note/config.json`（权限 600，也可用环境变�
 2. **部署**：放在 `s jd` 登录的服务器上。服务端为 Rust 静态二进制，由 systemd 运行，只监听 `127.0.0.1:18940`；版本放 `/opt/note/releases`，`/opt/note/current` 指向当前版本；数据放 `/var/lib/note`；openresty 在 `www.niuwancheng.cn` 下 include `/etc/note/openresty-location.conf`，访问路径为 `/note/`。
 3. **先人工整理，不自动分类**：服务端预留 `Classifier` 接口和 `/notes/:id/classify`，支持 OpenAI、Anthropic、Gemini 和 OpenAI 兼容的三方中转。默认不启用，拿到 API Key 后再配置。
 4. **不急于上线**：质量优先，验收完成后再部署。
-5. **仓库**：在 `tools/note` 建 git 仓库，用 GitHub 私有仓库托管。
+5. **仓库**：在 `tools/note` 建 git 仓库，托管在 GitHub（起初为私有仓库，之后以 AGPL-3.0 公开）。
 6. **多用户**（2026-12-07 修正：此前「按单人使用设计」是规划时的假设，未经用户确认）：邮箱 + 密码登录，凭邀请码注册，邮箱验证与找回密码；数据按用户隔离，管理员管理邀请、用户和站点模板。接口见 `docs/API.md`「多用户与账号」。
 
 ## 10. 代码结构
