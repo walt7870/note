@@ -106,12 +106,20 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 安卓壳注册 Capacitor 插件 `ShareReceiver`：
 
 ```ts
-interface SharedItem { text?: string; subject?: string; files: { path: string; mime: string; name: string }[] }
+interface SharedItem {
+  text?: string; subject?: string; files: { path: string; mime: string; name: string }[];
+  via?: 'drop' | 'select';   // 缺省为系统分享；drop = 分屏/小窗拖放进来；select = 选中文字后的「存到笔记」
+}
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedItem[] }>;   // 冷启动时取出待处理分享，取出即清空
   addListener(event: 'shareReceived', cb: (item: SharedItem) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'dropState', cb: (s: { active: boolean; over: boolean }) => void): Promise<PluginListenerHandle>;  // 0.3.0 起
 }
 ```
+
+- 三个入口走同一条投递路径：系统分享（`ACTION_SEND`/`SEND_MULTIPLE`）、选中文字菜单（`ACTION_PROCESS_TEXT`，只读，不回写来源应用）、拖放（WebView 的 `OnDragListener`，整个窗口都是落点，用 `Activity.requestDragAndDropPermissions` 读来源应用的 `content://`，复制完即释放）。
+- 拖放只在两个应用同时可见（分屏、小窗）时可用；vivo「拖放直达」顶部的应用图标行是系统与合作方白名单，第三方应用无法加入。
+- 单张图片上限 20 MB，最多 9 张。`dropState` 用于显示「松手保存到笔记」覆盖层。
 
 - `files[].path` 为应用缓存目录中的文件路径，Web 层用 `Capacitor.convertFileSrc(path)` 读取后上传到 `/attachments`。
 - Web 收到分享后进入「分享接收」页 `#/share`，用户确认后调用 `POST /share`（图片随后上传并关联）。

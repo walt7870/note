@@ -38,7 +38,7 @@ public class ShareReceiverInstrumentedTest {
     public void sendMultiple_limitsCountAndSize() {
         ArrayList<Uri> uris = new ArrayList<>();
         uris.add(FakeImageProvider.uri(2048, "first.png"));
-        uris.add(FakeImageProvider.uri(11L * 1024 * 1024, "too-big.png")); // 超过 10MB，应被丢弃
+        uris.add(FakeImageProvider.uri(21L * 1024 * 1024, "too-big.png")); // 超过 20MB，应被丢弃
         for (int i = 2; i <= 12; i++) uris.add(FakeImageProvider.uri(1024 + i, "img-" + i + ".png"));
 
         Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE)
@@ -52,7 +52,7 @@ public class ShareReceiverInstrumentedTest {
         File[] files = waitForFiles(9, 15000);
         assertEquals("最多 9 张", 9, files.length);
         for (File f : files) {
-            assertTrue("单个不超过 10MB", f.length() <= 10L * 1024 * 1024);
+            assertTrue("单个不超过 20MB", f.length() <= 20L * 1024 * 1024);
             assertTrue("内容非空", f.length() > 1000);
         }
     }

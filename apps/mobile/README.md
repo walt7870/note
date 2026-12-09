@@ -79,21 +79,30 @@ interface ShareReceiverPlugin {
 |---|---|
 | `ACTION_SEND` | `text/*`、`image/*` |
 | `ACTION_SEND_MULTIPLE` | `image/*` |
+| `ACTION_PROCESS_TEXT` | `text/plain` |
 
-分享菜单里显示为「存到笔记」。
+分享菜单、以及任意应用里选中文字后的浮动菜单都显示为「存到笔记」。选中文字只读取 `EXTRA_PROCESS_TEXT`，不回写结果，来源应用的文字不会被改动；投递时带 `via: "select"`。
+
+### 拖放（分屏 / 小窗）
+
+`MainActivity` 给 WebView 挂 `OnDragListener`，转给插件的 `onDrag`：
+- 拖动内容含 `text/*`、`image/*` 或 `text/uri-list` 时接收，整个窗口都是落点；拖动过程用 `dropState` 事件通知 Web 显示「松手保存到笔记」。
+- 松手时用 `Activity.requestDragAndDropPermissions` 取得临时读取授权，文字（含 HTML 转纯文本）和图片按分享同样的规则处理，复制完释放授权；投递时带 `via: "drop"`，进入同一个确认页。
+- 代价：拖进正在编辑的正文不会插在光标处，而是进确认页。
+- 限制：只有两个应用同时可见（分屏、小窗）才能拖到；vivo「拖放直达」顶部的应用图标行是系统和合作方白名单，第三方应用进不去。
 
 解析：`EXTRA_TEXT`、`EXTRA_SUBJECT`（用 `getCharSequenceExtra`，兼容传 Spanned 的 app）；`EXTRA_STREAM` 单个或列表，没有时回退读 `ClipData`。
 
 图片复制规则：
 - 只接受 `content://`；`file://` 和指向本应用自己 ContentProvider 的地址一律忽略（防止把应用私有文件当分享读出）。
-- 只复制 `image/*`；单个超过 10 MB 的丢弃（边读边计数，不信任来源报的大小），最多 9 张，多出的忽略。
+- 只复制 `image/*`；单个超过 20 MB 的丢弃（边读边计数，不信任来源报的大小），最多 9 张，多出的忽略。
 - 目标文件名由壳生成，不用来源文件名。
 - 复制在后台单线程里做，不阻塞界面；`cache/shared` 里超过 24 小时的文件在插件加载时清理。Web 上传成功后不需要手动删除。
 - 文字、标题、图片都没有的分享直接忽略。被忽略的原因只写 logcat（标签 `ShareReceiver`），不进契约字段。
 
 ### 投递规则（不重复、不丢）
 
-1. 冷启动和运行中（`onNewIntent`）都走插件的 `handleOnNewIntent`，只处理 SEND / SEND_MULTIPLE。
+1. 冷启动和运行中（`onNewIntent`）都走插件的 `handleOnNewIntent`，只处理 SEND / SEND_MULTIPLE / PROCESS_TEXT（拖放不经过 intent，直接走第 2 步）。
 2. 处理完后，在 Capacitor 插件线程判断：Web 已注册 `shareReceived` 监听就推送事件；否则放进待处理队列。一条分享只走其中一条路。
 3. `getPending()` 会等正在复制的分享处理完再返回，返回后清空队列。
 4. 同一个 intent 处理后打上标记；Activity 重建（`savedInstanceState != null`）或从最近任务重新打开（`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`）时，不会再次投递当初的分享。

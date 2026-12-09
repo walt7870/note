@@ -4,7 +4,7 @@ import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
 import { UpdateBanner } from './components/UpdateBanner';
-import { startShareBridge, useShares } from './lib/bridge';
+import { startShareBridge, useDropState, useShares } from './lib/bridge';
 import { bumpNotes, refreshAll, useData } from './lib/data';
 import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
 import { href, navigate, useRoute, type Route } from './lib/router';
@@ -185,6 +185,22 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
         {page}
       </main>
       <BottomNav section={section} />
+      <DropOverlay />
+    </div>
+  );
+}
+
+/** 安卓壳里从其他应用拖内容过来时覆盖整个窗口，提示松手即可保存。 */
+function DropOverlay() {
+  const { active, over } = useDropState();
+  if (!active) return null;
+  return (
+    <div className={`drop-overlay ${over ? 'is-over' : ''}`} aria-live="polite">
+      <div className="drop-card">
+        <Inbox size={28} aria-hidden />
+        <p className="drop-t">{over ? '松手保存到笔记' : '拖到这里保存到笔记'}</p>
+        <p className="drop-d">文字、链接、图片都可以，保存前还能改标题和位置</p>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 package cn.niuwancheng.note;
 
+import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.pm.ProviderInfo;
@@ -10,6 +12,9 @@ import android.os.Build;
 import android.os.Parcelable;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
+import android.view.DragAndDropPermissions;
+import android.view.DragEvent;
+import android.view.View;
 import android.webkit.MimeTypeMap;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -38,7 +43,11 @@ import java.util.concurrent.Executors;
  * interface SharedItem { text?: string; subject?: string; files: { path: string; mime: string; name: string }[] }
  * getPending(): Promise<{ items: SharedItem[] }>   // 取出即清空
  * addListener('shareReceived', cb)                 // 运行中收到的分享
+ * addListener('dropState', cb)                     // 拖放过程：{ active, over }，用于显示「松手保存」
  * </pre>
+ *
+ * <p>拖放：分屏或小窗时，从其他应用拖进来的文字、链接、图片（vivo 超级拖放、系统拖放）
+ * 与分享走同一条投递路径，SharedItem 额外带 {@code via: "drop"}。</p>
  *
  * 投递规则：每条分享先在后台单线程里处理（图片复制到缓存），再切到 Capacitor 插件线程
  * （addListener / getPending 也在该线程执行）判断：Web 已注册 shareReceived 监听则推送事件，
@@ -53,7 +62,8 @@ public class ShareReceiverPlugin extends Plugin {
     private static final String TAG = "ShareReceiver";
     private static final String EVENT = "shareReceived";
     private static final String CACHE_DIR = "shared";
-    private static final long MAX_FILE_BYTES = 10L * 1024 * 1024;
+    private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
+    private static final String DROP_EVENT = "dropState";
     private static final int MAX_FILES = 9;
     private static final long CACHE_TTL_MS = 24L * 60 * 60 * 1000;
 
@@ -77,32 +87,133 @@ public class ShareReceiverPlugin extends Plugin {
     protected void handleOnNewIntent(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        boolean processText = Intent.ACTION_PROCESS_TEXT.equals(action);
+        if (!processText && !Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
         if (intent.getBooleanExtra(EXTRA_HANDLED, false)) return;
         // 标记已处理：同一进程内 Activity 重建时不会再次投递同一条分享
         intent.putExtra(EXTRA_HANDLED, true);
+
+        if (processText) {
+            // 选中文字 →「存到笔记」：只取文字，不回写（不调用 setResult），来源应用的选区保持不变
+            final String selected = charSequenceExtra(intent, Intent.EXTRA_PROCESS_TEXT);
+            worker.execute(() -> {
+                JSObject item = buildItem(selected, null, null, new ArrayList<>());
+                if (item != null) item.put("via", "select");
+                deliver(item);
+            });
+            return;
+        }
 
         final String text = charSequenceExtra(intent, Intent.EXTRA_TEXT);
         final String subject = charSequenceExtra(intent, Intent.EXTRA_SUBJECT);
         final String type = intent.getType();
         final List<Uri> uris = collectStreams(intent, action);
 
-        worker.execute(() -> {
-            JSObject item = buildItem(text, subject, type, uris);
-            if (item == null) {
-                Logger.info(TAG, "分享内容为空，已忽略");
-                return;
+        worker.execute(() -> deliver(buildItem(text, subject, type, uris)));
+    }
+
+    /** 在后台线程调用：推给 Web，Web 还没监听时放进待处理队列。 */
+    private void deliver(JSObject item) {
+        if (item == null) {
+            Logger.info(TAG, "内容为空，已忽略");
+            return;
+        }
+        getBridge().execute(() -> {
+            if (hasListeners(EVENT)) {
+                notifyListeners(EVENT, item);
+                Logger.info(TAG, "已推送 shareReceived");
+            } else {
+                pending.add(item);
+                Logger.info(TAG, "Web 尚未监听，已放入待处理队列，当前 " + pending.size() + " 条");
             }
-            getBridge().execute(() -> {
-                if (hasListeners(EVENT)) {
-                    notifyListeners(EVENT, item);
-                    Logger.info(TAG, "已推送 shareReceived");
-                } else {
-                    pending.add(item);
-                    Logger.info(TAG, "Web 尚未监听，已放入待处理队列，当前 " + pending.size() + " 条");
-                }
-            });
         });
+    }
+
+    // ---- 拖放 ----
+
+    /** 拖动的内容里有我们能收的类型：文字（含网页、链接）或任意 URI（复制时再筛图片）。 */
+    private static boolean acceptable(ClipDescription d) {
+        if (d == null) return false;
+        return d.hasMimeType("text/*") || d.hasMimeType("image/*") || d.hasMimeType(ClipDescription.MIMETYPE_TEXT_URILIST);
+    }
+
+    private void dropState(boolean active, boolean over) {
+        JSObject s = new JSObject();
+        s.put("active", active);
+        s.put("over", over);
+        notifyListeners(DROP_EVENT, s);
+    }
+
+    /**
+     * 由 MainActivity 挂到 WebView 上的拖放监听调用（主线程）。整个窗口都是落点：
+     * 拖进来的内容统一交给 Web 的「保存分享」确认页，不直接插进正在编辑的正文。
+     */
+    boolean onDrag(View view, DragEvent event) {
+        switch (event.getAction()) {
+            case DragEvent.ACTION_DRAG_STARTED:
+                if (!acceptable(event.getClipDescription())) return false;
+                dropState(true, false);
+                return true;
+            case DragEvent.ACTION_DRAG_ENTERED:
+                dropState(true, true);
+                return true;
+            case DragEvent.ACTION_DRAG_LOCATION:
+                return true;
+            case DragEvent.ACTION_DRAG_EXITED:
+                dropState(true, false);
+                return true;
+            case DragEvent.ACTION_DRAG_ENDED:
+                dropState(false, false);
+                return true;
+            case DragEvent.ACTION_DROP:
+                dropState(false, false);
+                return acceptDrop(event);
+            default:
+                return false;
+        }
+    }
+
+    private boolean acceptDrop(DragEvent event) {
+        ClipData clip = event.getClipData();
+        if (clip == null || clip.getItemCount() == 0) return false;
+        Activity activity = getActivity();
+        // 读其他应用的 content:// 需要这次拖放的临时授权；复制完再释放
+        final DragAndDropPermissions perms = activity != null ? activity.requestDragAndDropPermissions(event) : null;
+
+        StringBuilder text = new StringBuilder();
+        List<Uri> uris = new ArrayList<>();
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            ClipData.Item it = clip.getItemAt(i);
+            if (it.getUri() != null) {
+                uris.add(it.getUri());
+                continue;
+            }
+            CharSequence t = it.getText();
+            if (t == null && it.getHtmlText() != null) t = it.coerceToText(getContext());
+            if (t == null && it.getIntent() != null) t = it.getIntent().getDataString();
+            if (t != null && t.toString().trim().length() > 0) {
+                if (text.length() > 0) text.append('\n');
+                text.append(t.toString().trim());
+            }
+        }
+        ClipDescription d = clip.getDescription();
+        String label = d != null && d.getLabel() != null ? d.getLabel().toString().trim() : null;
+        final String body = text.length() > 0 ? text.toString() : null;
+        // 来源应用给的标签有时就是正文本身，和正文一样时不当标题
+        final String subject = label != null && !label.isEmpty() && !label.equals(body) && label.length() <= 120 ? label : null;
+        final String type = d != null && d.getMimeTypeCount() == 1 ? d.getMimeType(0) : null;
+
+        worker.execute(() -> {
+            JSObject item;
+            try {
+                item = buildItem(body, subject, type, uris);
+            } finally {
+                if (perms != null) perms.release();
+            }
+            if (item != null) item.put("via", "drop");
+            deliver(item);
+        });
+        return body != null || !uris.isEmpty();
     }
 
     @PluginMethod
@@ -236,7 +347,7 @@ public class ShareReceiverPlugin extends Plugin {
             while ((n = in.read(buf)) != -1) {
                 total += n;
                 if (total > MAX_FILE_BYTES) {
-                    Logger.warn(TAG, "图片超过 10MB，已忽略：" + name);
+                    Logger.warn(TAG, "图片超过 20MB，已忽略：" + name);
                     break;
                 }
                 out.write(buf, 0, n);

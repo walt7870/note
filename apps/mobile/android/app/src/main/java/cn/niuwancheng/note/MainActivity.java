@@ -24,6 +24,15 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
+        // 分屏 / 小窗时从其他应用拖进来（vivo 超级拖放等）：整个窗口都是落点，交给 ShareReceiver
+        WebView web = bridge != null ? bridge.getWebView() : null;
+        if (web != null) {
+            web.setOnDragListener((v, event) -> {
+                com.getcapacitor.PluginHandle h = bridge.getPlugin("ShareReceiver");
+                return h != null && ((ShareReceiverPlugin) h.getInstance()).onDrag(v, event);
+            });
+        }
+
         // 返回键：WebView 有历史就后退，否则退出。
         // 注意：没有用户手势的脚本跳转（如收到分享后自动改 hash）在 WebView 113 上实测不会留下可后退的记录
         getOnBackPressedDispatcher().addCallback(

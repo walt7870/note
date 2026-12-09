@@ -1204,3 +1204,11 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
   .row-thumb { width: 60px; height: 60px; }
 }
+
+/* 安卓壳：从其他应用拖内容进来 */
+.drop-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: var(--scrim); pointer-events: none; }
+.drop-card { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(360px, 100%); padding: 28px 20px; border: 2px dashed var(--line-strong); border-radius: var(--r-xl); background: var(--surface); color: var(--text-2); text-align: center; box-shadow: var(--shadow-pop); transition: border-color var(--fast) var(--ease), transform var(--fast) var(--ease); }
+.drop-overlay.is-over .drop-card { border-color: var(--accent); color: var(--accent-ink); transform: scale(1.03); }
+.drop-t { margin: 0; font-size: var(--fs-l, 18px); font-weight: 600; color: var(--text); }
+.drop-d { margin: 0; font-size: var(--fs-s); }
+@media (prefers-reduced-motion: reduce) { .drop-overlay.is-over .drop-card { transform: none; } }

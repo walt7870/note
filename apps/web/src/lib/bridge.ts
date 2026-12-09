@@ -12,10 +12,17 @@ export interface SharedItem {
   text?: string;
   subject?: string;
   files: SharedFile[];
+  /** 来源：系统分享（缺省）、分屏/小窗拖放、选中文字后的「存到笔记」 */
+  via?: 'share' | 'drop' | 'select';
+}
+export interface DropState {
+  active: boolean;
+  over: boolean;
 }
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedItem[] }>;
   addListener(event: 'shareReceived', cb: (item: SharedItem) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'dropState', cb: (s: DropState) => void): Promise<PluginListenerHandle>;
 }
 
 const ShareReceiver = registerPlugin<ShareReceiverPlugin>('ShareReceiver');
@@ -45,7 +52,7 @@ function save() {
 
 export function addShares(list: SharedItem[]) {
   if (!list.length) return;
-  items = [...items, ...list.map((i) => ({ text: i.text, subject: i.subject, files: i.files ?? [], key: uuid(), received_at: new Date().toISOString() }))];
+  items = [...items, ...list.map((i) => ({ text: i.text, subject: i.subject, files: i.files ?? [], via: i.via, key: uuid(), received_at: new Date().toISOString() }))];
   save();
 }
 
@@ -77,6 +84,19 @@ export function deviceName(): string {
   return p === 'web' ? 'web' : p;
 }
 
+// 拖放状态：只在安卓壳里由原生拖放监听推送，用于显示「松手保存到笔记」
+let drop: DropState = { active: false, over: false };
+const dropListeners = new Set<() => void>();
+export function useDropState(): DropState {
+  return useSyncExternalStore(
+    (cb) => {
+      dropListeners.add(cb);
+      return () => dropListeners.delete(cb);
+    },
+    () => drop,
+  );
+}
+
 let started = false;
 /** 在应用根部调用一次：冷启动取出待处理分享，运行中监听新分享。 */
 export async function startShareBridge(onArrive: () => void) {
@@ -86,6 +106,11 @@ export async function startShareBridge(onArrive: () => void) {
     await ShareReceiver.addListener('shareReceived', (item) => {
       addShares([item]);
       onArrive();
+    });
+    // 旧版壳没有这个事件：注册不会报错，只是永远收不到
+    await ShareReceiver.addListener('dropState', (s) => {
+      drop = { active: !!s.active, over: !!s.over };
+      dropListeners.forEach((l) => l());
     });
     const { items: pending } = await ShareReceiver.getPending();
     if (pending?.length) {
