@@ -1213,6 +1213,15 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .drop-t { margin: 0; font-size: var(--fs-l, 18px); font-weight: 600; color: var(--text); }
 .drop-d { margin: 0; font-size: var(--fs-s); }
 @media (prefers-reduced-motion: reduce) { .drop-overlay.is-over .drop-card { transform: none; } }
+.share-mode { margin: 0 0 16px; }
+.share-files { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--r-l); }
+.share-files li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: var(--fs-s); }
+.share-files li + li { border-top: 1px solid var(--line); }
+.share-files li > svg { flex: none; color: var(--text-3); }
+.share-files .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-files .muted { flex: none; font-size: var(--fs-xs); }
+.share-files li.is-bad .muted { color: var(--danger); }
+.receiving-pill { position: fixed; z-index: 91; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-size: var(--fs-s); box-shadow: var(--shadow-pop); pointer-events: none; }
 
 /* ================= 文件 ================= */
 .show-compact-block { display: none; }
@@ -1230,7 +1239,10 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .files-search .input { width: 100%; padding-left: 30px; }
 .files-search-ic { position: absolute; left: 10px; color: var(--text-3); pointer-events: none; }
 
-.file-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; margin: 0 0 20px; padding: 0; list-style: none; }
+/* 不用 overflow: hidden 裁圆角：行内的「⋯」菜单会被裁掉（文件少时尤其明显），改为首尾行自己带圆角 */
+.file-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); margin: 0 0 20px; padding: 0; list-style: none; }
+.file-row:first-child .file-main { border-top-left-radius: calc(var(--r-l) - 1px); }
+.file-row:last-child .file-main { border-bottom-left-radius: calc(var(--r-l) - 1px); }
 .file-row { position: relative; display: flex; align-items: center; gap: 8px; padding-right: 8px; }
 .file-row + .file-row { border-top: 1px solid var(--line); }
 .file-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
@@ -1259,6 +1271,9 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .upload-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--text-3); font-size: var(--fs-xs); }
 .upload-meta .text-danger { display: inline-flex; align-items: center; gap: 4px; }
 .upload-item .file-bar { grid-area: bar; }
+.send-progress { display: grid; gap: 8px; }
+.send-progress p { margin: 0; }
+.send-progress .file-bar { height: 6px; }
 .upload-actions { grid-area: actions; display: flex; align-items: center; gap: 4px; }
 
 .files-foot { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }

@@ -121,12 +121,15 @@ React + Vite，路由用 hash（`#/space/:id` 等），这样同一份产物可�
 
 ### 4.2 安卓壳
 
-Capacitor 加载内置的 Web 产物（页面来源 `https://localhost`），接口请求发往线上服务。原生部分是两个插件：
+Capacitor 加载内置的 Web 产物（页面来源 `https://localhost`），接口请求发往线上服务。原生部分是三个插件：
 
 | 插件 | 能力 |
 |---|---|
-| `ShareReceiver` | 接收系统分享（`ACTION_SEND` / `SEND_MULTIPLE`）、选中文字菜单「存到笔记」（`ACTION_PROCESS_TEXT`）、分屏或小窗里拖进来的文字和图片（WebView 的拖放监听）；冷启动时排队，运行中推事件，Web 在 `#/share` 确认后保存 |
+| `ShareReceiver` | 接收系统分享（`ACTION_SEND` / `SEND_MULTIPLE`）、「用其他应用打开」（`ACTION_VIEW`，0.5.0 起）、选中文字菜单「存到笔记」（`ACTION_PROCESS_TEXT`）、分屏或小窗里拖进来的文字和图片（WebView 的拖放监听）；冷启动时排队，运行中推事件，Web 在 `#/share` 确认后保存：文字和图片存成笔记，其他文件存进「文件」 |
+| `FileShare` | 0.5.0 起：把「文件」里的文件下载到缓存，经 FileProvider 打开系统分享面板，发给微信等应用 |
 | `AppUpdate` | 界面包热更新、APK 一键下载安装，见第 6 节 |
+
+新插件只在新 APK 里有，Web 用 `Capacitor.isPluginAvailable` 判断是否显示对应入口，界面包仍能推给旧壳（`min_shell_api` 不变）；只有界面离不开新原生能力时才调高 `min_shell_api`。
 
 vivo「拖放直达」顶部那一排目标应用是系统与合作方的白名单，第三方应用无法加入，所以用选中文字菜单和分屏拖放作为替代入口。
 

@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
         // 插件必须在 super.onCreate 之前注册：Bridge 在其中创建，并立即把启动 intent 交给插件
         registerPlugin(ShareReceiverPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(FileSharePlugin.class);
         // 决定这次用哪个界面（安装包自带 / 已下载的新界面包 / 试用失败回滚），必须在 Bridge 读取 serverBasePath 之前
         AppUpdatePlugin.prepare(this);
 

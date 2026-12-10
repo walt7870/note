@@ -56,12 +56,17 @@ export function onUploadDone(fn: (t: UploadTask) => void): () => void {
   return () => doneListeners.delete(fn);
 }
 
-export function enqueueUploads(files: File[], parentId: string | null, folderName: string) {
+/** 加入上传队列，返回各文件对应的任务 key（与 files 顺序一致）。 */
+export function enqueueUploads(files: File[], parentId: string | null, folderName: string): string[] {
+  const keys: string[] = [];
   for (const file of files) {
-    tasks.push({ key: `u${++seq}`, file, name: file.name || '未命名', parentId, folderName, sent: 0, state: 'queued' });
+    const key = `u${++seq}`;
+    keys.push(key);
+    tasks.push({ key, file, name: file.name || '未命名', parentId, folderName, sent: 0, state: 'queued' });
   }
   emit();
   pump();
+  return keys;
 }
 
 export function retryUpload(key: string) {

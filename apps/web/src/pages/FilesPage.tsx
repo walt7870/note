@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle, ArrowRightLeft, ChevronRight, Copy, Download, Eye, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet,
-  FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Trash2, Upload, X,
+  FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Send, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
 import type { FileItem, FileList, FileText as FileTextData } from '../api/types';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
+import { FolderBrowser, useFolderListing } from '../components/FolderBrowser';
 import { Menu, type MenuItem } from '../components/Menu';
 import { EmptyState, ListSkeleton, ListState, PaneHeader } from '../components/Split';
 import { useToast } from '../components/Toast';
@@ -14,6 +15,7 @@ import { fullTime, relTime } from '../lib/format';
 import {
   cancelUpload, clearFinishedUploads, enqueueUploads, fileGroup, hostOf, onUploadDone, openFileUrl, retryUpload, useUploads, type UploadTask,
 } from '../lib/files';
+import { canShareFiles, cancelShare, shareCancelled, shareFile } from '../lib/fileShare';
 import { formatBytes } from '../lib/images';
 import { href, navigate, type Route } from '../lib/router';
 
@@ -50,6 +52,7 @@ export function FilesPage({ route }: { route: Route }) {
   const [busy, setBusy] = useState(false);
   const [dialogErr, setDialogErr] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [sending, setSending] = useState<SendState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const uploads = useUploads();
@@ -147,9 +150,26 @@ export function FilesPage({ route }: { route: Route }) {
     }
   };
 
+  // 发给其他应用（安卓 0.5.0 起）：壳先下载到手机，再打开系统分享面板
+  const send = async (f: FileItem) => {
+    if (sending?.phase === 'downloading') return;
+    setSending({ item: f, phase: 'downloading', received: 0, total: f.size ?? 0 });
+    try {
+      await shareFile(f, (received, total) =>
+        setSending((s) => (s && s.item.id === f.id && s.phase === 'downloading' ? { ...s, received, total: total || s.total } : s)),
+      );
+      setSending(null);
+    } catch (e) {
+      if (shareCancelled(e)) setSending(null);
+      else setSending({ item: f, phase: 'error', received: 0, total: 0, error: errorMessage(e) });
+    }
+  };
+  const canSend = canShareFiles();
+
   const menuFor = (f: FileItem): (MenuItem | false)[] => [
     f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: '预览', icon: <Eye size={16} />, run: () => open(f) },
     f.kind === 'file' && f.status === 'ready' && { label: '下载', icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
+    canSend && f.kind === 'file' && f.status === 'ready' && { label: '发送到…', icon: <Send size={16} />, run: () => void send(f) },
     f.kind === 'file' && f.status === 'ready' && { label: '复制下载链接', icon: <Copy size={16} />, run: () => void copyLink(f) },
     f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: '重新转存', icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
     f.status !== 'importing' && { label: '改名', icon: <Pencil size={16} />, run: () => setDialog({ kind: 'rename', item: f }) },
@@ -406,7 +426,24 @@ export function FilesPage({ route }: { route: Route }) {
           void load();
         }}
       />
-      <PreviewDialog item={dialog?.kind === 'preview' ? dialog.item : null} onClose={() => setDialog(null)} />
+      <PreviewDialog
+        item={dialog?.kind === 'preview' ? dialog.item : null}
+        onClose={() => setDialog(null)}
+        onSend={
+          canSend
+            ? (f) => {
+                setDialog(null);
+                void send(f);
+              }
+            : undefined
+        }
+      />
+      <SendDialog
+        state={sending}
+        onCancel={() => void cancelShare()}
+        onRetry={() => sending && void send(sending.item)}
+        onClose={() => setSending(null)}
+      />
     </div>
   );
 }
@@ -634,29 +671,16 @@ function ImportDialog({
 /** 选择目标文件夹：逐级浏览，只列文件夹。 */
 function MoveDialog({ item, onClose, onMoved }: { item: FileItem | null; onClose: () => void; onMoved: (dest: string) => void }) {
   const [at, setAt] = useState<string | null>(null);
-  const [list, setList] = useState<FileList | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (item) setAt(null);
+    if (item) {
+      setAt(null);
+      setErr(null);
+    }
   }, [item]);
-  useEffect(() => {
-    if (!item) return;
-    let live = true;
-    setList(null);
-    setErr(null);
-    api
-      .listFiles({ parent_id: at })
-      .then((r) => live && setList(r))
-      .catch((e) => live && setErr(errorMessage(e)));
-    return () => {
-      live = false;
-    };
-  }, [item, at]);
-  const folders = useMemo(() => list?.items.filter((f) => f.kind === 'folder' && f.id !== item?.id) ?? [], [list, item]);
-  // 切换文件夹后、新列表回来之前，不显示上一层的名称
-  const ready = !!list && (list.folder ?? null) === at;
-  const destName = ready && list.path.length ? list.path[list.path.length - 1].name : '全部文件';
+  const listing = useFolderListing(at, !!item);
+  const { ready, destName } = listing;
   const same = item && (item.parent_id ?? null) === at;
   const move = async () => {
     if (!item || busy) return;
@@ -688,34 +712,7 @@ function MoveDialog({ item, onClose, onMoved }: { item: FileItem | null; onClose
         </>
       }
     >
-      <nav className="fcrumbs fcrumbs-sm" aria-label="目标位置">
-        <button className={`fcrumb ${at === null ? 'is-on' : ''}`} onClick={() => setAt(null)}>
-          全部文件
-        </button>
-        {list?.path.map((p) => (
-          <span key={p.id} className="fcrumb-wrap">
-            <ChevronRight size={14} aria-hidden className="fcrumb-sep" />
-            <button className={`fcrumb ${p.id === at ? 'is-on' : ''}`} onClick={() => setAt(p.id)}>
-              {p.name}
-            </button>
-          </span>
-        ))}
-      </nav>
-      {!list && !err && <ListSkeleton rows={3} />}
-      {list && folders.length === 0 && <p className="muted move-empty">这里没有子文件夹</p>}
-      {folders.length > 0 && (
-        <ul className="move-folders">
-          {folders.map((f) => (
-            <li key={f.id}>
-              <button className="move-folder" onClick={() => setAt(f.id)}>
-                <Folder size={16} aria-hidden />
-                <span className="file-name">{f.name}</span>
-                <ChevronRight size={15} aria-hidden className="card-chev" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <FolderBrowser at={at} onAt={setAt} listing={listing} exclude={item?.id} />
       {err && (
         <p className="field-error" role="alert">
           <AlertCircle size={15} aria-hidden />
@@ -726,7 +723,64 @@ function MoveDialog({ item, onClose, onMoved }: { item: FileItem | null; onClose
   );
 }
 
-function PreviewDialog({ item, onClose }: { item: FileItem | null; onClose: () => void }) {
+interface SendState {
+  item: FileItem;
+  phase: 'downloading' | 'error';
+  received: number;
+  total: number;
+  error?: string;
+}
+
+/** 发送前的下载进度。下载完系统分享面板会盖在上面，这个对话框随即关闭。 */
+function SendDialog({ state, onCancel, onRetry, onClose }: { state: SendState | null; onCancel: () => void; onRetry: () => void; onClose: () => void }) {
+  const downloading = state?.phase === 'downloading';
+  const pct = state && state.total > 0 ? Math.min(100, Math.round((state.received / state.total) * 100)) : null;
+  return (
+    <Dialog
+      open={!!state}
+      title={state ? `发送「${state.item.name}」` : '发送'}
+      onClose={() => (downloading ? onCancel() : onClose())}
+      footer={
+        downloading ? (
+          <button className="btn" onClick={onCancel}>
+            取消
+          </button>
+        ) : (
+          <>
+            <button className="btn" onClick={onClose}>
+              关闭
+            </button>
+            <button className="btn btn-primary" onClick={onRetry}>
+              <RefreshCw size={15} aria-hidden />
+              重试
+            </button>
+          </>
+        )
+      }
+    >
+      {downloading ? (
+        <div className="send-progress" role="status" aria-live="polite">
+          <p>先下载到手机，完成后选择要发给的应用（如微信）。</p>
+          <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label="下载进度">
+            <span style={{ width: `${pct ?? 0}%` }} />
+          </span>
+          <p className="muted num">
+            {pct === null ? `已下载 ${formatBytes(state!.received)}` : `${formatBytes(state!.received)} / ${formatBytes(state!.total)} · ${pct}%`}
+          </p>
+        </div>
+      ) : (
+        state && (
+          <p className="field-error" role="alert">
+            <AlertCircle size={15} aria-hidden />
+            {state.error}
+          </p>
+        )
+      )}
+    </Dialog>
+  );
+}
+
+function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClose: () => void; onSend?: (f: FileItem) => void }) {
   const [text, setText] = useState<FileTextData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -756,6 +810,12 @@ function PreviewDialog({ item, onClose }: { item: FileItem | null; onClose: () =
             <button className="btn" onClick={onClose}>
               关闭
             </button>
+            {onSend && (
+              <button className="btn" onClick={() => onSend(item)}>
+                <Send size={15} aria-hidden />
+                发送
+              </button>
+            )}
             <button className="btn btn-primary" onClick={() => openFileUrl(item.download_url!, false)}>
               <Download size={15} aria-hidden />
               下载

@@ -1,13 +1,30 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ImageIcon, Link2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, File as FileIcon, FileImage, FolderInput, ImageIcon, Link2 } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Note } from '../api/types';
 import { LocationPicker, type Location } from '../components/LocationPicker';
 import { PaneHeader } from '../components/Split';
 import { TagInput } from '../components/TagInput';
-import { addShares, deviceName, fileSrc, hasShareBridge, removeShare, useShares, type PendingShare } from '../lib/bridge';
+import { FolderBrowser, useFolderListing } from '../components/FolderBrowser';
+import { EmptyState } from '../components/Split';
+import { useToast } from '../components/Toast';
+import {
+  addShares, deviceName, fileSrc, hasShareBridge, isImageFile, releaseSharedFiles, removeShare, skippedText, useShares, type PendingShare,
+} from '../lib/bridge';
 import { bumpNotes, useData } from '../lib/data';
-import { href } from '../lib/router';
+import { enqueueUploads, onUploadDone } from '../lib/files';
+import { formatBytes } from '../lib/images';
+import { href, navigate } from '../lib/router';
+import { Segmented } from './settings/parts';
+
+// 分享进来的文件上传完成后，删掉壳缓存里的副本
+const releaseAfterUpload = new Map<string, string>();
+onUploadDone((t) => {
+  const path = releaseAfterUpload.get(t.key);
+  if (!path) return;
+  releaseAfterUpload.delete(t.key);
+  releaseSharedFiles([path]);
+});
 
 type Step = { state: 'idle' } | { state: 'busy'; text: string } | { state: 'error'; text: string } | { state: 'done'; note: Note; where: string; warn?: string };
 
@@ -19,9 +36,9 @@ export function SharePage() {
   return (
     <div className="single-page">
       <div className="page-wrap share-wrap">
-        <PaneHeader title="保存分享" sub={shares.length > 1 ? `还有 ${shares.length - 1} 条待确认` : '把其他应用里的链接或文字存进笔记'} />
+        <PaneHeader title="保存分享" sub={shares.length > 1 ? `还有 ${shares.length - 1} 条待确认` : '把其他应用里的链接、文字或文件存进笔记'} />
         {current ? (
-          <ShareForm key={current.key} item={current} onDone={() => removeShare(current.key)} />
+          <ShareItem key={current.key} item={current} onDone={() => removeShare(current.key)} />
         ) : (
           <ManualShare native={native} />
         )}
@@ -58,6 +75,144 @@ function ManualShare({ native }: { native: boolean }) {
         下一步：确认内容
       </button>
     </div>
+  );
+}
+
+/**
+ * 一条分享：只有文字和图片时默认存成笔记（纯图片可改存到「文件」）；
+ * 有其他类型的文件（PDF、Word、压缩包……）时存进「文件」。
+ */
+function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void }) {
+  const hasOther = item.files.some((f) => !isImageFile(f));
+  const onlyImages = item.files.length > 0 && !hasOther && !item.text?.trim();
+  const [mode, setMode] = useState<'note' | 'files'>(hasOther ? 'files' : 'note');
+  const skipped = item.skipped ?? [];
+  // 放弃、或存成笔记（图片已上传）后，壳缓存里的副本就没用了；存到「文件」的等上传完再删
+  const finish = () => {
+    releaseSharedFiles(item.files.map((f) => f.path));
+    onDone();
+  };
+
+  if (!item.files.length && !item.text?.trim() && !item.subject?.trim()) {
+    return (
+      <EmptyState icon={<AlertCircle size={26} />} title="没有收到可保存的文件" desc={skipped.length ? skippedText(skipped) : '分享的内容是空的。'}>
+        <button className="btn btn-primary" onClick={finish}>
+          知道了
+        </button>
+      </EmptyState>
+    );
+  }
+  return (
+    <>
+      {skipped.length > 0 && (
+        <p className="banner banner-warn" role="alert">
+          <AlertCircle size={16} aria-hidden />
+          <span className="banner-text">有 {skipped.length} 个文件没有收下：{skippedText(skipped)}。</span>
+        </p>
+      )}
+      {onlyImages && (
+        <div className="share-mode">
+          <Segmented
+            label="保存方式"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'note', label: '存为笔记' },
+              { value: 'files', label: '存到文件' },
+            ]}
+          />
+        </div>
+      )}
+      {mode === 'files' ? <FileSaveForm item={item} onSaved={onDone} onDiscard={finish} /> : <ShareForm item={item} onDone={finish} />}
+    </>
+  );
+}
+
+/** 把分享进来的文件存进「文件」：选文件夹后交给上传队列，跳到该文件夹看进度。 */
+function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSaved: () => void; onDiscard: () => void }) {
+  const [at, setAt] = useState<string | null>(null);
+  const listing = useFolderListing(at, true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
+  const usage = listing.list?.usage;
+  const tooBig = (size?: number) => !!usage && size !== undefined && size > usage.max_file_bytes;
+  const ok = item.files.filter((f) => !tooBig(f.size));
+  const total = ok.reduce((n, f) => n + (f.size ?? 0), 0);
+  const overQuota = !!usage && usage.used_bytes + total > usage.quota_bytes;
+  const text = item.text?.trim();
+
+  const save = async () => {
+    if (busy || !ok.length) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const files: File[] = [];
+      for (const f of ok) {
+        const res = await fetch(fileSrc(f.path));
+        if (!res.ok) throw new Error(`读取「${f.name}」失败，请重新分享`);
+        files.push(new File([await res.blob()], f.name, { type: f.mime }));
+      }
+      const keys = enqueueUploads(files, at, listing.destName);
+      keys.forEach((k, i) => releaseAfterUpload.set(k, ok[i].path));
+      toast({ text: `已开始上传到「${listing.destName}」` });
+      onSaved();
+      navigate(at ? `/files/${at}` : '/files');
+    } catch (e) {
+      setErr(e instanceof Error && e.message.startsWith('读取') ? e.message : `读取文件失败：${errorMessage(e)}。请重新分享。`);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="share-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <div className="field">
+        <span className="field-label">文件 {item.files.length} 个</span>
+        <ul className="share-files">
+          {item.files.map((f) => (
+            <li key={f.path} className={tooBig(f.size) ? 'is-bad' : ''}>
+              {isImageFile(f) ? <FileImage size={18} aria-hidden /> : <FileIcon size={18} aria-hidden />}
+              <span className="file-name">{f.name}</span>
+              <span className="muted num">{tooBig(f.size) ? `超过单个上限 ${formatBytes(usage!.max_file_bytes)}` : f.size !== undefined ? formatBytes(f.size) : ''}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {text && <p className="hint">附带的文字不会保存：{text.length > 80 ? `${text.slice(0, 80)}…` : text}</p>}
+      <div className="field">
+        <span className="field-label">保存到</span>
+        <FolderBrowser at={at} onAt={setAt} listing={listing} />
+      </div>
+      {overQuota && (
+        <p className="banner banner-warn" role="alert">
+          <AlertCircle size={16} aria-hidden />
+          <span className="banner-text">
+            文件空间不够：已用 {formatBytes(usage!.used_bytes)} / {formatBytes(usage!.quota_bytes)}，这次要 {formatBytes(total)}。可以先删掉一些文件，或请管理员调高空间。
+          </span>
+        </p>
+      )}
+      {err && (
+        <p className="banner banner-error" role="alert">
+          <AlertCircle size={16} aria-hidden />
+          <span className="banner-text">{err}</span>
+        </p>
+      )}
+      <div className="share-actions">
+        <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
+          放弃
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!ok.length || !listing.ready || overQuota} aria-disabled={busy}>
+          {busy ? <span className="spinner spinner-xs" aria-hidden /> : <FolderInput size={15} aria-hidden />}
+          {busy ? '正在读取…' : `存到「${listing.destName}」`}
+        </button>
+      </div>
+    </form>
   );
 }
 

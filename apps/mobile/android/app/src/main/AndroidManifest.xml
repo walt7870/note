@@ -29,16 +29,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- 系统分享：文本 / 链接 / 单张图片 -->
+            <!-- 系统分享：文本、链接、图片，以及 0.5.0 起的任意文件（PDF、Word、压缩包……存进「文件」） -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- 「用其他应用打开」（如微信里的文件）：只接 content://，只列具体的文件大类，
+                 不写 */*，否则系统打开文件夹（vnd.android.document/directory）时也会列出笔记 -->
             <intent-filter android:label="@string/share_label">
-                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
             </intent-filter>
             <!-- 选中文字后的浮动菜单「存到笔记」：任何应用里都可用，不依赖厂商拖放白名单 -->
             <intent-filter android:label="@string/share_label">
@@ -46,11 +53,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- 系统分享：多张图片 -->
+            <!-- 系统分享：多张图片或多个文件 -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
+                <data android:mimeType="*/*" />
             </intent-filter>
 
         </activity>

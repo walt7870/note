@@ -4,7 +4,7 @@ English | [中文](README.md)
 
 A personal note app in the spirit of Yuque. Content shared from other apps and quick memos land in an inbox first; you then file them by hand into spaces, folders and tags, and search everything with full-text search. Agents such as Claude Code and Codex can search and read the notes through the `note` CLI and `note-mcp`.
 
-- **Current version**: 0.4.0 (the source of truth is [`release.json`](release.json))
+- **Current version**: 0.5.0 (the source of truth is [`release.json`](release.json))
 - **Server**: Rust (axum + SQLite FTS5), a single static binary run by systemd
 - **Clients**: one web UI wrapped for every platform: browser / PWA, Android phones and tablets (Capacitor), Windows (Tauri); iOS and HarmonyOS are planned
 - **Multi-user**: email + password sign-in, invite-only sign-up, email verification and password reset, data isolated per user
@@ -35,11 +35,11 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 |---|---|
 | Inbox | Shares and memos arrive here, grouped by source, ready for bulk filing |
 | Quick memo | Open and type. Offline memos go into a queue (IndexedDB) and upload once you are back online, without duplicates |
-| System share (Android) | Share text, links or images (up to 9, 20 MB each) from any app and confirm on the share screen |
+| System share (Android) | Share text, links or images from any app and confirm on the share screen to save a note. From 0.5.0 it also takes any file, such as PDF, Word or archives (via Share or Open with, up to 1 GB each), and saves it to a folder in Files |
 | Source enrichment | After saving, a background job fetches title, author and cover (Bilibili API, Open Graph). If that fails, the original shared text is kept. Guarded against SSRF |
 | Spaces | Space → folder tree → Markdown document, edited with TipTap. Autosave; on a version conflict you choose, nothing is silently overwritten |
 | Tags | Many-to-many, with namespaces by convention, e.g. `topic:kv-cache`, `series:<series id>` |
-| Files | Folders plus files of any type: upload from your device (drag and drop, real progress) or paste a link and let the server fetch it in the background; images, PDF, audio, video and text preview in the page. Stored on the server's disk or in S3-compatible storage; 5 GB per user and 1 GB per file by default |
+| Files | Folders plus files of any type: upload from your device (drag and drop, real progress) or paste a link and let the server fetch it in the background; images, PDF, audio, video and text preview in the page. Stored on the server's disk or in S3-compatible storage; 5 GB per user and 1 GB per file by default. From Android 0.5.0, Send to… hands a file to WeChat or any other app |
 | Full-text search | SQLite FTS5; CJK text is indexed as single characters plus bigrams; results are scoped to the user |
 | Accounts and admin | Invite sign-up, email verification, password reset; admins manage invites, users, the sign-up mode and the site template |
 | Appearance | Preset, accent color, reading font, font size, measure and density; settings that fail contrast checks can't be saved; light/dark follows the system or a manual switch |
@@ -224,7 +224,7 @@ scripts/release-clients.sh --upload --skip-build
 |---|---|
 | `apps/server` | Server: Rust (axum + rusqlite / FTS5), cross-compiled to a static binary |
 | `apps/web` | The web UI (React + Vite + TipTap), shared by all clients |
-| `apps/mobile` | Android shell (Capacitor) and the native `ShareReceiver` plugin |
+| `apps/mobile` | Android shell (Capacitor) with native plugins `ShareReceiver` (incoming shares), `FileShare` (sending files) and `AppUpdate` (in-app updates) |
 | `apps/desktop` | Windows client (Tauri 2, NSIS installer) |
 | `apps/clipper` | Browser extension "笔记剪藏" (Chrome / Edge, MV3) |
 | `apps/download` | Generator for the product site (`/note/site/`) and the download page |

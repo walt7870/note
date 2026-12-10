@@ -73,7 +73,7 @@ import org.json.JSONObject;
 public class AppUpdatePlugin extends Plugin {
 
     /** 本壳提供的原生能力版本。界面包要求更高时不会下载。改动插件契约时加一。 */
-    static final int SHELL_API = 2;
+    static final int SHELL_API = 3;
 
     private static final String TAG = "AppUpdate";
     private static final String BASE = "https://www.niuwancheng.cn/note/";

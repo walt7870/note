@@ -7,11 +7,19 @@ export interface SharedFile {
   path: string;
   mime: string;
   name: string;
+  /** 字节数（0.5.0 起的壳才有） */
+  size?: number;
+}
+/** 壳没能收下的文件（0.5.0 起）：超过 1 GB、读不到、一次超过 20 个 */
+export interface SkippedFile {
+  name: string;
+  reason: 'too_large' | 'unreadable' | 'too_many';
 }
 export interface SharedItem {
   text?: string;
   subject?: string;
   files: SharedFile[];
+  skipped?: SkippedFile[];
   /** 来源：系统分享（缺省）、分屏/小窗拖放、选中文字后的「存到笔记」 */
   via?: 'share' | 'drop' | 'select';
 }
@@ -21,6 +29,8 @@ export interface DropState {
 }
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedItem[] }>;
+  release(o: { paths: string[] }): Promise<void>;
+  addListener(event: 'shareReceiving', cb: (s: { active: boolean; count: number }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'shareReceived', cb: (item: SharedItem) => void): Promise<PluginListenerHandle>;
   addListener(event: 'dropState', cb: (s: DropState) => void): Promise<PluginListenerHandle>;
 }
@@ -52,7 +62,7 @@ function save() {
 
 export function addShares(list: SharedItem[]) {
   if (!list.length) return;
-  items = [...items, ...list.map((i) => ({ text: i.text, subject: i.subject, files: i.files ?? [], via: i.via, key: uuid(), received_at: new Date().toISOString() }))];
+  items = [...items, ...list.map((i) => ({ text: i.text, subject: i.subject, files: i.files ?? [], skipped: i.skipped, via: i.via, key: uuid(), received_at: new Date().toISOString() }))];
   save();
 }
 
@@ -84,6 +94,37 @@ export function deviceName(): string {
   return p === 'web' ? 'web' : p;
 }
 
+/** 文件上传完后删掉壳缓存里的副本（大文件不必等一天后自动清理）。旧壳没有这个方法，忽略即可。 */
+export function releaseSharedFiles(paths: string[]) {
+  if (!paths.length || !hasShareBridge()) return;
+  ShareReceiver.release({ paths }).catch(() => undefined);
+}
+
+/** 不是图片的文件存进「文件」；只有图片时可选存成笔记还是文件。 */
+export const isImageFile = (f: SharedFile) => f.mime.startsWith('image/');
+
+const SKIP_REASON: Record<SkippedFile['reason'], string> = {
+  too_large: '超过 1 GB',
+  unreadable: '无法读取',
+  too_many: '一次最多 20 个',
+};
+export function skippedText(list: SkippedFile[]): string {
+  return list.map((s) => `「${s.name}」${SKIP_REASON[s.reason] ?? '无法读取'}`).join('；');
+}
+
+// 正在从其他应用复制文件（大文件要几秒到几十秒），只在 0.5.0 起的壳里推送
+let receivingCount = 0;
+const receivingListeners = new Set<() => void>();
+export function useReceiving(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      receivingListeners.add(cb);
+      return () => receivingListeners.delete(cb);
+    },
+    () => receivingCount,
+  );
+}
+
 // 拖放状态：只在安卓壳里由原生拖放监听推送，用于显示「松手保存到笔记」
 let drop: DropState = { active: false, over: false };
 const dropListeners = new Set<() => void>();
@@ -107,7 +148,11 @@ export async function startShareBridge(onArrive: () => void) {
       addShares([item]);
       onArrive();
     });
-    // 旧版壳没有这个事件：注册不会报错，只是永远收不到
+    // 旧版壳没有这些事件：注册不会报错，只是永远收不到
+    await ShareReceiver.addListener('shareReceiving', (s) => {
+      receivingCount = s.active ? Math.max(1, s.count) : 0;
+      receivingListeners.forEach((l) => l());
+    });
     await ShareReceiver.addListener('dropState', (s) => {
       drop = { active: !!s.active, over: !!s.over };
       dropListeners.forEach((l) => l());

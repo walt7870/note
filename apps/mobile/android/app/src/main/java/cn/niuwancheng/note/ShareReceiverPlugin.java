@@ -40,16 +40,25 @@ import java.util.concurrent.Executors;
  * 接收系统分享（ACTION_SEND / ACTION_SEND_MULTIPLE），按 docs/API.md「安卓壳与 Web 的桥接」交给 Web 层。
  *
  * <pre>
- * interface SharedItem { text?: string; subject?: string; files: { path: string; mime: string; name: string }[] }
+ * interface SharedItem {
+ *   text?: string; subject?: string;
+ *   files: { path: string; mime: string; name: string; size: number }[];
+ *   skipped?: { name: string; reason: 'too_large' | 'unreadable' | 'too_many' }[];   // 0.5.0 起
+ * }
  * getPending(): Promise<{ items: SharedItem[] }>   // 取出即清空
+ * release({ paths }): Promise<void>                // 0.5.0 起：上传完后删掉缓存里的副本（只删 cache/shared 下的）
  * addListener('shareReceived', cb)                 // 运行中收到的分享
+ * addListener('shareReceiving', cb)                // 0.5.0 起：{ active, count }，大文件复制期间显示「正在接收」
  * addListener('dropState', cb)                     // 拖放过程：{ active, over }，用于显示「松手保存」
  * </pre>
+ *
+ * <p>0.5.0 起接收任意类型的文件（系统分享、「用其他应用打开」即 ACTION_VIEW）：图片照旧进「保存分享」，
+ * 其他文件由 Web 存进「文件」。单个文件最多 1 GB，一次最多 20 个；收不下的写进 skipped，不再静默丢弃。</p>
  *
  * <p>拖放：分屏或小窗时，从其他应用拖进来的文字、链接、图片（vivo 超级拖放、系统拖放）
  * 与分享走同一条投递路径，SharedItem 额外带 {@code via: "drop"}。</p>
  *
- * 投递规则：每条分享先在后台单线程里处理（图片复制到缓存），再切到 Capacitor 插件线程
+ * 投递规则：每条分享先在后台单线程里处理（文件复制到缓存），再切到 Capacitor 插件线程
  * （addListener / getPending 也在该线程执行）判断：Web 已注册 shareReceived 监听则推送事件，
  * 否则放入待处理队列，二者只取其一，不会重复。getPending 先排进同一个后台单线程、再切到插件线程，
  * 因此会等已到达、仍在复制的分享处理完再返回。
@@ -62,9 +71,10 @@ public class ShareReceiverPlugin extends Plugin {
     private static final String TAG = "ShareReceiver";
     private static final String EVENT = "shareReceived";
     private static final String CACHE_DIR = "shared";
-    private static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
+    private static final long MAX_FILE_BYTES = 1024L * 1024 * 1024;
     private static final String DROP_EVENT = "dropState";
-    private static final int MAX_FILES = 9;
+    private static final String RECEIVING_EVENT = "shareReceiving";
+    private static final int MAX_FILES = 20;
     private static final long CACHE_TTL_MS = 24L * 60 * 60 * 1000;
 
     /** 单线程：保证分享按到达顺序处理，且 getPending 排在已到达的分享之后。 */
@@ -88,7 +98,12 @@ public class ShareReceiverPlugin extends Plugin {
         if (intent == null) return;
         String action = intent.getAction();
         boolean processText = Intent.ACTION_PROCESS_TEXT.equals(action);
-        if (!processText && !Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        boolean view = Intent.ACTION_VIEW.equals(action);
+        if (!processText && !view && !Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        // 「用其他应用打开」只处理 content:// 文件，其他（如以后的深链接）不当分享
+        if (view && (intent.getData() == null || !ContentResolver.SCHEME_CONTENT.equals(intent.getData().getScheme()))) return;
+        // 文件夹不是文件（intent-filter 已不匹配，这里再挡一次）
+        if (view && intent.getType() != null && intent.getType().startsWith("vnd.android.document/")) return;
         if (intent.getBooleanExtra(EXTRA_HANDLED, false)) return;
         // 标记已处理：同一进程内 Activity 重建时不会再次投递同一条分享
         intent.putExtra(EXTRA_HANDLED, true);
@@ -104,10 +119,16 @@ public class ShareReceiverPlugin extends Plugin {
             return;
         }
 
-        final String text = charSequenceExtra(intent, Intent.EXTRA_TEXT);
-        final String subject = charSequenceExtra(intent, Intent.EXTRA_SUBJECT);
+        final String text = view ? null : charSequenceExtra(intent, Intent.EXTRA_TEXT);
+        final String subject = view ? null : charSequenceExtra(intent, Intent.EXTRA_SUBJECT);
         final String type = intent.getType();
-        final List<Uri> uris = collectStreams(intent, action);
+        final List<Uri> uris;
+        if (view) {
+            uris = new ArrayList<>();
+            uris.add(intent.getData());
+        } else {
+            uris = collectStreams(intent, action);
+        }
 
         worker.execute(() -> deliver(buildItem(text, subject, type, uris)));
     }
@@ -131,7 +152,7 @@ public class ShareReceiverPlugin extends Plugin {
 
     // ---- 拖放 ----
 
-    /** 拖动的内容里有我们能收的类型：文字（含网页、链接）或任意 URI（复制时再筛图片）。 */
+    /** 拖动的内容里有我们能收的类型：文字（含网页、链接）或图片。 */
     private static boolean acceptable(ClipDescription d) {
         if (d == null) return false;
         return d.hasMimeType("text/*") || d.hasMimeType("image/*") || d.hasMimeType(ClipDescription.MIMETYPE_TEXT_URILIST);
@@ -276,33 +297,79 @@ public class ShareReceiverPlugin extends Plugin {
 
     private JSObject buildItem(String text, String subject, String intentType, List<Uri> uris) {
         JSArray files = new JSArray();
+        JSArray skipped = new JSArray();
         int accepted = 0;
-        for (Uri uri : uris) {
-            if (accepted >= MAX_FILES) {
-                Logger.warn(TAG, "超过 " + MAX_FILES + " 张，其余已忽略");
-                break;
+        if (!uris.isEmpty()) receiving(true, uris.size());
+        try {
+            for (Uri uri : uris) {
+                if (accepted >= MAX_FILES) {
+                    Logger.warn(TAG, "超过 " + MAX_FILES + " 个，其余已忽略");
+                    skipped.put(skip(queryDisplayName(getContext().getContentResolver(), uri), "too_many"));
+                    continue;
+                }
+                JSObject file = copyFile(uri, intentType, accepted, skipped);
+                if (file != null) {
+                    files.put(file);
+                    accepted++;
+                }
             }
-            JSObject file = copyImage(uri, intentType, accepted);
-            if (file != null) {
-                files.put(file);
-                accepted++;
-            }
+        } finally {
+            if (!uris.isEmpty()) receiving(false, 0);
         }
-        if (text == null && subject == null && accepted == 0) return null;
+        if (text == null && subject == null && accepted == 0 && skipped.length() == 0) return null;
 
         JSObject item = new JSObject();
         if (text != null) item.put("text", text);
         if (subject != null) item.put("subject", subject);
         item.put("files", files);
+        if (skipped.length() > 0) item.put("skipped", skipped);
         return item;
     }
 
-    // ---- 复制图片 ----
+    private void receiving(boolean active, int count) {
+        JSObject s = new JSObject();
+        s.put("active", active);
+        s.put("count", count);
+        notifyListeners(RECEIVING_EVENT, s);
+    }
 
-    private JSObject copyImage(Uri uri, String intentType, int index) {
+    private static JSObject skip(String name, String reason) {
+        JSObject o = new JSObject();
+        String n = sanitizeName(name);
+        o.put("name", n != null ? n : "文件");
+        o.put("reason", reason);
+        return o;
+    }
+
+    @PluginMethod
+    public void release(PluginCall call) {
+        JSArray paths = call.getArray("paths");
+        File dir = new File(getContext().getCacheDir(), CACHE_DIR);
+        int n = 0;
+        if (paths != null) {
+            for (int i = 0; i < paths.length(); i++) {
+                String p = paths.optString(i, null);
+                if (p == null) continue;
+                File f = new File(p);
+                // 只删自己复制进 cache/shared 的文件
+                try {
+                    if (dir.getCanonicalPath().equals(f.getCanonicalFile().getParent()) && f.delete()) n++;
+                } catch (IOException ignored) {
+                    // 路径无法解析就不删
+                }
+            }
+        }
+        Logger.info(TAG, "已删除 " + n + " 个已上传的分享副本");
+        call.resolve();
+    }
+
+    // ---- 复制文件 ----
+
+    private JSObject copyFile(Uri uri, String intentType, int index, JSArray skipped) {
         // 只接受 content://；file:// 可能指向本应用私有文件
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
             Logger.warn(TAG, "忽略非 content:// 的地址：" + uri.getScheme());
+            skipped.put(skip(uri.getLastPathSegment(), "unreadable"));
             return null;
         }
         if (isOwnProvider(uri)) {
@@ -312,23 +379,21 @@ public class ShareReceiverPlugin extends Plugin {
 
         ContentResolver resolver = getContext().getContentResolver();
         String mime = resolver.getType(uri);
-        if (mime == null && intentType != null && intentType.startsWith("image/") && !intentType.endsWith("*")) {
+        if ((mime == null || mime.equals("application/octet-stream")) && intentType != null && !intentType.endsWith("*")) {
             mime = intentType;
         }
         String displayName = queryDisplayName(resolver, uri);
-        if (mime == null && displayName != null) {
+        if ((mime == null || mime.equals("application/octet-stream")) && displayName != null) {
             String ext = MimeTypeMap.getFileExtensionFromUrl(displayName.replace(' ', '_'));
-            if (ext != null) mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
+            String guess = ext != null ? MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT)) : null;
+            if (guess != null) mime = guess;
         }
-        if (mime == null || !mime.startsWith("image/")) {
-            Logger.warn(TAG, "忽略非图片文件：" + mime);
-            return null;
-        }
+        if (mime == null) mime = "application/octet-stream";
 
         String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
         if (ext == null) ext = "bin";
         String name = sanitizeName(displayName);
-        if (name == null) name = "image-" + (index + 1) + "." + ext;
+        if (name == null) name = (mime.startsWith("image/") ? "image-" : "file-") + (index + 1) + "." + ext;
 
         File dir = new File(getContext().getCacheDir(), CACHE_DIR);
         if (!dir.isDirectory() && !dir.mkdirs()) {
@@ -340,6 +405,7 @@ public class ShareReceiverPlugin extends Plugin {
 
         long total = 0;
         boolean ok = false;
+        String reason = "unreadable";
         try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(dest)) {
             if (in == null) throw new IOException("openInputStream 返回 null");
             byte[] buf = new byte[64 * 1024];
@@ -347,18 +413,20 @@ public class ShareReceiverPlugin extends Plugin {
             while ((n = in.read(buf)) != -1) {
                 total += n;
                 if (total > MAX_FILE_BYTES) {
-                    Logger.warn(TAG, "图片超过 20MB，已忽略：" + name);
+                    Logger.warn(TAG, "超过 1GB，已忽略：" + name);
+                    reason = "too_large";
                     break;
                 }
                 out.write(buf, 0, n);
             }
             ok = total > 0 && total <= MAX_FILE_BYTES;
         } catch (IOException | SecurityException e) {
-            Logger.error(TAG, "复制图片失败：" + name, e);
+            Logger.error(TAG, "复制文件失败：" + name, e);
         }
         if (!ok) {
             //noinspection ResultOfMethodCallIgnored
             dest.delete();
+            skipped.put(skip(name, reason));
             return null;
         }
 
@@ -366,6 +434,7 @@ public class ShareReceiverPlugin extends Plugin {
         file.put("path", dest.getAbsolutePath());
         file.put("mime", mime);
         file.put("name", name);
+        file.put("size", total);
         return file;
     }
 

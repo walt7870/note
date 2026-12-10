@@ -107,19 +107,26 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 
 ```ts
 interface SharedItem {
-  text?: string; subject?: string; files: { path: string; mime: string; name: string }[];
+  text?: string; subject?: string;
+  files: { path: string; mime: string; name: string; size?: number }[];   // size 0.5.0 起
+  skipped?: { name: string; reason: 'too_large' | 'unreadable' | 'too_many' }[];   // 0.5.0 起：没收下的文件
   via?: 'drop' | 'select';   // 缺省为系统分享；drop = 分屏/小窗拖放进来；select = 选中文字后的「存到笔记」
 }
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedItem[] }>;   // 冷启动时取出待处理分享，取出即清空
+  release(o: { paths: string[] }): Promise<void>;   // 0.5.0 起：上传完后删掉缓存里的副本（只删 cache/shared 下的）
   addListener(event: 'shareReceived', cb: (item: SharedItem) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'shareReceiving', cb: (s: { active: boolean; count: number }) => void): Promise<PluginListenerHandle>;  // 0.5.0 起
   addListener(event: 'dropState', cb: (s: { active: boolean; over: boolean }) => void): Promise<PluginListenerHandle>;  // 0.3.0 起
 }
 ```
 
 - 三个入口走同一条投递路径：系统分享（`ACTION_SEND`/`SEND_MULTIPLE`）、选中文字菜单（`ACTION_PROCESS_TEXT`，只读，不回写来源应用）、拖放（WebView 的 `OnDragListener`，整个窗口都是落点，用 `Activity.requestDragAndDropPermissions` 读来源应用的 `content://`，复制完即释放）。
 - 拖放只在两个应用同时可见（分屏、小窗）时可用；vivo「拖放直达」顶部的应用图标行是系统与合作方白名单，第三方应用无法加入。
-- 单张图片上限 20 MB，最多 9 张。`dropState` 用于显示「松手保存到笔记」覆盖层。
+- 0.4.0 及以前只收图片：单张 20 MB，最多 9 张，其他文件静默丢弃。
+- 0.5.0 起收任意类型的文件，入口多了「用其他应用打开」（`ACTION_VIEW`，只接 `content://`）：单个最多 1 GB，一次最多 20 个，收不下的写进 `skipped`。复制大文件期间推送 `shareReceiving`，界面显示「正在接收文件…」。
+- Web 的处理：有非图片文件时存进「文件」（选文件夹，交给上传队列，上传完调用 `release`）；只有图片时默认存成笔记，可切换为存到文件。
+- `dropState` 用于显示「松手保存到笔记」覆盖层。
 
 0.4.0 起还有 `AppUpdate` 插件（界面热更新 + APK 一键更新，实现与规则见 `apps/mobile/README.md`「应用内更新」）：
 
@@ -135,6 +142,21 @@ interface AppUpdatePlugin {
   addListener(event: 'apkProgress', cb: (e: { received: number; total: number }) => void): Promise<PluginListenerHandle>;
 }
 ```
+
+0.5.0 起（`shell_api` 3）还有 `FileShare` 插件，把「文件」里的文件发给微信等其他应用：
+
+```ts
+interface FileSharePlugin {
+  shareFile(o: { url: string; name: string; mime: string }): Promise<void>;   // url 为下载地址的绝对 https 地址
+  cancel(): Promise<void>;
+  addListener(event: 'shareProgress', cb: (e: { received: number; total: number }) => void): Promise<PluginListenerHandle>;
+}
+```
+
+- 壳下载到 `cache/share-out/<时间戳>/<原文件名>`（接收方显示磁盘上的文件名），用 FileProvider 地址发 `ACTION_SEND` 并打开系统分享面板，面板里不列出笔记自己。最大 2 GB，下载前检查手机剩余空间。
+- `shareFile` resolve 只表示面板已打开，不代表对方已收到；用户取消时以 code `cancelled` 拒绝，其他失败为 `too_large` / `download_failed`，message 是可以直接显示的中文。
+- 缓存不在打开面板后立即删除（接收方可能还在读）：下一次分享时清掉半小时前的，插件加载时清掉一天前的。
+- Web 以 `Capacitor.isPluginAvailable('FileShare')` 判断是否显示「发送到…」，旧壳和浏览器里不显示，界面包的 `min_shell_api` 仍为 2。
 
 - 界面包清单：`GET /note/app-update/bundle.json` → `{id, built_at, version, min_shell_api, file, size, sha256}`，zip 在同目录。每次部署生成。
 - Windows 桌面壳（0.4.0 起）：Web 可调用 `invoke('update_status')`（已下载好的新版本号或 null）与 `invoke('install_update')`；版本信息来自 `/note/download/latest.json`（tauri-plugin-updater 格式）。

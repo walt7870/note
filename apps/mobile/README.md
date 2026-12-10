@@ -1,6 +1,6 @@
 # apps/mobile：笔记 安卓壳（手机 / 平板）
 
-用 Capacitor 把 `apps/web` 的构建产物打包成 APK，并在原生层实现 `ShareReceiver` 插件，接收其他 app 分享来的文字、链接和图片。桥接契约见 `docs/API.md`「安卓壳与 Web 的桥接」。
+用 Capacitor 把 `apps/web` 的构建产物打包成 APK，并在原生层实现 `ShareReceiver` 插件，接收其他 app 分享来的文字、链接、图片和文件；0.5.0 起还有 `FileShare` 插件，把「文件」里的文件发给微信等其他应用。桥接契约见 `docs/API.md`「安卓壳与 Web 的桥接」。
 
 - appId：`cn.niuwancheng.note`，应用名：笔记
 - Web 资源：`../web/dist`（Vite `base: './'`，hash 路由），WebView 内地址为 `https://localhost/#/...`
@@ -60,10 +60,16 @@ cd android && ./gradlew connectedDebugAndroidTest   # 在已连接的设备/模�
 ### 接口（与 docs/API.md 一致）
 
 ```ts
-interface SharedItem { text?: string; subject?: string; files: { path: string; mime: string; name: string }[] }
+interface SharedItem {
+  text?: string; subject?: string;
+  files: { path: string; mime: string; name: string; size?: number }[];
+  skipped?: { name: string; reason: 'too_large' | 'unreadable' | 'too_many' }[];   // 0.5.0 起
+}
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedItem[] }>;   // 取出即清空
+  release(o: { paths: string[] }): Promise<void>;   // 0.5.0 起
   addListener(event: 'shareReceived', cb: (item: SharedItem) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'shareReceiving', cb: (s: { active: boolean; count: number }) => void): Promise<PluginListenerHandle>;  // 0.5.0 起
 }
 ```
 
@@ -77,8 +83,9 @@ interface ShareReceiverPlugin {
 
 | action | mimeType |
 |---|---|
-| `ACTION_SEND` | `text/*`、`image/*` |
-| `ACTION_SEND_MULTIPLE` | `image/*` |
+| `ACTION_SEND` | `*/*`（0.4.0 及以前为 `text/*`、`image/*`） |
+| `ACTION_SEND_MULTIPLE` | `*/*`（0.4.0 及以前为 `image/*`） |
+| `ACTION_VIEW` | `content://` 的 `*/*`，即「用其他应用打开」（0.5.0 起） |
 | `ACTION_PROCESS_TEXT` | `text/plain` |
 
 分享菜单、以及任意应用里选中文字后的浮动菜单都显示为「存到笔记」。选中文字只读取 `EXTRA_PROCESS_TEXT`，不回写结果，来源应用的文字不会被改动；投递时带 `via: "select"`。
@@ -93,12 +100,22 @@ interface ShareReceiverPlugin {
 
 解析：`EXTRA_TEXT`、`EXTRA_SUBJECT`（用 `getCharSequenceExtra`，兼容传 Spanned 的 app）；`EXTRA_STREAM` 单个或列表，没有时回退读 `ClipData`。
 
-图片复制规则：
+文件复制规则（0.5.0 起；0.4.0 及以前只复制图片，单张 20 MB、最多 9 张）：
 - 只接受 `content://`；`file://` 和指向本应用自己 ContentProvider 的地址一律忽略（防止把应用私有文件当分享读出）。
-- 只复制 `image/*`；单个超过 20 MB 的丢弃（边读边计数，不信任来源报的大小），最多 9 张，多出的忽略。
-- 目标文件名由壳生成，不用来源文件名。
-- 复制在后台单线程里做，不阻塞界面；`cache/shared` 里超过 24 小时的文件在插件加载时清理。Web 上传成功后不需要手动删除。
-- 文字、标题、图片都没有的分享直接忽略。被忽略的原因只写 logcat（标签 `ShareReceiver`），不进契约字段。
+- 任意类型；单个超过 1 GB 的丢弃（边读边计数，不信任来源报的大小），一次最多 20 个。没收下的写进 `skipped`（`too_large` / `unreadable` / `too_many`），Web 据此提示，不再静默丢弃。
+- 类型取 ContentResolver，拿不到或是 `application/octet-stream` 时依次用 intent 的类型、文件扩展名推断。
+- 目标文件名由壳生成，不用来源文件名；`name` 只用于显示和上传时的文件名。
+- 复制在后台单线程里做，不阻塞界面，期间推送 `shareReceiving`；`cache/shared` 里超过 24 小时的文件在插件加载时清理，Web 上传完调用 `release` 提前删除。
+- 文字、标题、文件都没有、也没有被跳过的文件时直接忽略，原因只写 logcat（标签 `ShareReceiver`）。
+
+### 发给其他应用（FileShare，0.5.0 起）
+
+代码：`FileSharePlugin.java`。Web 在「文件」的菜单和预览里显示「发送到…」：
+- 壳用文件的签名下载地址下载到 `cache/share-out/<时间戳>/<原文件名>`（对方看到的就是这个文件名，按 UTF-8 字节截断并保留扩展名），只允许 https，跟随最多 5 次 https 跳转（S3 预签名地址），最大 2 GB，先检查剩余空间。
+- 用 FileProvider（`${applicationId}.fileprovider`，`cache-path`）地址发 `ACTION_SEND`，同时写 `ClipData` 和 `FLAG_GRANT_READ_URI_PERMISSION`，打开系统分享面板（标题「发送到」），用 `EXTRA_EXCLUDE_COMPONENTS` 不列出笔记自己。
+- 下载进度用 `shareProgress` 事件，`cancel()` 断开连接；面板打开后 `shareFile` 即 resolve，不知道对方是否真的收到，界面不提示「已分享」。
+- 缓存：下一次分享时清掉半小时前的，插件加载时清掉一天前的。
+- 不接微信开放平台 SDK：发出去的是普通文件，不是带缩略图的卡片。
 
 ### 投递规则（不重复、不丢）
 
@@ -206,6 +223,9 @@ cd android && ./gradlew assembleReleaseTest -PnoteVersionName=0.2.9 -PnoteVersio
 | 知乎回答/文章 | 分享 → 更多 | | | | | | 预期：标题 + 链接 |
 | 浏览器（Chrome / 系统浏览器） | 菜单 → 分享 | | | | | | 预期：URL，可能带 subject=页面标题 |
 | 相册 | 单张 / 多张 / 超过 10 MB 的长截图 | | | | | | |
+| 微信聊天文件 | 打开 PDF/Word → 右上角 ··· →「用其他应用打开」 | | | | | | 0.5.0 起，预期走 `ACTION_VIEW`，进入存到「文件」 |
+| 文件管理器 | 选多个文件 → 分享 | | | | | | 0.5.0 起，测 20 个以上和超过 1 GB |
+| 笔记 →「发送到…」 | 文件菜单 → 发送到 → 微信 → 文件传输助手 | | | | | | 0.5.0 起，核对文件名、大小、能否打开 |
 
 另外检查：
 - 分享菜单里显示「存到笔记」和正确的图标。

@@ -5,7 +5,7 @@ import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
 import { UpdateBanner } from './components/UpdateBanner';
 import { startAppUpdate } from './lib/appUpdate';
-import { startShareBridge, useDropState, useShares } from './lib/bridge';
+import { startShareBridge, useDropState, useReceiving, useShares } from './lib/bridge';
 import { bumpNotes, refreshAll, useData } from './lib/data';
 import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
 import { href, navigate, useRoute, type Route } from './lib/router';
@@ -193,6 +193,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
       </main>
       <BottomNav section={section} />
       <DropOverlay />
+      <ReceivingPill />
     </div>
   );
 }
@@ -208,6 +209,18 @@ function DropOverlay() {
         <p className="drop-t">{over ? '松手保存到笔记' : '拖到这里保存到笔记'}</p>
         <p className="drop-d">文字、链接、图片都可以，保存前还能改标题和位置</p>
       </div>
+    </div>
+  );
+}
+
+/** 从其他应用分享大文件进来时，壳要先复制一会儿，期间提示正在接收。 */
+function ReceivingPill() {
+  const n = useReceiving();
+  if (!n) return null;
+  return (
+    <div className="receiving-pill" role="status">
+      <span className="spinner spinner-xs" aria-hidden />
+      {n > 1 ? `正在接收 ${n} 个文件…` : '正在接收文件…'}
     </div>
   );
 }
