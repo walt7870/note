@@ -156,7 +156,7 @@ export function showcaseSeed(): MockDb {
     n({ id: 'D1', title: '长上下文推理的显存账', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F1', sort_order: 0, body_md: SHOWCASE_DOC, tags: ['推理', 'KV Cache'] }, 40),
     n({ id: 'D2', title: '投机解码速记', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F1', sort_order: 1, body_md: '# 投机解码\n\n小模型先猜，大模型并行验证。' }, 1100),
     n({ id: 'F2', title: '检索', kind: 'folder', status: 'filed', space_id: 'SPACE_TECH', sort_order: 1 }, 1200),
-    n({ id: 'D3', title: 'FTS5 中文检索方案', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F2', sort_order: 0, body_md: '# FTS5 中文检索方案\n\nSQLite 自带的 FTS5 按空格切词，中文需要先分好词再写入索引。\n\n## 写入\n\n- 标题、正文、来源摘要分别切词，用空格连起来写进 FTS5\n- 中文按词切分，英文和数字保持原样\n\n## 查询\n\n1. 查询词用同一套规则切分\n2. 按 bm25 排序，标题命中加权\n3. 在原文中定位命中位置，生成带高亮的摘要\n\n> 索引和查询必须用同一个切词函数，否则会出现搜得到、高亮不上的情况。' }, 1300),
+    n({ id: 'D3', title: 'FTS5 中文检索方案', kind: 'doc', status: 'filed', space_id: 'SPACE_TECH', parent_id: 'F2', sort_order: 0, body_md: '# FTS5 中文检索方案\n\nSQLite 自带的 FTS5 按空格切词，中文需要先切好再写入索引。\n\n## 写入\n\n- 标题、正文、来源摘要分别切词，用空格连起来写进 FTS5\n- 中日韩连续字符切成单字加重叠二元组，英文转小写、数字保持原样\n\n## 查询\n\n1. 查询词用同一套规则切分\n2. 按 bm25 排序，标题命中加权\n3. 在原文中定位命中位置，生成带高亮的摘要\n\n> 索引和查询必须用同一个切词函数，否则会出现搜得到、高亮不上的情况。' }, 1300),
     n({ id: 'D4', title: '收藏来的小红书：推理优化合集', kind: 'clip', status: 'filed', space_id: 'SPACE_TECH', sort_order: 2, source_app: 'xhs', source_url: 'https://www.xiaohongshu.com/explore/2' }, 1400),
     n({ id: 'D5', title: '《置身事内》摘录：地方财政那一章', kind: 'doc', status: 'filed', space_id: 'SPACE_READ', body_md: '# 摘录\n\n土地财政的来龙去脉。' }, 2000),
   ];

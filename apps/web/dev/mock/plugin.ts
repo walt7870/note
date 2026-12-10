@@ -155,7 +155,9 @@ function buildTree(spaceId: string, parentId: string | null): TreeNode[] {
 
 function snippetOf(n: Note, q: string) {
   // 模拟 FTS5 snippet()：不转义正文，只在命中处插入 <mark>，Web 端必须自行净化。
-  const text = plain(n.title + ' ' + n.body_md);
+  // 正文常以同名标题开头，只在正文里找；正文没命中再用标题，避免摘要里标题重复一遍。
+  const body = plain(n.body_md);
+  const text = body.toLowerCase().includes(q.toLowerCase()) ? body : plain(n.title + ' ' + n.body_md);
   const i = text.toLowerCase().indexOf(q.toLowerCase());
   const start = Math.max(0, i - 30);
   const part = text.slice(start, start + 120);
