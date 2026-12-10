@@ -87,6 +87,8 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
   const onlyImages = item.files.length > 0 && !hasOther && !item.text?.trim();
   const [mode, setMode] = useState<'note' | 'files'>(hasOther ? 'files' : 'note');
   const skipped = item.skipped ?? [];
+  // 笔记已经建好后不能再改存到「文件」
+  const [committed, setCommitted] = useState(false);
   // 放弃、或存成笔记（图片已上传）后，壳缓存里的副本就没用了；存到「文件」的等上传完再删
   const finish = () => {
     releaseSharedFiles(item.files.map((f) => f.path));
@@ -110,7 +112,7 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
           <span className="banner-text">有 {skipped.length} 个文件没有收下：{skippedText(skipped)}。</span>
         </p>
       )}
-      {onlyImages && (
+      {onlyImages && !committed && (
         <div className="share-mode">
           <Segmented
             label="保存方式"
@@ -123,7 +125,7 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
           />
         </div>
       )}
-      {mode === 'files' ? <FileSaveForm item={item} onSaved={onDone} onDiscard={finish} /> : <ShareForm item={item} onDone={finish} />}
+      {mode === 'files' ? <FileSaveForm item={item} onSaved={onDone} onDiscard={finish} /> : <ShareForm item={item} onDone={finish} onCommitted={() => setCommitted(true)} />}
     </>
   );
 }
@@ -216,7 +218,7 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
   );
 }
 
-function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void }) {
+function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: () => void; onCommitted?: () => void }) {
   const { spaces } = useData();
   const [subject, setSubject] = useState(item.subject ?? '');
   const [text, setText] = useState(item.text ?? '');
@@ -247,6 +249,7 @@ function ShareForm({ item, onDone }: { item: PendingShare; onDone: () => void })
           client_id: item.key,
         });
         setCreated(note);
+        onCommitted?.();
       }
       // POST /share 不接收标题和标签：按需补一次 PATCH，补全任务可能已改版本号，冲突时取最新版本再试。
       const wantTitle = subject.trim();

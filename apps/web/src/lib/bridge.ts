@@ -157,7 +157,17 @@ export async function startShareBridge(onArrive: () => void) {
       drop = { active: !!s.active, over: !!s.over };
       dropListeners.forEach((l) => l());
     });
-    const { items: pending } = await ShareReceiver.getPending();
+    // 冷启动时壳可能还在复制大文件（那时界面还没监听 shareReceiving），getPending 会等复制完才返回：
+    // 超过 0.4 秒没返回就显示「正在接收」
+    const slow = window.setTimeout(() => {
+      receivingCount = Math.max(receivingCount, 1);
+      receivingListeners.forEach((l) => l());
+    }, 400);
+    const { items: pending } = await ShareReceiver.getPending().finally(() => {
+      window.clearTimeout(slow);
+      receivingCount = 0;
+      receivingListeners.forEach((l) => l());
+    });
     if (pending?.length) {
       addShares(pending);
       onArrive();

@@ -80,7 +80,7 @@ export function homePage(m) {
         <h3>手机上随手记，电脑上接着写</h3>
         <p>想法来了就打开速记写一句，没网也能记，联网后自动上传。到了电脑上，在知识库里把素材整理成完整的文档。</p>
         <ul class="ticks">
-          <li>${ic('check', 16)}<span>安卓分享菜单里直接「存到笔记」，文字、链接、图片都行</span></li>
+          <li>${ic('check', 16)}<span>安卓分享菜单里直接「存到笔记」，文字、链接、图片、文件都行</span></li>
           <li>${ic('check', 16)}<span>Windows 上任何时候按 <kbd>Ctrl+Alt+N</kbd> 打开速记</span></li>
         </ul>
       </div>
