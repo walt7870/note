@@ -27,7 +27,7 @@ printf '%s' "$PW" | ./target/release/note-server user create --email me@example.
 | `PORT` | `18940` | |
 | `HOST` | `127.0.0.1` | systemd 部署时保持 `127.0.0.1`，由 openresty 反代 |
 | `BASE_PATH` | `/note` | 接口在 `BASE_PATH/api/v1`，Web 在 `BASE_PATH/`，下载目录在 `BASE_PATH/download/`；设为空字符串表示挂在根路径 |
-| `NOTE_DATA_DIR` | `./.data` | 数据库 `note.db`、`attachments/`、`downloads/`、`signing-secret`、`classifier.json`；相对路径按当前工作目录解析 |
+| `NOTE_DATA_DIR` | `./.data` | 数据库 `note.db`、`attachments/`、`files/`、`files-tmp/`、`downloads/`、`signing-secret`、`classifier.json`；相对路径按当前工作目录解析 |
 | `NOTE_PUBLIC_URL` | 无 | 站点公开地址（如 `https://www.niuwancheng.cn/note/`），邮件中验证、重置、邀请链接的前缀 |
 | `NOTE_SMTP_HOST`、`NOTE_SMTP_PORT`、`NOTE_SMTP_USER`、`NOTE_SMTP_PASS_FILE`、`NOTE_SMTP_FROM` | 无、587 | 发信；不设 HOST 时不发信。密码只从文件读，文件读不到时拒绝启动 |
 | `NOTE_SMTP_TLS`、`NOTE_SMTP_TLS_NAME`、`NOTE_SMTP_TLS_INSECURE` | 按端口 | `starttls`（默认）/ `tls`（465 默认）/ `none`（仅本机回环）；用 IP 连接时按 `TLS_NAME` 校验证书 |
@@ -36,6 +36,13 @@ printf '%s' "$PW" | ./target/release/note-server user create --email me@example.
 | `NOTE_CORS_ORIGINS` | 无 | 逗号分隔，追加到默认允许列表 |
 | `WEB_DIST` | 见下 | 存在 `index.html` 时才提供 Web 静态文件 |
 | `NOTE_SIGNING_SECRET` | 自动生成 | 附件签名密钥，缺省时生成并保存到 `数据目录/signing-secret`（权限 600） |
+| `NOTE_FILES_BACKEND` | `local` | 「文件」新文件存到哪里：`local`（`数据目录/files/`）或 `s3`；已有文件按各自记录的位置读取 |
+| `NOTE_FILES_MAX_MB`、`NOTE_FILES_QUOTA_MB` | 1024、5120 | 单个文件上限；每人默认的文件空间（管理员可单独调整） |
+| `NOTE_FILES_MIN_FREE_MB` | 2048 | 本地存储时磁盘至少保留的空闲空间，低于它拒绝新文件（507） |
+| `NOTE_FILES_IMPORT_TIMEOUT_MIN` | 30 | 从链接转存的超时 |
+| `NOTE_S3_ENDPOINT`、`NOTE_S3_REGION`、`NOTE_S3_BUCKET`、`NOTE_S3_PREFIX` | 无、`us-east-1`、无、空 | S3 兼容存储；`NOTE_S3_PATH_STYLE=1` 用路径风格（IP 或 localhost 的 endpoint 自动开启） |
+| `NOTE_S3_ACCESS_KEY_ID`、`NOTE_S3_SECRET_FILE` | 无 | 密钥 ID 与存放私密密钥的文件（也可用 `NOTE_S3_SECRET_ACCESS_KEY`，不推荐） |
+| `NOTE_S3_DOWNLOAD` | `redirect` | `redirect`：302 到 10 分钟有效的预签名地址；`proxy`：由服务转发（桶不对外可达时） |
 | `NOTE_LOG` | `info` | 日志级别（tracing 过滤语法，如 `debug`、`note_server=debug`），Rust 版新增 |
 
 `WEB_DIST` 未设置时依次尝试：二进制所在目录的 `../web/dist`（部署布局 `/opt/note/current/bin/note-server` → `/opt/note/current/web/dist`），开发构建（debug）再试源码目录的 `../web/dist`（即 `apps/web/dist`）；release 构建不含这一步，不嵌入本机路径。
@@ -69,6 +76,7 @@ note-server import-xhs /path/to/xiaohongshu-favorites.md --user <邮箱>   # 导
 note-server theme get                          # 输出站点模板 JSON（未设置为 null），可重定向到文件
 note-server theme set /path/to/theme.json      # 与 PUT /theme/site 同一套校验，规范化后写入；- 表示读标准输入
 note-server theme reset                        # 清除站点模板，恢复内置默认
+note-server files check-s3                     # 按当前环境变量写入、读取、删除一个探测对象，检查 S3 配置
 note-server version
 ```
 
@@ -95,6 +103,8 @@ note-server version
 | `src/netguard.rs` | SSRF 防护：DNS 解析后校验地址、逐跳校验重定向、连接固定到已校验 IP、超时与大小上限 |
 | `src/enrich.rs` | 来源补全：B 站接口、OG/meta 解析、字符集解码、后台队列（并发 2） |
 | `src/attachments.rs` | 图片魔数识别、SHA-256 去重存储、HMAC 签名 URL |
+| `src/files.rs` | 「文件」：文件夹、流式上传与配额预留、后台转存（进度、限流、重启恢复）、下载（签名、Range、预览白名单）、文本读取 |
+| `src/objstore.rs` | 存储后端：本地目录与 S3（SigV4 签名、分片上传、预签名下载），配置与磁盘空闲检查 |
 | `src/classifier.rs` | 分类服务：openai / openai-compatible / anthropic / gemini |
 | `src/static_files.rs` | Web 静态文件、缓存策略、SPA 回退 |
 | `src/downloads.rs` | 公开下载目录：index、缓存、MIME、Content-Disposition、Range |

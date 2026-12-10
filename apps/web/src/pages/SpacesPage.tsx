@@ -1,4 +1,4 @@
-import { ArrowUpCircle, BookOpen, ChevronRight, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, ChevronRight, FolderOpen, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
 import { Menu } from '../components/Menu';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
 import { refreshSpaces, useData } from '../lib/data';
@@ -78,6 +78,20 @@ export function SpacesPage() {
           </ul>
         )}
 
+        <ul className="card-list show-compact-block">
+          <li className="card-item">
+            <a className="card-link" href={href('/files')}>
+              <span className="tile">
+                <FolderOpen size={18} aria-hidden />
+              </span>
+              <span className="card-main">
+                <span className="card-title">文件</span>
+                <span className="card-sub">上传、转存和下载任意文件</span>
+              </span>
+              <ChevronRight size={16} aria-hidden className="card-chev" />
+            </a>
+          </li>
+        </ul>
         <h2 className="section-title">标签</h2>
         {tags && tags.length > 0 ? (
           <div className="tag-cloud">

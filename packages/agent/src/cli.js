@@ -3,9 +3,9 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { NoteClient, NoteApiError, parseSince } from './client.js';
 import { loadConfig, writeConfigFile, maskToken, checkConfigPermissions, readConfigFile, normalizeBaseUrl, DEFAULT_BASE_URL } from './config.js';
-import { formatSummary, formatTree, formatSpaces, formatNoteHeader } from './format.js';
+import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes } from './format.js';
 import { noteToMarkdown } from './markdown.js';
-import { exportNote, ExportPathError } from './export.js';
+import { exportNote, ExportPathError, resolveDownloadTarget } from './export.js';
 
 export const VERSION = '0.1.0';
 
@@ -27,6 +27,20 @@ const HELP = `note —— 个人笔记命令行（API 客户端）
   note usage <id> --project blog|creation --ref <文章路径或系列id> [--by <名称>] [--json]
                                                  登记笔记被哪个项目用过
   note export <id> --out <路径> [--json]         导出为 Markdown（含 front matter）；拒绝写进 git 仓库目录
+
+  文件（网页「文件」页）：<文件夹> 可写 id 或「资料/合同」这样的路径
+  note files ls [<文件夹>] [--search <名称>] [--json]  列出文件夹内容，或按名称搜索
+  note files info <id> [--json]                   元信息与下载链接（7 天内有效）
+  note files cat <id>                             输出文本文件内容
+  note files get <id> [--out <文件或目录>]        下载到本地（默认当前目录）；拒绝写进 git 仓库目录
+  note files put <本地文件>... [--to <文件夹>] [--json]
+                                                 上传；文件夹不存在时自动创建
+  note files import <链接> [--to <文件夹>] [--name <文件名>] [--wait] [--json]
+                                                 让服务器从链接转存；--wait 等到完成
+  note files mkdir <名称> [--to <父文件夹>]       新建文件夹
+  note files mv <id> [--to <文件夹>|--root] [--name <新名称>]
+                                                 移动或改名
+  note files rm <id>                              删除（文件夹连同里面的文件）
 
 环境变量：NOTE_BASE_URL、NOTE_TOKEN（优先于配置文件）、NOTE_EXPORT_DIRS（冒号分隔，额外允许的导出目录）、
           NOTE_CONFIG_DIR（改配置目录，默认 ~/.config/note）
@@ -380,6 +394,106 @@ const COMMANDS = {
     },
   },
 
+  files: {
+    options: {
+      out: { type: 'string', short: 'o' },
+      to: { type: 'string' },
+      root: { type: 'boolean' },
+      name: { type: 'string' },
+      search: { type: 'string' },
+      wait: { type: 'boolean' },
+    },
+    async run(ctx) {
+      need(ctx, 1, 'ls|info|cat|get|put|import|mkdir|mv|rm');
+      const [sub, ...args] = ctx.positionals;
+      const v = ctx.values;
+      const client = ctx.client();
+      const arg = (what) => {
+        if (!args[0]) throw new UsageError(`缺少参数：${what}`);
+        return args[0];
+      };
+      switch (sub) {
+        case 'ls': {
+          const r = await client.listFiles({ folder: args[0], q: v.search });
+          if (v.json) return ctx.json(r);
+          const where = v.search ? `搜索「${v.search}」` : r.path.length ? `/${r.path.map((p) => p.name).join('/')}` : '/';
+          ctx.out(`${where}  （${r.items.length} 项，已用 ${formatBytes(r.usage.used_bytes)} / ${formatBytes(r.usage.quota_bytes)}）`);
+          if (!r.items.length) return ctx.out(v.search ? '没有名称匹配的文件' : '（空）');
+          return ctx.out(r.items.map(formatFile).join('\n'));
+        }
+        case 'info': {
+          const f = await client.getFile(arg('<id>'));
+          if (v.json) return ctx.json({ ...f, download_url: f.download_url ? client.absoluteUrl(f.download_url) : undefined });
+          ctx.out(formatFile(f));
+          if (f.path?.length) ctx.out(`位置：/${f.path.map((p) => p.name).join('/')}`);
+          if (f.download_url) ctx.out(`下载链接（7 天内有效）：${client.absoluteUrl(f.download_url)}`);
+          return;
+        }
+        case 'cat': {
+          const t = await client.fileText(arg('<id>'), 1024 * 1024);
+          ctx.io.stdout.write(t.text);
+          if (t.truncated) ctx.err('\n（只输出了开头 1 MB，完整内容请用 note files get 下载）');
+          return;
+        }
+        case 'get': {
+          const f = await client.getFile(arg('<id>'));
+          if (f.kind === 'folder') throw new UsageError('这是文件夹，不能下载');
+          const target = resolveDownloadTarget(f.name, v.out, { env: ctx.io.env, mode: 'cli', cwd: ctx.io.cwd });
+          const res = await client.downloadTo(f, target);
+          if (v.json) return ctx.json({ id: f.id, ...res });
+          return ctx.out(`已保存：${res.path}（${formatBytes(res.bytes)}）`);
+        }
+        case 'put': {
+          if (!args.length) throw new UsageError('缺少参数：<本地文件>');
+          const done = [];
+          for (const a of args) {
+            const p = a.startsWith('/') ? a : `${ctx.io.cwd}/${a}`;
+            const f = await client.uploadFile(p, { folder: v.to, name: args.length === 1 ? v.name : undefined });
+            done.push(f);
+            if (!v.json) ctx.out(`已上传：${formatFile(f)}`);
+          }
+          if (v.json) ctx.json(done);
+          return;
+        }
+        case 'import': {
+          let f = await client.importFile(arg('<链接>'), { folder: v.to, name: v.name });
+          if (v.wait) {
+            while (f.status === 'importing') {
+              await new Promise((r) => setTimeout(r, 1500));
+              f = await client.getFile(f.id);
+            }
+          }
+          if (v.json) return ctx.json(f);
+          if (f.status === 'failed') throw new NoteApiError(`转存失败：${f.error ?? '未知原因'}`, { code: 'import_failed' });
+          return ctx.out(f.status === 'ready' ? `已转存：${formatFile(f)}` : `已开始转存：${formatFile(f)}\n用 note files info ${f.id} 查看进度`);
+        }
+        case 'mkdir': {
+          const f = await client.createFolder(arg('<名称>'), v.to);
+          if (v.json) return ctx.json(f);
+          return ctx.out(`已新建：${formatFile(f)}`);
+        }
+        case 'mv': {
+          const id = arg('<id>');
+          /** @type {{ name?: string, parent_id?: string|null }} */
+          const body = {};
+          if (v.name) body.name = v.name;
+          if (v.root) body.parent_id = null;
+          else if (v.to) body.parent_id = await client.resolveFolderId(v.to);
+          if (!Object.keys(body).length) throw new UsageError('需要 --to <文件夹>、--root 或 --name <新名称>');
+          const f = await client.patchFile(id, body);
+          if (v.json) return ctx.json(f);
+          return ctx.out(`已更新：${formatFile(f)}`);
+        }
+        case 'rm': {
+          await client.deleteFile(arg('<id>'));
+          if (v.json) return ctx.json({ ok: true });
+          return ctx.out('已删除');
+        }
+        default:
+          throw new UsageError(`未知的 files 子命令：${sub}`);
+      }
+    },
+  },
   export: {
     options: { out: { type: 'string', short: 'o' } },
     async run(ctx) {

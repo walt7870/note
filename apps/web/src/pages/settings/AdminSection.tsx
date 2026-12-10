@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Ban, HardDrive, MailCheck, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
+import { AlertCircle, Ban, FolderOpen, HardDrive, MailCheck, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { AdminUser, Invite, Registration, SiteSettings } from '../../api/types';
 import { ConfirmDialog, Dialog } from '../../components/Dialog';
@@ -418,7 +418,7 @@ function UsersBlock() {
   const [action, setAction] = useState<UserAction | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [quotaFor, setQuotaFor] = useState<AdminUser | null>(null);
+  const [quotaFor, setQuotaFor] = useState<{ user: AdminUser; kind: QuotaKind } | null>(null);
   const load = useCallback(() => {
     setError(null);
     api.listUsers().then(setItems, (e) => setError(errorMessage(e)));
@@ -467,7 +467,8 @@ function UsersBlock() {
               ...(!(u.email_verified ?? !!u.email_verified_at)
                 ? [{ label: '标记邮箱已验证', icon: <MailCheck size={16} />, run: () => setAction({ user: u, patch: { email_verified: true }, title: '标记邮箱已验证？', message: `确认 ${u.email} 确实属于对方后再标记。标记后对方可以直接登录。`, confirm: '已标记为已验证' }) }]
                 : []),
-              { label: '调整图片空间', icon: <HardDrive size={16} />, run: () => setQuotaFor(u) },
+              { label: '调整图片空间', icon: <HardDrive size={16} />, run: () => setQuotaFor({ user: u, kind: 'images' }) },
+              { label: '调整文件空间', icon: <FolderOpen size={16} />, run: () => setQuotaFor({ user: u, kind: 'files' }) },
               u.status === 'active'
                 ? { label: '停用账号', icon: <UserX size={16} />, danger: true, disabled: self || lastAdmin, run: () => setAction({ user: u, patch: { status: 'disabled' }, title: '停用账号？', message: `${u.email} 会立即退出所有设备、不能再登录。笔记数据保留，可以随时重新启用。`, confirm: '已停用', danger: true }) }
                 : { label: '重新启用', icon: <UserCheck size={16} />, run: () => setAction({ user: u, patch: { status: 'active' }, title: '重新启用账号？', message: `${u.email} 可以重新登录。`, confirm: '已启用' }) },
@@ -495,6 +496,12 @@ function UsersBlock() {
                         {u.storage.custom ? '（单独设置）' : ''}
                       </span>
                     )}
+                    {u.files_storage && (
+                      <span className={u.files_storage.used_bytes >= u.files_storage.quota_bytes * 0.95 ? 'text-danger' : undefined}>
+                        文件 {formatBytes(u.files_storage.used_bytes)} / {formatBytes(u.files_storage.quota_bytes)}
+                        {u.files_storage.custom ? '（单独设置）' : ''}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <Menu label={`${u.email} 的操作`} items={menu} />
@@ -504,11 +511,12 @@ function UsersBlock() {
         </ul>
       )}
       <QuotaDialog
-        user={quotaFor}
+        user={quotaFor?.user ?? null}
+        kind={quotaFor?.kind ?? 'images'}
         onClose={() => setQuotaFor(null)}
         onSaved={(u) => {
           setItems((xs) => xs?.map((x) => (x.id === u.id ? { ...x, ...u } : x)) ?? xs);
-          toast({ text: `已调整图片空间：${u.email}` });
+          toast({ text: `已调整${quotaFor?.kind === 'files' ? '文件' : '图片'}空间：${u.email}` });
           setQuotaFor(null);
         }}
       />
@@ -531,22 +539,28 @@ function UsersBlock() {
 }
 
 /** 调整某个用户的图片空间（GB，可带一位小数）；「恢复默认」清除单独设置。 */
-function QuotaDialog({ user, onClose, onSaved }: { user: AdminUser | null; onClose: () => void; onSaved: (u: AdminUser) => void }) {
+type QuotaKind = 'images' | 'files';
+
+function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null; kind: QuotaKind; onClose: () => void; onSaved: (u: AdminUser) => void }) {
   const [gb, setGb] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const storage = kind === 'files' ? user?.files_storage : user?.storage;
+  const max = kind === 'files' ? 16384 : 1024;
   useEffect(() => {
-    if (user?.storage) setGb(String(Math.round((user.storage.quota_bytes / 1024 ** 3) * 10) / 10));
+    if (storage) setGb(String(Math.round((storage.quota_bytes / 1024 ** 3) * 10) / 10));
     setErr(null);
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, kind]);
   const save = async (reset: boolean) => {
     if (!user || busy) return;
     const n = Number(gb);
-    if (!reset && !(n >= 0.1 && n <= 1024)) return setErr('请输入 0.1 到 1024 之间的数字（单位 GB）');
+    if (!reset && !(n >= 0.1 && n <= max)) return setErr(`请输入 0.1 到 ${max} 之间的数字（单位 GB）`);
     setBusy(true);
     setErr(null);
     try {
-      onSaved(await api.patchUser(user.id, { storage_quota_mb: reset ? null : Math.round(n * 1024) }));
+      const mb = reset ? null : Math.round(n * 1024);
+      onSaved(await api.patchUser(user.id, kind === 'files' ? { files_quota_mb: mb } : { storage_quota_mb: mb }));
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
@@ -556,11 +570,11 @@ function QuotaDialog({ user, onClose, onSaved }: { user: AdminUser | null; onClo
   return (
     <Dialog
       open={!!user}
-      title="调整图片空间"
+      title={kind === 'files' ? '调整文件空间' : '调整图片空间'}
       onClose={onClose}
       footer={
         <>
-          {user?.storage?.custom && (
+          {storage?.custom && (
             <button className="btn btn-ghost push-right" onClick={() => void save(true)} disabled={busy}>
               恢复默认
             </button>
@@ -574,10 +588,10 @@ function QuotaDialog({ user, onClose, onSaved }: { user: AdminUser | null; onClo
         </>
       }
     >
-      {user?.storage && (
+      {user && storage && (
         <div className="quota-now">
           <p className="muted">{user.email}</p>
-          <StorageBar s={user.storage} />
+          <StorageBar s={storage} kind={kind} />
         </div>
       )}
       <form
@@ -603,7 +617,7 @@ function QuotaDialog({ user, onClose, onSaved }: { user: AdminUser | null; onClo
           autoFocus
         />
         <p className="hint" id="quota-hint">
-          调小不会删除已有图片，只是超出后不能再上传。
+          {kind === 'files' ? '调小不会删除已有文件，只是超出后不能再上传或转存。' : '调小不会删除已有图片，只是超出后不能再上传。'}
         </p>
         {err && (
           <p className="field-error" role="alert">

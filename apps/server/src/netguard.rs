@@ -267,35 +267,34 @@ impl SafeFetcher {
         Ok(SafeFetcher { opts, client })
     }
 
-    async fn run(
+    /// 跟随重定向（每一跳重新检查地址）直到拿到非重定向响应，正文留给调用方按需读取。
+    /// 不受 `timeout` 和 `max_bytes` 限制：调用方自己限时、限量（文件转存用它流式写盘）。
+    pub async fn open(
         &self,
         raw_url: &str,
         headers: &[(&'static str, &'static str)],
-    ) -> Result<SafeResponse, FetchError> {
+    ) -> Result<(Url, reqwest::Response), FetchError> {
         let allow = self.opts.allow.clone();
         let mut current = check_url(raw_url, &*allow)?;
         let mut hop = 0usize;
         loop {
-            let mut req = self
-                .client
-                .get(current.clone())
-                .header(reqwest::header::ACCEPT, DEFAULT_ACCEPT);
+            let mut req = self.client.get(current.clone());
+            if !headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("accept"))
+            {
+                req = req.header(reqwest::header::ACCEPT, DEFAULT_ACCEPT);
+            }
             for (k, v) in headers {
                 req = req.header(*k, *v);
             }
-            let mut res = req.send().await.map_err(|e| error_chain(&e))?;
+            let res = req.send().await.map_err(|e| error_chain(&e))?;
             let status = res.status().as_u16();
             let location = res
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
                 .map(String::from);
-            let content_type = res
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string();
             if (300..400).contains(&status) {
                 if let Some(loc) = location {
                     if hop >= self.opts.max_redirects {
@@ -309,25 +308,51 @@ impl SafeFetcher {
                     continue;
                 }
             }
-            let max = self.opts.max_bytes;
-            let mut body: Vec<u8> = Vec::new();
-            let mut truncated = false;
-            while let Some(chunk) = res.chunk().await.map_err(|e| error_chain(&e))? {
-                body.extend_from_slice(&chunk);
-                if body.len() >= max {
-                    body.truncate(max);
-                    truncated = true;
-                    break;
-                }
-            }
-            return Ok(SafeResponse {
-                url: current.to_string(),
-                status,
-                content_type,
-                body,
-                truncated,
-            });
+            return Ok((current, res));
         }
+    }
+
+    /// 按本抓取器的地址策略检查链接（不发请求）。
+    pub fn check(&self, raw_url: &str) -> Result<Url, FetchError> {
+        check_url(raw_url, &*self.opts.allow)
+    }
+
+    /// 把读取正文时的错误转成 FetchError（供 `open` 的调用方使用）。
+    pub fn body_error(e: &reqwest::Error) -> FetchError {
+        error_chain(e)
+    }
+
+    async fn run(
+        &self,
+        raw_url: &str,
+        headers: &[(&'static str, &'static str)],
+    ) -> Result<SafeResponse, FetchError> {
+        let (current, mut res) = self.open(raw_url, headers).await?;
+        let status = res.status().as_u16();
+        let content_type = res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let max = self.opts.max_bytes;
+        let mut body: Vec<u8> = Vec::new();
+        let mut truncated = false;
+        while let Some(chunk) = res.chunk().await.map_err(|e| error_chain(&e))? {
+            body.extend_from_slice(&chunk);
+            if body.len() >= max {
+                body.truncate(max);
+                truncated = true;
+                break;
+            }
+        }
+        Ok(SafeResponse {
+            url: current.to_string(),
+            status,
+            content_type,
+            body,
+            truncated,
+        })
     }
 }
 

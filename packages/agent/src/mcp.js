@@ -4,12 +4,15 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { NoteClient, NoteApiError, parseSince } from './client.js';
-import { formatSummary, formatTree, formatSpaces, formatNoteHeader } from './format.js';
-import { exportNote, ExportPathError, defaultExportDir } from './export.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes } from './format.js';
+import { exportNote, ExportPathError, defaultExportDir, resolveDownloadTarget } from './export.js';
 import { noteToMarkdown } from './markdown.js';
 import { VERSION } from './cli.js';
 
-export const INSTRUCTIONS = `note 是用户的个人笔记库（收藏的文章/小红书/B站/知乎链接、速记、长文档），通过本服务只读检索，并可登记使用记录。
+export const INSTRUCTIONS = `note 是用户的个人笔记库（收藏的文章/小红书/B站/知乎链接、速记、长文档）和「文件」（文件夹与任意文件）。通过本服务检索与读取笔记、浏览与下载文件，并可登记使用记录；写操作（速记、上传、转存）需要用户显式开启。
 
 使用规则：
 1. 笔记是私人素材，可能含他人有版权的原文。引用到公开仓库（博客 blog、technology-skill 等）时，只提炼观点、改写表述并注明原始出处链接，不照搬原文，也不要把笔记全文写进这些仓库。
@@ -18,9 +21,13 @@ export const INSTRUCTIONS = `note 是用户的个人笔记库（收藏的文章/
 4. 需要人审阅原文时用 export_markdown，它只能写到 ~/.cache/note/export/ 或 NOTE_EXPORT_DIRS 允许的目录，不能写进 git 仓库。
 5. 标签有命名空间约定：topic:xxx、series:<系列id>、blog:<分类>。
 6. 写操作还会被服务端按令牌 scope 拦截；遇到 401/403 时把提示告诉用户，不要反复重试。
-7. 令牌属于某个账号：检索、读取、登记都只涉及该账号自己的笔记，看不到其他人的数据。`;
+7. 令牌属于某个账号：检索、读取、登记都只涉及该账号自己的笔记，看不到其他人的数据。
+8. 文件：list_files 浏览「文件」里的文件夹和文件，get_file 读元信息和短期下载链接（文本文件可直接带出内容），download_file 保存到本地（目录限制同 export_markdown）。
+   文件同样是私人资料；下载链接 7 天内有效，拿到链接的人都能下载，不要贴到公开的地方。`;
 
 const SEARCH_MAX = 50;
+const FILE_TEXT_DEFAULT = 20000;
+const FILE_TEXT_MAX = 200000;
 const BODY_PAGE_DEFAULT = 6000;
 const BODY_PAGE_MAX = 20000;
 
@@ -288,6 +295,154 @@ export function createServer(opts = {}) {
     })
   );
 
+  // ---------- 文件 ----------
+  server.registerTool(
+    'list_files',
+    {
+      title: '文件列表',
+      description:
+        '浏览「文件」：列出某个文件夹里的子文件夹和文件（名称、id、类型、大小、状态、来源链接），或按名称搜索全部文件。' +
+        '读文件内容用 get_file，保存到本地用 download_file。',
+      inputSchema: {
+        folder: z.string().optional().describe('文件夹 id，或「资料/合同」这样的路径；省略为根目录'),
+        query: z.string().optional().describe('按名称搜索（全部文件夹）；给了就忽略 folder'),
+      },
+      annotations: readOnly,
+    },
+    guarded(async (a) => {
+      const r = await client.listFiles({ folder: a.folder, q: a.query });
+      const where = a.query ? `搜索「${a.query}」` : r.path.length ? `/${r.path.map((p) => p.name).join('/')}` : '/（根目录）';
+      const head = `${where}  共 ${r.items.length} 项 · 已用 ${formatBytes(r.usage.used_bytes)} / ${formatBytes(r.usage.quota_bytes)}`;
+      if (!r.items.length) return ok(`${head}\n（${a.query ? '没有名称匹配的文件' : '这个文件夹是空的'}）`);
+      return ok([head, '', ...r.items.map(formatFile)].join('\n'));
+    })
+  );
+
+  server.registerTool(
+    'get_file',
+    {
+      title: '读取文件',
+      description:
+        '读取一个文件的元信息和 7 天有效的下载链接；如果是文本类文件（txt、md、csv、json 等）同时返回内容开头（按字符数截断）。' +
+        '二进制文件（PDF、图片、压缩包等）请用 download_file 保存到本地后再处理。',
+      inputSchema: {
+        id: z.string().min(1).describe('文件 id（list_files 结果中方括号里的值）'),
+        max_chars: z.number().int().min(0).max(FILE_TEXT_MAX).optional().describe(`文本最多返回多少字符，默认 ${FILE_TEXT_DEFAULT}；0 表示不读内容`),
+      },
+      annotations: readOnly,
+    },
+    guarded(async (a) => {
+      const f = await client.getFile(a.id);
+      const lines = [formatFile(f)];
+      if (f.path?.length) lines.push(`位置：/${f.path.map((p) => p.name).join('/')}`);
+      if (f.kind === 'folder') return ok(lines.concat('（这是文件夹，用 list_files 查看内容）').join('\n'));
+      if (f.download_url) lines.push(`下载链接（7 天内有效，不要公开）：${client.absoluteUrl(f.download_url)}`);
+      const max = a.max_chars ?? FILE_TEXT_DEFAULT;
+      if (f.status === 'ready' && f.text && max > 0) {
+        // 服务端按字节截断，这里多取一些再按字符裁
+        const t = await client.fileText(f.id, Math.min(max * 4, 1024 * 1024));
+        const chars = [...t.text];
+        const truncated = t.truncated || chars.length > max;
+        lines.push('', '--- 内容 ---', chars.slice(0, max).join(''));
+        if (truncated) lines.push('', `……（只显示了开头 ${Math.min(chars.length, max)} 个字符，完整内容请 download_file）`);
+      } else if (f.status === 'ready' && max > 0) {
+        lines.push('（不是文本文件，内容请用 download_file 保存到本地后查看）');
+      }
+      return ok(lines.join('\n'));
+    })
+  );
+
+  server.registerTool(
+    'download_file',
+    {
+      title: '下载文件',
+      description:
+        `把「文件」里的一个文件保存到本地。dest 可为文件或目录；相对路径相对 ${defaultExportDir(env)}；省略时保存到该目录下的 files/。` +
+        '只允许写到该目录或环境变量 NOTE_EXPORT_DIRS 显式允许的目录，任何位于 git 仓库内的位置都会被拒绝。',
+      inputSchema: {
+        id: z.string().min(1).describe('文件 id'),
+        dest: z.string().optional().describe('目标文件或目录，可省略'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    guarded(async (a) => {
+      const f = await client.getFile(a.id);
+      if (f.kind === 'folder') return fail('这是文件夹，不能下载；请对其中的文件逐个下载');
+      const target = resolveDownloadTarget(f.name, a.dest, { env, mode: 'mcp' });
+      const res = await client.downloadTo(f, target);
+      return ok(`已保存：${res.path}（${formatBytes(res.bytes)}）。这是私人资料，不要原样放进公开仓库。`);
+    })
+  );
+
+  if (writeEnabled) {
+    server.registerTool(
+      'upload_file',
+      {
+        title: '上传文件',
+        description:
+          '把本机的一个文件上传到「文件」。只在用户明确要求保存某个文件时使用；不能上传密钥、令牌、.env 之类的敏感文件。需要令牌带 write scope。',
+        inputSchema: {
+          path: z.string().min(1).describe('本机文件的绝对路径'),
+          folder: z.string().optional().describe('目标文件夹 id 或路径（如「资料/合同」，不存在时自动创建）；省略为根目录'),
+          name: z.string().optional().describe('保存的文件名，默认用本地文件名；同名时服务端自动加 (2)'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      guarded(async (a) => {
+        const p = a.path.startsWith('~/') ? path.join(env.HOME || os.homedir(), a.path.slice(2)) : a.path;
+        if (!path.isAbsolute(p)) return fail('path 必须是绝对路径');
+        if (sensitiveUploadPath(p, env)) return fail(`拒绝上传 ${p}：这是密钥、令牌或环境配置一类的敏感文件`);
+        const f = await client.uploadFile(p, { folder: a.folder, name: a.name });
+        return ok(`已上传：${formatFile(f)}`);
+      })
+    );
+
+    server.registerTool(
+      'import_file_url',
+      {
+        title: '从链接转存',
+        description:
+          '让服务器从一个 http(s) 链接下载文件并保存到「文件」（服务器后台进行，适合大文件）。只能转存公网地址；需要登录的链接无法转存。' +
+          '默认最多等待 wait_seconds 秒，完成就返回结果，否则返回「转存中」，之后可用 get_file 查看进度。需要令牌带 write scope。',
+        inputSchema: {
+          url: z.string().url().describe('文件的下载链接'),
+          folder: z.string().optional().describe('目标文件夹 id 或路径（不存在时自动创建）；省略为根目录'),
+          name: z.string().optional().describe('保存的文件名，默认取对方提供的文件名'),
+          wait_seconds: z.number().int().min(0).max(120).optional().describe('最多等待完成的秒数，默认 30'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      },
+      guarded(async (a) => {
+        let f = await client.importFile(a.url, { folder: a.folder, name: a.name });
+        const deadline = Date.now() + (a.wait_seconds ?? 30) * 1000;
+        while (f.status === 'importing' && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 1500));
+          f = await client.getFile(f.id);
+        }
+        if (f.status === 'failed') return fail(`转存失败：${f.error ?? '未知原因'}  [${f.id}]`);
+        if (f.status === 'importing') return ok(`已开始转存，仍在进行中：${formatFile(f)}\n稍后用 get_file(id="${f.id}") 查看进度。`);
+        return ok(`已转存：${formatFile(f)}`);
+      })
+    );
+
+    server.registerTool(
+      'create_folder',
+      {
+        title: '新建文件夹',
+        description: '在「文件」里新建文件夹。需要令牌带 write scope。',
+        inputSchema: {
+          name: z.string().min(1).describe('文件夹名称'),
+          parent: z.string().optional().describe('父文件夹 id 或路径；省略为根目录'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      },
+      guarded(async (a) => {
+        const f = await client.createFolder(a.name, a.parent);
+        return ok(`已新建：${formatFile(f)}`);
+      })
+    );
+  }
+
   // ---------- resource：note://{id} ----------
   server.registerResource(
     'note',
@@ -314,11 +469,26 @@ export function createServer(opts = {}) {
   return server;
 }
 
+/** 本机敏感位置（密钥、令牌配置），upload_file 一律拒绝。 */
+export function sensitiveUploadPath(p, env = process.env) {
+  const home = env.HOME || os.homedir();
+  const real = (() => {
+    try {
+      return fs.realpathSync.native(p);
+    } catch {
+      return path.resolve(p);
+    }
+  })();
+  const deny = ['.ssh', '.gnupg', '.aws', '.config/note', '.kube', '.docker', '.netrc', '.npmrc', '.pypirc', '.git-credentials'].map((d) => path.join(home, d));
+  if (deny.some((d) => real === d || real.startsWith(d + path.sep))) return true;
+  return /(^|\/)(\.env(\..*)?|id_[a-z0-9]+|.*\.pem|.*\.key)$/i.test(real);
+}
+
 /** 以 stdio 启动。 */
 export async function runStdio(env = process.env) {
   const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js');
   const server = createServer({ env });
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  process.stderr.write(`note-mcp ${VERSION} 已启动（stdio）${env.NOTE_MCP_WRITE === '1' ? '，已启用 create_memo' : ''}\n`);
+  process.stderr.write(`note-mcp ${VERSION} 已启动（stdio）${env.NOTE_MCP_WRITE === '1' ? '，已启用 create_memo、upload_file、import_file_url、create_folder' : ''}\n`);
 }

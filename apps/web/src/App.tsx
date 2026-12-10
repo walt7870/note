@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, FolderOpen } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -18,6 +18,7 @@ import { MemoPage } from './pages/MemoPage';
 import { NotePage } from './pages/NotePage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { FilesPage } from './pages/FilesPage';
 import { SharePage } from './pages/SharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
@@ -167,6 +168,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'settings':
       page = <SettingsPage route={route} onLogout={onLogout} />;
       break;
+    case 'files':
+      page = <FilesPage key={route.parts[1] ?? ''} route={route} />;
+      break;
     default:
       page = null;
   }
@@ -232,6 +236,7 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
     { key: 'inbox', label: '收件箱', icon: <Inbox size={16} aria-hidden />, to: '/inbox', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
     { key: 'memo', label: '速记', icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
     { key: 'search', label: '搜索', icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
+    { key: 'files', label: '文件', icon: <FolderOpen size={16} aria-hidden />, to: '/files' },
     { key: 'share', label: '保存分享', icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
   ];
   const shownTags = allTags ? tags ?? [] : (tags ?? []).slice(0, 12);
@@ -395,7 +400,7 @@ function BottomNav({ section }: { section: string }) {
   const items = [
     { key: ['inbox'], label: '收件箱', icon: <Inbox size={22} aria-hidden />, to: '/inbox', badge: inbox?.count ? countText(inbox.count, inbox.more) : undefined },
     { key: ['memo'], label: '速记', icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
-    { key: ['spaces', 'space', 'tag', 'settings'], label: '知识库', icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
+    { key: ['spaces', 'space', 'tag', 'settings', 'files'], label: '知识库', icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: '搜索', icon: <Search size={22} aria-hidden />, to: '/search' },
   ];
   return (

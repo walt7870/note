@@ -137,17 +137,20 @@ export function AccountSection({ onLogout }: { onLogout: () => void }) {
 }
 
 /** 已用 / 上限，带进度条；接近上限时变色并提示。 */
-export function StorageBar({ s }: { s: Storage }) {
+export function StorageBar({ s, kind = 'images' }: { s: Storage; kind?: 'images' | 'files' }) {
   const ratio = s.quota_bytes > 0 ? Math.min(s.used_bytes / s.quota_bytes, 1) : 0;
   const tone = ratio >= 0.95 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok';
   return (
     <div className="storage">
-      <div className="storage-bar" role="meter" aria-valuemin={0} aria-valuemax={s.quota_bytes} aria-valuenow={s.used_bytes} aria-label="图片空间已用">
+      <div className="storage-bar" role="meter" aria-valuemin={0} aria-valuemax={s.quota_bytes} aria-valuenow={s.used_bytes} aria-label={kind === 'files' ? '文件空间已用' : '图片空间已用'}>
         <span className={`storage-fill storage-${tone}`} style={{ width: `${Math.max(ratio * 100, s.used_bytes > 0 ? 1 : 0)}%` }} />
       </div>
       <p className="storage-text num">
         已用 {formatBytes(s.used_bytes)}，共 {formatBytes(s.quota_bytes)}
-        <span className="muted"> · {s.count} 张</span>
+        <span className="muted">
+          {' '}
+          · {s.count} {kind === 'files' ? '个文件' : '张'}
+        </span>
         {tone !== 'ok' && <span className={`storage-warn storage-${tone}`}>{tone === 'danger' ? '空间快用完了' : '已用 80% 以上'}</span>}
       </p>
     </div>

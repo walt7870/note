@@ -232,6 +232,7 @@ s jd 'chown -R note:note /var/lib/note/downloads'
 - 改 `note.env` 后：`systemctl restart note`。
 - 备份恢复：`gunzip -c /var/lib/note/backups/note-<时间>.db.gz > /tmp/note.db`，`systemctl stop note`，替换 `/var/lib/note/note.db`（同时删掉旧的 `note.db-wal`、`note.db-shm`），`chown note:note /var/lib/note/note.db`，`systemctl start note`。
 - 附件：`/var/lib/note/attachments/` 按内容哈希存放、只增不改，建议另行 `rsync -a` 到其他机器；数据库备份不含附件。每张图除原图外还有去定位的显示文件（原图带定位时）、缩略图和预览图，也都按内容哈希存放在这里。
+- 文件（网页「文件」页）：默认存在 `/var/lib/note/files/`，上传与转存中的临时文件在 `/var/lib/note/files-tmp/`（启动时清理）。数据库备份不含文件本身，文件多时建议另行 `rsync -a` 这个目录，或改用 S3 兼容存储：按 `note.env.example`「文件」一节填好配置，`set -a; . /etc/note/note.env; runuser -u note -- /opt/note/current/bin/note-server files check-s3` 检查通过后再 `systemctl restart note`。改大单个文件上限 `NOTE_FILES_MAX_MB` 时，同步改 `openresty-location.conf` 里 `files/upload` 的 `client_max_body_size`。
 - 图片处理：上传后由 `note-server media-process` 子进程处理，处理中的临时文件在 `/var/lib/note/tmp/media-*`（启动时清理）。升级前上传的图片在启动后由后台补处理，日志里有「补处理图片：完成 N 张」。
 - 分类服务（默认不启用）：在 `/var/lib/note/classifier.json` 写配置（格式见 `docs/API.md`，`chown note:note`），密钥写进 `/etc/note/note.env`，然后 `systemctl restart note`。
 - 内存：服务常驻约 10–20 MB；图片处理子进程同一时间一个，最多约 260 MB。单元设了 `MemoryMax=640M`。

@@ -74,6 +74,8 @@ pub struct AppState {
     pub scrypt_gate: Semaphore,
     /// 图片处理（子进程，同一时间一个）
     pub media: crate::media::MediaWorker,
+    /// 文件管理（存储后端、预占空间、转存）
+    pub files: Arc<crate::files::AppFiles>,
     pub api_prefix: String,
 }
 
@@ -90,6 +92,8 @@ pub struct AppDeps {
     pub public_limiter: Option<Arc<RateLimiter>>,
     /// 不给时按 config.mail 构建
     pub mailer: Option<Mailer>,
+    /// 文件转存用的抓取器；不给时只允许公网地址（测试中可放行本机地址）
+    pub import_fetcher: Option<Arc<SafeFetcher>>,
 }
 
 impl AppDeps {
@@ -103,6 +107,7 @@ impl AppDeps {
             account_limiter: None,
             public_limiter: None,
             mailer: None,
+            import_fetcher: None,
         }
     }
 }
@@ -346,6 +351,10 @@ async fn cors_mw(State(st): State<St>, req: Request, next: Next) -> Response {
 }
 
 async fn body_limit_mw(req: Request, next: Next) -> Response {
+    // 文件上传流式写盘，大小由 files::upload_file 按单个文件上限检查
+    if req.uri().path().ends_with("/files/upload") {
+        return next.run(req).await;
+    }
     let declared = req
         .headers()
         .get(header::CONTENT_LENGTH)
@@ -1674,8 +1683,20 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         classifier_http,
         scrypt_gate: Semaphore::new(2),
         media: crate::media::MediaWorker::new(config.media.clone()),
+        files: Arc::new(crate::files::AppFiles(crate::files::FilesState::new(
+            &config.data_dir,
+            config.files.clone(),
+            match deps.import_fetcher {
+                Some(f) => f,
+                None => Arc::new(SafeFetcher::new(SafeFetchOptions::default())?),
+            },
+        )?)),
         api_prefix: api_prefix.clone(),
     });
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let st2 = st.clone();
+        tokio::spawn(async move { crate::files::recover(&st2).await });
+    }
 
     let api = Router::new()
         .route("/health", get(health))
@@ -1747,6 +1768,19 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/import/collection", post(import_collection))
         .route("/attachments", post(upload_attachment))
         .route("/attachments/{id}", get(get_attachment_file))
+        .route("/files", get(crate::files::list_files))
+        .route("/files/usage", get(crate::files::files_usage))
+        .route("/files/folders", post(crate::files::create_folder))
+        .route("/files/upload", post(crate::files::upload_file))
+        .route("/files/import", post(crate::files::import_file))
+        .route(
+            "/files/{id}",
+            get(crate::files::get_file_info)
+                .patch(crate::files::patch_file)
+                .delete(crate::files::delete_file),
+        )
+        .route("/files/{id}/download", get(crate::files::download_file))
+        .route("/files/{id}/text", get(crate::files::file_text))
         .route("/classifier/providers", get(classifier_providers))
         .route("/theme", get(get_theme))
         .route("/theme/site", put(put_site_theme).delete(delete_site_theme))

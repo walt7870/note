@@ -682,12 +682,13 @@ pub async fn admin_revoke_invite(
 pub async fn admin_list_users(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     authenticate(&st, &headers, "admin").await?;
     let default = st.config.media.default_quota;
+    let files_default = st.config.files.default_quota;
     let list = st
         .db
         .run(move |c| {
             list_users(c)?
                 .iter()
-                .map(|u| with_storage(c, u.admin_json(), &u.id, default))
+                .map(|u| with_all_storage(c, u.admin_json(), &u.id, default, files_default))
                 .collect::<ApiResult<Vec<_>>>()
         })
         .await?;
@@ -712,6 +713,19 @@ fn with_storage(
         "quota_bytes": custom.unwrap_or(default),
         "custom": custom.is_some(),
     });
+    Ok(v)
+}
+
+/// 管理员看到的用户 JSON：图片空间 + 文件空间。
+fn with_all_storage(
+    c: &rusqlite::Connection,
+    v: Value,
+    uid: &str,
+    default: i64,
+    files_default: i64,
+) -> ApiResult<Value> {
+    let mut v = with_storage(c, v, uid, default)?;
+    v["files_storage"] = crate::files::files_storage_json(c, uid, files_default)?;
     Ok(v)
 }
 
@@ -766,7 +780,23 @@ pub async fn admin_patch_user(
             }
         },
     };
+    // 文件空间（MB），规则同上
+    let files_quota: Option<Option<i64>> = match b.get("files_quota_mb") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => match v.as_f64() {
+            Some(n) if n.fract() == 0.0 && (1.0..=16_777_216.0).contains(&n) => {
+                Some(Some(n as i64 * 1024 * 1024))
+            }
+            _ => {
+                return Err(bad_request(
+                    "files_quota_mb 必须是 1 到 16777216 之间的整数，或 null",
+                ));
+            }
+        },
+    };
     let default = st.config.media.default_quota;
+    let files_default = st.config.files.default_quota;
     let v = st
         .db
         .run(move |conn| {
@@ -785,7 +815,13 @@ pub async fn admin_patch_user(
                         rusqlite::params![q, id],
                     )?;
                 }
-                with_storage(c, u.admin_json(), &u.id, default)
+                if let Some(q) = files_quota {
+                    c.execute(
+                        "UPDATE users SET files_quota = ? WHERE id = ?",
+                        rusqlite::params![q, id],
+                    )?;
+                }
+                with_all_storage(c, u.admin_json(), &u.id, default, files_default)
             })
         })
         .await?;

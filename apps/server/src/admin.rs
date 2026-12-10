@@ -39,6 +39,7 @@ pub const USAGE: &str = "用法：
   note-server token revoke <id>
   note-server backup <目标文件>          （在线备份数据库，目标文件不能已存在）
   note-server reindex                   （重建全文索引）
+  note-server files check-s3            （按环境变量里的 S3 配置写入、读取、删除一个探测对象）
   note-server import-xhs <md路径> --user <邮箱>
                                         （导入小红书收藏清单到该用户名下，可重复执行）
   note-server xhs-links <csv|json> --user <邮箱>
@@ -566,6 +567,35 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
                 }
             );
             Ok(if ok { 0 } else { 1 })
+        }
+
+        // ---------- 文件存储 ----------
+        (Some("files"), Some("check-s3")) => {
+            let cfg = crate::objstore::FilesConfig::from_env(&crate::config::EnvSource::Process)?;
+            let Some(s3) = cfg.s3 else {
+                errln!(io, "没有配置 S3（NOTE_S3_ENDPOINT 等）");
+                return Ok(2);
+            };
+            let desc = format!("{} 存储桶 {} 前缀「{}」", s3.endpoint, s3.bucket, s3.prefix);
+            let store = crate::objstore::S3Store::new(s3)?;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            match rt.block_on(store.check()) {
+                Ok(()) => {
+                    outln!(io, "S3 可用：{desc}（写入、读取、删除探测对象都成功）");
+                    Ok(0)
+                }
+                Err(e) => {
+                    errln!(io, "S3 不可用：{desc}：{e}");
+                    Ok(1)
+                }
+            }
+        }
+        (Some("files"), _) => {
+            errln!(io, "{USAGE}");
+            Ok(2)
         }
 
         // ---------- 运维 ----------

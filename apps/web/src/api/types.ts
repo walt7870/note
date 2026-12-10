@@ -208,6 +208,8 @@ export interface AdminUser extends User {
   email_verified_at: string | null;
   last_login_at: string | null;
   storage?: Storage;
+  /** 文件空间 */
+  files_storage?: Storage;
 }
 
 export interface AuthConfig {
@@ -251,4 +253,51 @@ export interface Invite {
 export interface SiteSettings {
   registration: Registration;
   site_name: string;
+}
+
+// ---- 文件（docs/API.md「文件」） ----
+export type FilePreview = 'image' | 'pdf' | 'text' | 'audio' | 'video';
+
+export interface FileItem {
+  id: string;
+  kind: 'folder' | 'file';
+  name: string;
+  parent_id: string | null;
+  created_at: string;
+  updated_at: string;
+  size?: number;
+  mime?: string | null;
+  status?: 'ready' | 'importing' | 'failed';
+  backend?: 'local' | 's3' | null;
+  source_url?: string | null;
+  error?: string;
+  /** 转存中：已接收字节与总大小（对方没给大小时为 null） */
+  progress?: { received: number; total: number | null };
+  download_url?: string;
+  inline_url?: string;
+  preview?: FilePreview | null;
+  text?: boolean;
+  /** 只在 GET /files/:id 返回 */
+  path?: { id: string; name: string }[];
+}
+
+export interface FilesUsage extends Storage {
+  max_file_bytes: number;
+  backend: 'local' | 's3';
+}
+
+export interface FileList {
+  folder: string | null;
+  path: { id: string; name: string }[];
+  items: FileItem[];
+  usage: FilesUsage;
+}
+
+export interface FileText {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  text: string;
+  truncated: boolean;
 }

@@ -235,6 +235,30 @@ const MIGRATIONS: &[&str] = &[
       CREATE INDEX attachments_preview ON attachments(preview_sha256);
       ALTER TABLE users ADD COLUMN storage_quota INTEGER;
     "#,
+    // v6：文件管理（与图片附件分开：任意类型、可放 S3、按文件夹组织）
+    r#"
+      CREATE TABLE files (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        parent_id TEXT,
+        kind TEXT NOT NULL,            -- folder / file
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        mime TEXT,
+        sha256 TEXT,
+        backend TEXT,                  -- local / s3（文件夹为空）
+        object_key TEXT,               -- 服务端生成，不含用户文件名
+        status TEXT NOT NULL DEFAULT 'ready', -- ready / importing / failed
+        source_url TEXT,               -- 转存的原链接
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX files_parent ON files(user_id, parent_id);
+      CREATE UNIQUE INDEX files_name ON files(user_id, IFNULL(parent_id, ''), name);
+      CREATE INDEX files_status ON files(status);
+      ALTER TABLE users ADD COLUMN files_quota INTEGER;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

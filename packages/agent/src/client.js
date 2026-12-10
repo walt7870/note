@@ -1,4 +1,7 @@
 // note 服务 REST 接口客户端（契约见 docs/API.md）。
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { loadConfig, normalizeBaseUrl } from './config.js';
 
 /**
@@ -10,6 +13,11 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
  *   usages: {project:string,ref:string,by:string,at:string}[] }} Note
  * @typedef {{ id: string, name: string, description: string, icon: string|null, sort_order: number, note_count: number, created_at: string, updated_at: string }} Space
  * @typedef {{ id: string, title: string, kind: Kind, children: TreeNode[] }} TreeNode
+ * @typedef {{ id: string, kind: 'folder'|'file', name: string, parent_id: string|null, created_at: string, updated_at: string,
+ *   size?: number, mime?: string|null, status?: 'ready'|'importing'|'failed', backend?: string|null, source_url?: string|null, error?: string,
+ *   progress?: { received: number, total: number|null }, download_url?: string, inline_url?: string, preview?: string|null, text?: boolean,
+ *   path?: {id:string,name:string}[] }} FileItem
+ * @typedef {{ used_bytes: number, count: number, quota_bytes: number, custom: boolean, max_file_bytes: number, backend: string }} FilesUsage
  */
 
 /** 各路径所需 scope，用于 403 提示。 */
@@ -53,10 +61,17 @@ export function describeHttpError(status, body, ctx) {
     case 404:
       return `未找到：${ctx.path}${tail}`;
     case 409:
+      if (ctx.path.startsWith('/files')) return `冲突：文件还没准备好或名称冲突${tail}`;
       if (ctx.path.startsWith('/spaces/')) return `冲突：知识库不为空，不能删除${tail}`;
       return `冲突：笔记已被其他端修改（版本号不符）。请先重新读取最新版本再修改${tail}`;
     case 413:
       return `内容过大，被服务端拒绝${tail}`;
+    case 415:
+      return `文件不是文本，不能直接读取内容，请下载后查看${tail}`;
+    case 429:
+      return `操作太频繁或同时进行的传输太多，请稍后再试${tail}`;
+    case 507:
+      return `服务器磁盘空间不足${tail}`;
     case 501:
       return `服务端未实现或未启用该功能（例如分类服务未配置）${tail}`;
     case 502:
@@ -89,7 +104,7 @@ export class NoteClient {
   /**
    * @param {string} method
    * @param {string} path 以 / 开头，相对 base_url（base_url 自带 /note/api/v1 前缀，所以这里用字符串拼接）
-   * @param {{ query?: Record<string, any>, body?: any, auth?: boolean }} [opts]
+   * @param {{ query?: Record<string, any>, body?: any, auth?: boolean, raw?: { stream: ReadableStream, length: number, type?: string }, timeoutMs?: number|null }} [opts]
    */
   async request(method, path, opts = {}) {
     let url = this.baseUrl + path;
@@ -111,17 +126,27 @@ export class NoteClient {
       }
       headers.authorization = `Bearer ${this.token}`;
     }
+    /** @type {any} */
     let payload;
-    if (opts.body !== undefined) {
+    if (opts.raw) {
+      headers['content-type'] = opts.raw.type || 'application/octet-stream';
+      headers['content-length'] = String(opts.raw.length);
+      payload = opts.raw.stream;
+    } else if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';
       payload = JSON.stringify(opts.body);
     }
+    const timeoutMs = opts.timeoutMs === undefined ? this.timeoutMs : opts.timeoutMs;
     let res;
     try {
-      res = await this.fetch(url, { method, headers, body: payload, signal: AbortSignal.timeout(this.timeoutMs) });
+      /** @type {any} */
+      const init = { method, headers, body: payload };
+      if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
+      if (opts.raw) init.duplex = 'half';
+      res = await this.fetch(url, init);
     } catch (err) {
       const e = /** @type {any} */ (err);
-      const reason = e?.name === 'TimeoutError' ? `超时（${this.timeoutMs} ms）` : (e?.cause?.code || e?.cause?.errors?.[0]?.code || e?.cause?.message || e?.message || String(e));
+      const reason = e?.name === 'TimeoutError' ? `超时（${timeoutMs} ms）` : (e?.cause?.code || e?.cause?.errors?.[0]?.code || e?.cause?.message || e?.message || String(e));
       throw new NoteApiError(`无法连接笔记服务 ${this.baseUrl}：${reason}。请检查网络、NOTE_BASE_URL 或配置文件中的 base_url`, { code: 'network' });
     }
     const text = await res.text();
@@ -195,6 +220,123 @@ export class NoteClient {
     return this.request('GET', '/tags');
   }
 
+  // ---------- 文件 ----------
+
+  /**
+   * 列出文件夹内容。folder 为文件夹 id 或「资料/合同」这样的路径；省略为根目录。q 为按名称搜索（全部文件夹）。
+   * @param {{ folder?: string, q?: string }} [params]
+   * @returns {Promise<{ folder: string|null, path: {id:string,name:string}[], items: FileItem[], usage: FilesUsage }>}
+   */
+  listFiles(params = {}) {
+    const query = {};
+    if (params.q) query.q = params.q;
+    else if (params.folder) Object.assign(query, looksLikeId(params.folder) ? { parent_id: params.folder } : { path: params.folder });
+    return this.request('GET', '/files', { query });
+  }
+
+  /** @param {string} id @returns {Promise<FileItem>} */
+  getFile(id) {
+    return this.request('GET', `/files/${encodeURIComponent(id)}`);
+  }
+
+  /** @param {string} id @param {number} [max] @returns {Promise<{id:string,name:string,mime:string,size:number,text:string,truncated:boolean}>} */
+  fileText(id, max) {
+    return this.request('GET', `/files/${encodeURIComponent(id)}/text`, { query: { max } });
+  }
+
+  /** @returns {Promise<FilesUsage>} */
+  filesUsage() {
+    return this.request('GET', '/files/usage');
+  }
+
+  /** @param {string} name @param {string} [folder] 父文件夹 id 或路径 */
+  async createFolder(name, folder) {
+    const parent_id = folder ? await this.resolveFolderId(folder, true) : null;
+    return this.request('POST', '/files/folders', { body: { name, parent_id } });
+  }
+
+  /**
+   * 上传本地文件（流式，不整体读进内存）。
+   * @param {string} localPath
+   * @param {{ name?: string, folder?: string }} [opts] folder 为文件夹 id 或路径（不存在时创建）
+   * @returns {Promise<FileItem>}
+   */
+  uploadFile(localPath, opts = {}) {
+    const st = fs.statSync(localPath);
+    if (!st.isFile()) throw new NoteApiError(`不是普通文件：${localPath}`, { code: 'not_file' });
+    const name = opts.name || localPath.split(/[\\/]/).pop() || 'file';
+    const query = { name };
+    if (opts.folder) Object.assign(query, looksLikeId(opts.folder) ? { parent_id: opts.folder } : { folder: opts.folder });
+    const stream = /** @type {ReadableStream} */ (Readable.toWeb(fs.createReadStream(localPath)));
+    // 大文件按 1 MB/s 估算超时，至少 2 分钟
+    const timeoutMs = Math.max(120_000, Math.ceil(st.size / 1_000_000) * 1000);
+    return this.request('POST', '/files/upload', { query, raw: { stream, length: st.size }, timeoutMs });
+  }
+
+  /**
+   * 让服务器从链接转存文件（后台进行，返回 importing 状态的记录）。
+   * @param {string} url @param {{ name?: string, folder?: string }} [opts]
+   * @returns {Promise<FileItem>}
+   */
+  importFile(url, opts = {}) {
+    const body = { url, name: opts.name || undefined };
+    if (opts.folder) Object.assign(body, looksLikeId(opts.folder) ? { parent_id: opts.folder } : { folder: opts.folder });
+    return this.request('POST', '/files/import', { body });
+  }
+
+  /** @param {string} id @param {{ name?: string, parent_id?: string|null }} body */
+  patchFile(id, body) {
+    return this.request('PATCH', `/files/${encodeURIComponent(id)}`, { body });
+  }
+
+  /** @param {string} id */
+  deleteFile(id) {
+    return this.request('DELETE', `/files/${encodeURIComponent(id)}`);
+  }
+
+  /** 下载地址（相对地址补全为绝对地址）。签名地址 7 天内有效，不需要令牌。 @param {string} rel */
+  absoluteUrl(rel) {
+    return new URL(rel, this.baseUrl.endsWith('/') ? this.baseUrl : `${this.baseUrl}/`).href;
+  }
+
+  /**
+   * 把文件下载到本地路径（流式写入，先写临时文件再改名）。
+   * @param {FileItem} file @param {string} target
+   */
+  async downloadTo(file, target) {
+    if (file.status !== 'ready' || !file.download_url) {
+      throw new NoteApiError(`文件「${file.name}」还没准备好（${file.status === 'importing' ? '转存中' : file.status === 'failed' ? '转存失败' : file.status}）`, { code: 'not_ready' });
+    }
+    let res;
+    try {
+      res = await this.fetch(this.absoluteUrl(file.download_url), { headers: { 'user-agent': this.userAgent } });
+    } catch (e) {
+      throw new NoteApiError(`下载失败：${/** @type {any} */ (e)?.message ?? e}`, { code: 'network' });
+    }
+    if (!res.ok || !res.body) throw new NoteApiError(`下载失败（HTTP ${res.status}）`, { status: res.status, code: `http_${res.status}` });
+    fs.mkdirSync(target.replace(/[\\/][^\\/]*$/, '') || '.', { recursive: true, mode: 0o700 });
+    const tmp = `${target}.part-${process.pid}`;
+    try {
+      await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), fs.createWriteStream(tmp, { mode: 0o600 }));
+      fs.renameSync(tmp, target);
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw new NoteApiError(`保存失败：${/** @type {any} */ (e)?.message ?? e}`, { code: 'write_failed' });
+    }
+    return { path: target, bytes: fs.statSync(target).size };
+  }
+
+  /**
+   * 文件夹 id 或路径 → id（路径按名称逐级查找）。
+   * @param {string} folder @param {boolean} [mustExist]
+   */
+  async resolveFolderId(folder, mustExist = true) {
+    if (looksLikeId(folder)) return folder;
+    const r = await this.listFiles({ folder });
+    if (!r.folder && mustExist) throw new NoteApiError(`没有找到文件夹「${folder}」`, { status: 404, code: 'folder_not_found' });
+    return r.folder;
+  }
+
   /**
    * 把知识库名称或 id 解析为 id；`none` 原样返回（表示未归入知识库）。
    * @param {string} nameOrId
@@ -214,6 +356,11 @@ export class NoteClient {
     }
     throw new NoteApiError(`没有找到知识库「${nameOrId}」。可用 \`note spaces\` / list_spaces 查看`, { status: 404, code: 'space_not_found' });
   }
+}
+
+/** 服务端 id 是 26 位 ULID；其他字符串按路径处理。 @param {string} s */
+export function looksLikeId(s) {
+  return /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(s);
 }
 
 /**

@@ -82,6 +82,26 @@ pub struct Opts {
     pub heif_convert: Option<std::path::PathBuf>,
     /// 每个用户的默认图片空间（字节）
     pub storage_quota: Option<i64>,
+    /// 文件管理配置（默认：本地存储，单个 1 GB，每人 5 GB，不检查磁盘剩余）
+    pub files: Option<note_server::objstore::FilesConfig>,
+    /// 文件转存的抓取器（默认放行本机地址，便于用本地 HTTP 服务测试）
+    pub import_fetcher: Option<Arc<note_server::netguard::SafeFetcher>>,
+}
+
+pub fn test_files_config() -> note_server::objstore::FilesConfig {
+    let mut c =
+        note_server::objstore::FilesConfig::from_env(&EnvSource::Map(HashMap::new())).unwrap();
+    c.min_free_bytes = 0;
+    c
+}
+
+/// 放行本机地址的抓取器（只给测试用；正式运行只允许公网地址）。
+pub fn loopback_fetcher() -> Arc<note_server::netguard::SafeFetcher> {
+    let o = note_server::netguard::SafeFetchOptions {
+        allow: Arc::new(|_| true),
+        ..Default::default()
+    };
+    Arc::new(note_server::netguard::SafeFetcher::new(o).unwrap())
 }
 
 pub struct Res {
@@ -143,6 +163,7 @@ impl TestEnv {
                 default_quota: o.storage_quota.unwrap_or(2048 * 1024 * 1024),
                 gc_delete: false,
             },
+            files: o.files.unwrap_or_else(test_files_config),
         };
         if let Some(f) = o.prepare {
             f(&data_dir);
@@ -171,6 +192,7 @@ impl TestEnv {
         deps.account_limiter = o.account_limiter;
         deps.public_limiter = o.public_limiter;
         deps.mailer = Some(mailer.clone());
+        deps.import_fetcher = Some(o.import_fetcher.unwrap_or_else(loopback_fetcher));
         let (addr, st, stop) = note_server::server::spawn_test_server(deps).await;
         let client = reqwest::Client::builder()
             .no_proxy()

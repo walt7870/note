@@ -12,6 +12,7 @@
 //   验证与重置令牌过期返回 400 token_expired，无效返回 400 invalid_token；密码不合规返回 400 invalid_password；
 //   注册关闭返回 403 registration_closed；停用账号登录返回 403 account_disabled；
 //   PATCH /admin/users/:id 额外接受 {email_verified: true}（未配置邮件时由管理员手动标记已验证）。
+import { filesStorageOf, setFilesQuota } from './files.ts';
 
 export interface MockUser {
   id: string;
@@ -144,7 +145,7 @@ export function setStorageCounter(fn: typeof usedOf) {
   usedOf = fn;
 }
 export const storageOf = (uid: string) => ({ ...usedOf(uid), quota_bytes: quotas.get(uid) ?? DEFAULT_QUOTA, custom: quotas.has(uid) });
-const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at, storage: storageOf(u.id) });
+const adminUser = (u: MockUser) => ({ ...publicUser(u), status: u.status, email_verified: !!u.email_verified_at, email_verified_at: u.email_verified_at, last_login_at: u.last_login_at, storage: storageOf(u.id), files_storage: filesStorageOf(u.id) });
 
 function passwordProblem(pw: unknown, email: string): string | null {
   if (typeof pw !== 'string' || [...pw].length < 6) return '密码至少 6 个字符';
@@ -358,6 +359,12 @@ export function handleAuthed(
       const n = Number(body.storage_quota_mb);
       if (!Number.isInteger(n) || n < 1 || n > 1048576) return fail(400, 'bad_request', 'storage_quota_mb 必须是 1 到 1048576 之间的整数，或 null'), true;
       quotas.set(u.id, n * 1024 * 1024);
+    }
+    if (body.files_quota_mb === null) setFilesQuota(u.id, null);
+    else if (body.files_quota_mb !== undefined) {
+      const n = Number(body.files_quota_mb);
+      if (!Number.isInteger(n) || n < 1 || n > 16777216) return fail(400, 'bad_request', 'files_quota_mb 必须是 1 到 16777216 之间的整数，或 null'), true;
+      setFilesQuota(u.id, n);
     }
     if (u.status === 'disabled') for (const [k, s] of sessions) if (s.userId === u.id && !k.startsWith('mock-token')) sessions.delete(k);
     return send(200, adminUser(u)), true;

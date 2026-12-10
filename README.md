@@ -39,6 +39,7 @@
 | 来源补全 | 保存后在后台抓标题、作者、封面等元数据（B 站接口、Open Graph），失败时保留原始分享文本；带 SSRF 防护 |
 | 知识库 | 知识库 → 目录树 → Markdown 文档，编辑器为 TipTap；自动保存，版本冲突时让人选，不静默覆盖 |
 | 标签 | 多对多，约定命名空间，如 `topic:kv-cache`、`series:<系列 id>` |
+| 文件 | 文件夹 + 任意类型的文件：上传本机文件（支持拖放、显示真实进度），或粘贴链接让服务器后台转存；图片、PDF、音视频、文本可在页面内预览。存在服务器本地或 S3 兼容存储，默认每人 5 GB、单个 1 GB |
 | 全文检索 | SQLite FTS5，中日韩文本按单字 + 二元组分词，结果按用户隔离 |
 | 账号与管理 | 邀请码注册、邮箱验证、找回密码；管理员管理邀请、用户、注册方式和站点模板 |
 | 外观 | 预设、强调色、阅读字体、字号、版心宽度、密度可调；对比度不达标时不允许保存；明暗模式跟随系统或手动切换 |
@@ -136,7 +137,7 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
    | 用途 | scope |
    |---|---|
    | Claude Code / Codex 日常检索与登记（推荐） | `read,usage` |
-   | 需要 agent 代记速记（`create_memo`） | `read,usage,write`，注册 MCP 时另加 `NOTE_MCP_WRITE=1` |
+   | 需要 agent 代记速记、上传或转存文件 | `read,usage,write`，注册 MCP 时另加 `NOTE_MCP_WRITE=1` |
    | 只读脚本 | `read` |
 
 2. **安装并保存令牌**：
@@ -164,9 +165,10 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
    note search "KV Cache" --tag topic:kv-cache --limit 10 --json
    note get <id> --md
    note usage <id> --project blog --ref docs/ai/kv-cache.md
+   note files ls 资料 && note files put 报告.pdf --to 资料/2026 && note files get <id>
    ```
 
-MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_inbox`、`list_recent`、`list_tags`、`record_usage`、`export_markdown`，以及需要显式开启的 `create_memo`。
+MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_inbox`、`list_recent`、`list_tags`、`record_usage`、`export_markdown`，文件的 `list_files`、`get_file`、`download_file`，以及需要显式开启的 `create_memo`、`upload_file`、`import_file_url`、`create_folder`。
 
 ## 部署
 

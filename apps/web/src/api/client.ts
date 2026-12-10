@@ -2,7 +2,7 @@ import { clearToken, getBaseUrl, getToken } from '../lib/settings';
 import type { Theme } from '@note/theme';
 import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
-  Attachment, GalleryImage, Storage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
+  Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
 } from './types';
 
 const STATUS_TEXT: Record<number, string> = {
@@ -42,9 +42,24 @@ const CODE_TEXT: Record<string, string> = {
   payload_too_large: '文件太大，单张图片最大 20 MB',
   too_many_attachments: '这条笔记的图片已经到上限（50 张）',
   unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
+  too_many_transfers: '同时进行的上传和转存太多，请等前面的完成',
+  blocked_url: '这个地址不允许转存（内网或保留地址）',
+  insufficient_storage: '服务器磁盘空间不足，暂时不能接收文件，请联系管理员',
+  storage_failed: '文件存储暂时不可用，请稍后重试',
+  not_ready: '文件还没有准备好',
+  length_required: '上传失败：无法确定文件大小，请重试',
 };
 
 const hasCjk = (s: string) => /[㐀-鿿]/.test(s);
+
+/** 把失败响应转成 ApiError（fetch 与 XHR 共用）。 */
+export function apiErrorFrom(status: number, data: unknown): ApiError {
+  const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
+  const serverMsg = err?.message ?? '';
+  const fallback = STATUS_TEXT[status] ?? (status >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试');
+  const msg = (err?.code && CODE_TEXT[err.code]) || (hasCjk(serverMsg) && !/[A-Z_]{6,}/.test(serverMsg) ? serverMsg : '') || fallback;
+  return new ApiError(status, err?.code ?? String(status), msg, data);
+}
 
 export class ApiError extends Error {
   status: number;
@@ -126,15 +141,11 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     }
   }
   if (!res.ok) {
-    const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
-    const serverMsg = err?.message ?? '';
-    const fallback = STATUS_TEXT[res.status] ?? (res.status >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试');
-    const msg = (err?.code && CODE_TEXT[err.code]) || (hasCjk(serverMsg) && !/[A-Z_]{6,}/.test(serverMsg) ? serverMsg : '') || fallback;
     if (res.status === 401 && opts.auth !== false) {
       clearToken();
       onUnauthorized();
     }
-    throw new ApiError(res.status, err?.code ?? String(res.status), msg, data);
+    throw apiErrorFrom(res.status, data);
   }
   return { data: data as T, status: res.status };
 }
@@ -182,7 +193,7 @@ export const api = {
   revokeInvite: (id: string) => send<unknown>('DELETE', `/admin/invites/${encodeURIComponent(id)}`),
   listUsers: () => get<AdminUser[]>('/admin/users'),
   myStorage: () => get<Storage>('/me/storage'),
-  patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean; storage_quota_mb?: number | null }) =>
+  patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean; storage_quota_mb?: number | null; files_quota_mb?: number | null }) =>
     send<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(id)}`, body),
   siteSettings: () => get<SiteSettings>('/admin/settings'),
   putSiteSettings: (body: Partial<SiteSettings>) => send<SiteSettings>('PUT', '/admin/settings', body),
@@ -221,6 +232,15 @@ export const api = {
   prefs: () => get<{ theme: Theme | null; updated_at: string | null }>('/prefs'),
   putPrefsTheme: (t: Theme | null) => send<Theme | null>('PUT', '/prefs/theme', t),
   share: (body: SharePayload) => send<Note>('POST', '/share', body),
+  // ---- 文件 ----
+  listFiles: (q: { parent_id?: string | null; q?: string }) => get<FileList>('/files', q),
+  filesUsage: () => get<FilesUsage>('/files/usage'),
+  getFile: (id: string) => get<FileItem>(`/files/${encodeURIComponent(id)}`),
+  createFolder: (name: string, parent_id: string | null) => send<FileItem>('POST', '/files/folders', { name, parent_id }),
+  importFile: (body: { url: string; parent_id?: string | null; name?: string }) => send<FileItem>('POST', '/files/import', body),
+  patchFile: (id: string, body: { name?: string; parent_id?: string | null }) => send<FileItem>('PATCH', `/files/${encodeURIComponent(id)}`, body),
+  deleteFile: (id: string) => send<unknown>('DELETE', `/files/${encodeURIComponent(id)}`),
+  fileText: (id: string, max = 200_000) => get<FileText>(`/files/${encodeURIComponent(id)}/text`, { max }),
   upload: (file: Blob, name: string, noteId?: string) => {
     const fd = new FormData();
     fd.append('file', file, name);
@@ -234,6 +254,12 @@ export function resolveAssetUrl(url: string): string {
   if (/^(https?:|data:|blob:)/i.test(url)) return url;
   const base = getBaseUrl();
   return new URL(url, base.endsWith('/') ? base : base + '/').href;
+}
+
+/** 401 时清掉登录状态（XHR 上传用）。 */
+export function handleUnauthorized() {
+  clearToken();
+  onUnauthorized();
 }
 
 export function errorMessage(e: unknown): string {

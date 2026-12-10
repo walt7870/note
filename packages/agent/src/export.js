@@ -102,7 +102,19 @@ export function resolveExportTarget(note, dest, opts = {}) {
   if (path.extname(target).toLowerCase() !== '.md') {
     throw new ExportPathError(`导出文件必须以 .md 结尾：${target}`);
   }
+  return checkWritableTarget(target, { env, mode, verb: '导出' });
+}
 
+/**
+ * 校验本地写入位置（导出笔记、下载文件共用）：MCP 只能写到默认目录或 NOTE_EXPORT_DIRS；任何情况下都拒绝 git 仓库内。
+ * @param {string} target 绝对路径
+ * @param {{ env?: NodeJS.ProcessEnv, mode?: 'mcp'|'cli', verb?: string }} [opts]
+ */
+export function checkWritableTarget(target, opts = {}) {
+  const env = opts.env ?? process.env;
+  const mode = opts.mode ?? 'mcp';
+  const verb = opts.verb ?? '写入';
+  const { defaultDir, extra } = allowedExportDirs(env);
   const realTarget = realpathLoose(target);
   const realDir = path.dirname(realTarget);
   const realDefault = realpathLoose(defaultDir);
@@ -115,8 +127,8 @@ export function resolveExportTarget(note, dest, opts = {}) {
 
   if (mode === 'mcp' && !explicitRoot && !inDefault) {
     throw new ExportPathError(
-      `拒绝导出到 ${target}：只能写到 ${defaultDir}/ 或环境变量 NOTE_EXPORT_DIRS（冒号分隔）显式允许的目录下。` +
-        '笔记是私人素材，不能直接写进公开仓库（如博客）。'
+      `拒绝${verb}到 ${target}：只能写到 ${defaultDir}/ 或环境变量 NOTE_EXPORT_DIRS（冒号分隔）显式允许的目录下。` +
+        '笔记和文件是私人素材，不能直接写进公开仓库（如博客）。'
     );
   }
 
@@ -124,8 +136,8 @@ export function resolveExportTarget(note, dest, opts = {}) {
   const gitAt = findGitBetween(realDir, explicitRoot ?? null);
   if (gitAt) {
     throw new ExportPathError(
-      `拒绝导出到 ${target}：该位置在 git 仓库 ${gitAt} 内。笔记是私人素材，博客等仓库是公开的，不能把原文写进去。` +
-        '如确需导出到某个仓库内的目录，请把该目录加入 NOTE_EXPORT_DIRS。'
+      `拒绝${verb}到 ${target}：该位置在 git 仓库 ${gitAt} 内。笔记和文件是私人素材，博客等仓库是公开的，不能把原文写进去。` +
+        '如确需写到某个仓库内的目录，请把该目录加入 NOTE_EXPORT_DIRS。'
     );
   }
   return target;
@@ -143,4 +155,34 @@ export function exportNote(note, dest, opts = {}) {
   const md = noteToMarkdown(note, { spaceName: opts.spaceName });
   fs.writeFileSync(target, md, { mode: 0o600 });
   return { path: target, bytes: Buffer.byteLength(md) };
+}
+
+/**
+ * 计算下载文件的保存位置。dest 可为文件或目录；省略时保存到默认目录下的 files/。
+ * @param {string} name 服务端文件名
+ * @param {string|undefined} dest
+ * @param {{ env?: NodeJS.ProcessEnv, mode?: 'mcp'|'cli', cwd?: string }} [opts]
+ */
+export function resolveDownloadTarget(name, dest, opts = {}) {
+  const env = opts.env ?? process.env;
+  const mode = opts.mode ?? 'mcp';
+  const safe = safeFileName(name);
+  const { defaultDir } = allowedExportDirs(env);
+  let target;
+  if (!dest) {
+    target = path.join(mode === 'mcp' ? path.join(defaultDir, 'files') : opts.cwd ?? process.cwd(), safe);
+  } else {
+    let d = dest.startsWith('~/') ? path.join(homeDir(env), dest.slice(2)) : dest;
+    d = path.resolve(mode === 'mcp' ? defaultDir : opts.cwd ?? process.cwd(), d);
+    const looksDir = dest.endsWith('/') || (fs.existsSync(d) && fs.statSync(d).isDirectory());
+    target = looksDir ? path.join(d, safe) : d;
+  }
+  return checkWritableTarget(target, { env, mode, verb: '保存' });
+}
+
+/** 把服务端文件名变成安全的本地文件名（去掉路径分隔符和控制字符）。 */
+export function safeFileName(name) {
+  // eslint-disable-next-line no-control-regex
+  const s = String(name || '').replace(/[\\/\u0000-\u001f]/g, '_').replace(/^\.+/, '_').trim();
+  return s.slice(0, 200) || 'file';
 }

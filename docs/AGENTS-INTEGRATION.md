@@ -118,10 +118,16 @@ args = []
 | `record_usage` | 写（usage） | 登记某条笔记被哪个项目使用：`project` 写 `blog` 或 `creation`，`ref` 写文章路径或系列 id，`by` 默认取 MCP 客户端名称。默认注册 |
 | `create_memo` | 写（write） | 新建速记，存入收件箱。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
 | `export_markdown` | 写本地 | 导出为带 front matter 的 Markdown，见下文的路径限制 |
+| `list_files` | 读 | 浏览「文件」：`folder` 写文件夹 id 或 `资料/合同` 这样的路径，`query` 按名称搜索全部 |
+| `get_file` | 读 | 文件元信息和 7 天有效的下载链接；文本类文件（txt、md、csv、json 等）同时返回内容开头（`max_chars` 默认 20000） |
+| `download_file` | 写本地 | 把文件保存到本地，路径限制与 `export_markdown` 相同；不写 `dest` 时存到 `~/.cache/note/export/files/` |
+| `upload_file` | 写（write） | 上传本机文件（绝对路径），`folder` 不存在时自动创建；拒绝 `~/.ssh`、`~/.aws`、`~/.config/note`、`.env`、`*.pem`、`*.key` 等敏感文件。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
+| `import_file_url` | 写（write） | 让服务器从链接转存，默认最多等 30 秒（`wait_seconds`），没完成就返回「转存中」。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
+| `create_folder` | 写（write） | 新建文件夹。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
 
 资源：笔记还以 `note://{id}` 的资源模板形式提供（Markdown 格式），列表中给出最近 30 条。
 
-写工具有两道限制。本地由 `NOTE_MCP_WRITE` 开关控制是否注册 `create_memo`；服务端再按令牌 scope 拦截，返回 403 时，工具结果会说明缺少哪个 scope。
+写工具有两道限制。本地由 `NOTE_MCP_WRITE` 开关控制是否注册 `create_memo`、`upload_file`、`import_file_url`、`create_folder`；服务端再按令牌 scope 拦截，返回 403 时，工具结果会说明缺少哪个 scope。
 
 ### 导出路径限制
 
@@ -147,6 +153,15 @@ echo "多行内容" | note add -                       # 从标准输入读取�
 note inbox | note recent --since 7d | note spaces | note tree 技术素材 | note tags
 note usage <id> --project blog --ref docs/ai/kv-cache.md [--by codex]
 note export <id> --out ~/.cache/note/export/
+
+# 文件（<文件夹> 可写 id 或「资料/合同」这样的路径）
+note files ls [资料] [--search 报告]
+note files info <id>                               # 元信息与 7 天有效的下载链接
+note files cat <id>                                # 输出文本文件内容
+note files get <id> [--out ~/Downloads/]           # 下载；拒绝写进 git 仓库
+note files put 报告.pdf 数据.csv --to 资料/2026     # 上传（需要 write scope），文件夹不存在时创建
+note files import https://example.com/a.zip [--to 资料] [--name 新名字.zip] [--wait]
+note files mkdir 合同 [--to 资料] | note files mv <id> --to 资料 [--name 新名称] | note files rm <id>
 ```
 
 默认输出给人看的格式，加 `--json` 输出机器可读的格式。退出码：0 表示成功，1 表示接口或运行错误，2 表示用法错误。错误提示：401 时提示运行 `note login`；403 时说明缺少哪个 scope；409 表示版本冲突，或知识库不为空；501 表示服务端没有实现或启用该功能（例如分类服务）。

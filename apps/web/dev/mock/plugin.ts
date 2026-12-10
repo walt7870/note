@@ -19,6 +19,7 @@ import { seed as defaultSeed, showcaseSeed, type MockDb, type MockNote } from '.
 
 // NOTE_MOCK_SEED=showcase：官网截图用的展示数据
 const seed = process.env.NOTE_MOCK_SEED === 'showcase' ? showcaseSeed : defaultSeed;
+import { handleFileDownload, handleFiles, resetFiles } from './files.ts';
 import { handleAuthed, handlePublic, prefsByUser, resetAccounts, sessionOf, setStorageCounter, storageOf } from './accounts.ts';
 import { MAX_THEME_BYTES, validateTheme } from '../../../../packages/theme/src/index.ts';
 import type { App, Attachment, Note, NoteSummary, TreeNode } from '../../src/api/types.ts';
@@ -241,6 +242,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     db = seed();
     siteTheme = { value: null, at: null };
     resetAccounts();
+    resetFiles();
     return send(res, 200, { ok: true });
   }
   if (path === '/theme' && method === 'GET') return send(res, 200, { site: siteTheme.value, updated_at: siteTheme.at });
@@ -253,10 +255,12 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Content-Type', a.mime);
     return res.end(a.data);
   }
+  if (method === 'GET' && handleFileDownload(path, url, res)) return;
   const me = sessionOf(auth);
   if (!me) return fail(res, 401, 'unauthorized', 'unauthorized');
   const admin = me.scopes.includes('admin');
   if (handleAuthed(path, method, body, me, sendTo, failTo)) return;
+  if (handleFiles(req, path, url, method, raw, body, me.user.id, sendTo, failTo)) return;
 
   // ---- 主题模板 ----
   const parseThemeBody = (allowNull: boolean): { ok: true; value: unknown } | { ok: false } => {

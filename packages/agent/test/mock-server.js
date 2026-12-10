@@ -18,6 +18,10 @@ function now() {
   return new Date().toISOString();
 }
 
+let fileSeq = 0;
+/** 26 位、符合 ULID 字符集的 id */
+const fileId = () => `01JX${String(++fileSeq).padStart(22, '0')}`;
+
 export function seed() {
   const t = '2026-12-01T08:00:00.000Z';
   const base = (o) => ({
@@ -35,6 +39,11 @@ export function seed() {
       base({ id: 'N2', kind: 'doc', title: '超长文档', body_md: longBody, excerpt: '长文开头。', space_id: 'SPACE1', updated_at: '2026-12-02T08:00:00.000Z' }),
       base({ id: 'N3', kind: 'memo', title: '收件箱里的速记', body_md: '想到一个选题', excerpt: '想到一个选题', status: 'inbox', tags: ['series:demo'], updated_at: '2026-12-03T08:00:00.000Z' }),
     ],
+    files: [
+      { id: '01JX0000000000000000000D01', kind: 'folder', name: '资料', parent_id: null, created_at: t, updated_at: t },
+      { id: '01JX0000000000000000000F01', kind: 'file', name: '说明.txt', parent_id: '01JX0000000000000000000D01', size: 18, mime: 'text/plain', status: 'ready', source_url: null, created_at: t, updated_at: t, data: Buffer.from('这是说明文件的内容') },
+      { id: '01JX0000000000000000000F02', kind: 'file', name: '报告.pdf', parent_id: null, size: 9, mime: 'application/pdf', status: 'ready', source_url: 'https://example.com/r.pdf', created_at: t, updated_at: t, data: Buffer.from('%PDF-1.7\n') },
+    ],
     tree: { SPACE1: [{ id: 'F1', title: '目录A', kind: 'folder', children: [{ id: 'N1', title: 'KV Cache 原理', kind: 'clip', children: [] }] }, { id: 'N2', title: '超长文档', kind: 'doc', children: [] }], SPACE2: [] },
   };
 }
@@ -51,8 +60,11 @@ export async function startMockServer(opts = {}) {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
-    let raw = '';
-    for await (const c of req) raw += c;
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const rawBuf = Buffer.concat(chunks);
+    const isJson = (req.headers['content-type'] || '').includes('json');
+    const raw = isJson ? rawBuf.toString('utf8') : '';
     const body = raw ? JSON.parse(raw) : undefined;
     const send = (status, data) => {
       res.writeHead(status, { 'content-type': 'application/json' });
@@ -64,6 +76,14 @@ export async function startMockServer(opts = {}) {
     requests.push({ method: req.method, path, query: url.searchParams, body, auth: req.headers.authorization });
 
     if (path === '/health') return send(200, { ok: true, version: 'mock-1' });
+    // 签名下载不需要令牌
+    let fm;
+    if ((fm = /^\/files\/([^/]+)\/download$/.exec(path)) && url.searchParams.get('sig') === 'ok') {
+      const f = db.files.find((x) => x.id === fm[1]);
+      if (!f) return error(404, 'not_found', 'file not found');
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment' });
+      return res.end(f.data);
+    }
     if (path === '/boom') {
       res.writeHead(502, { 'content-type': 'text/html' });
       return res.end('<html>bad gateway</html>');
@@ -134,6 +154,85 @@ export async function startMockServer(opts = {}) {
       if (!need('read')) return;
       const t = db.tree[mm[1]];
       return t ? send(200, t) : error(404, 'not_found', 'space not found');
+    }
+    if (path.startsWith('/files')) {
+      if (!need(req.method === 'GET' ? 'read' : 'write')) return;
+      const view = ({ data, ...f }) =>
+        f.kind === 'folder' ? f : { ...f, ...(f.status === 'ready' ? { download_url: `files/${f.id}/download?exp=1&sig=ok`, text: /^text\//.test(f.mime) } : {}) };
+      const crumbs = (id) => {
+        const out = [];
+        for (let cur = id; cur; ) {
+          const f = db.files.find((x) => x.id === cur);
+          out.unshift({ id: f.id, name: f.name });
+          cur = f.parent_id;
+        }
+        return out;
+      };
+      const byPath = (p, create) => {
+        let parent = null;
+        for (const name of p.split('/').filter(Boolean)) {
+          let f = db.files.find((x) => x.parent_id === parent && x.name === name && x.kind === 'folder');
+          if (!f && !create) return undefined;
+          if (!f) db.files.push((f = { id: fileId(), kind: 'folder', name, parent_id: parent, created_at: now(), updated_at: now() }));
+          parent = f.id;
+        }
+        return parent;
+      };
+      const usage = { used_bytes: db.files.reduce((a, f) => a + (f.size || 0), 0), count: db.files.filter((f) => f.kind === 'file').length, quota_bytes: 5 * 1024 ** 3, custom: false, max_file_bytes: 1024 ** 3, backend: 'local' };
+      if (req.method === 'GET' && path === '/files') {
+        const q = url.searchParams;
+        if (q.get('q')) return send(200, { folder: null, path: [], items: db.files.filter((f) => f.name.includes(q.get('q'))).map(view), usage });
+        let folder = q.get('parent_id') || null;
+        if (q.get('path')) {
+          folder = byPath(q.get('path'), false);
+          if (folder === undefined) return error(404, 'not_found', '文件夹不存在');
+        }
+        return send(200, { folder, path: crumbs(folder), items: db.files.filter((f) => f.parent_id === folder).map(view), usage });
+      }
+      const target = (q) => (q.parent_id ? q.parent_id : q.folder ? byPath(q.folder, true) : null);
+      if (req.method === 'POST' && path === '/files/upload') {
+        const q = Object.fromEntries(url.searchParams);
+        if (req.headers['content-length'] === undefined) return error(411, 'length_required', 'need length');
+        const f = { id: fileId(), kind: 'file', name: q.name, parent_id: target(q), size: rawBuf.length, mime: q.name.endsWith('.txt') ? 'text/plain' : 'application/octet-stream', status: 'ready', source_url: null, created_at: now(), updated_at: now(), data: rawBuf };
+        db.files.push(f);
+        return send(201, view(f));
+      }
+      if (req.method === 'POST' && path === '/files/import') {
+        const name = body.name || body.url.split('/').pop();
+        const fail = body.url.includes('fail');
+        const f = { id: fileId(), kind: 'file', name, parent_id: target(body), size: 0, mime: 'text/plain', status: 'importing', source_url: body.url, created_at: now(), updated_at: now(), data: Buffer.from('imported'), polls: 0, willFail: fail };
+        db.files.push(f);
+        const { polls, willFail, ...out } = f;
+        return send(202, view(out));
+      }
+      if (req.method === 'POST' && path === '/files/folders') {
+        const f = { id: fileId(), kind: 'folder', name: body.name, parent_id: body.parent_id ?? null, created_at: now(), updated_at: now() };
+        db.files.push(f);
+        return send(201, f);
+      }
+      const im = /^\/files\/([^/]+)(\/text)?$/.exec(path);
+      const f = im && db.files.find((x) => x.id === im[1]);
+      if (!f) return error(404, 'not_found', '文件不存在');
+      if (f.status === 'importing' && ++f.polls >= 1) {
+        Object.assign(f, f.willFail ? { status: 'failed', error: '对方返回 HTTP 404' } : { status: 'ready', size: f.data.length });
+      }
+      const { polls, willFail, ...clean } = f;
+      if (im[2]) {
+        if (!/^text\//.test(f.mime)) return error(415, 'not_text', 'not text');
+        const max = Number(url.searchParams.get('max') || 1e6);
+        return send(200, { id: f.id, name: f.name, mime: f.mime, size: f.size, text: f.data.subarray(0, max).toString('utf8'), truncated: f.data.length > max });
+      }
+      if (req.method === 'GET') return send(200, { ...view(clean), path: crumbs(f.parent_id) });
+      if (req.method === 'PATCH') {
+        if (body.name) f.name = body.name;
+        if ('parent_id' in body) f.parent_id = body.parent_id;
+        return send(200, view(clean.kind === 'folder' ? f : { ...clean, name: f.name, parent_id: f.parent_id }));
+      }
+      if (req.method === 'DELETE') {
+        db.files = db.files.filter((x) => x.id !== f.id && x.parent_id !== f.id);
+        res.writeHead(204);
+        return res.end();
+      }
     }
     if (req.method === 'GET' && path === '/tags') {
       if (!need('read')) return;

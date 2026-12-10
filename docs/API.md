@@ -442,3 +442,77 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 扩展转存图片、截图走现有的 `POST /attachments`（只收图片：jpeg、png、gif、webp、avif、heic、bmp；单张 20 MB；按 SHA-256 去重），先建笔记、再带 `note_id` 上传，最后把正文里的图片链接换成不带签名的 `/note/api/v1/attachments/<id>`。
 
+
+## 文件（v1，2026-12-10）
+
+「文件」是和笔记分开的网盘式存储：文件夹 + 任意类型的文件，支持上传本机文件和从链接转存。图片附件（`/attachments`）不受影响。
+
+### 存储
+
+- 存放位置由服务端配置决定：服务器本地（`<数据目录>/files/`，默认）或 S3 兼容存储（`NOTE_FILES_BACKEND=s3`）。每个文件记下自己存在哪里，切换配置后旧文件照常可读。
+- 对象名由服务端生成（`u/<用户 id>/<文件 id>`），与用户填的文件名无关。
+- 单个文件默认最大 1 GB（`NOTE_FILES_MAX_MB`），每人默认 5 GB（`NOTE_FILES_QUOTA_MB`，管理员可单独设置）；本地存储时磁盘空闲低于 `NOTE_FILES_MIN_FREE_MB`（默认 2048）就拒绝新文件。
+- 同一文件夹内名称唯一；重名时自动改为 `名称 (2).ext`。
+
+### 数据类型
+
+```jsonc
+// FileItem
+{
+  "id": "01M9…", "kind": "folder" | "file", "name": "报告.pdf", "parent_id": null,
+  "created_at": "…", "updated_at": "…",
+  // 以下只有文件才有
+  "size": 1843200, "mime": "application/pdf", "status": "ready" | "importing" | "failed",
+  "backend": "local" | "s3", "source_url": "https://…" | null,
+  "error": "对方返回 HTTP 404",                 // 仅 failed
+  "progress": { "received": 1048576, "total": 3145728 | null },  // 仅 importing
+  "download_url": "/note/api/v1/files/<id>/download?exp=…&sig=…", // 仅 ready，7 天有效，不需要令牌
+  "inline_url": "…&inline=1",                    // 仅可在页面内预览的类型
+  "preview": "image" | "pdf" | "text" | "audio" | "video" | null,
+  "text": true                                   // 可用 /text 读取内容
+}
+// FilesUsage
+{ "used_bytes": 0, "count": 0, "quota_bytes": 5368709120, "custom": false, "max_file_bytes": 1073741824, "backend": "local" }
+```
+
+### 接口
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /files?parent_id=` / `?path=资料/合同` / `?q=` | read | 列出文件夹内容（文件夹在前，按名称排序），或按名称搜索全部。返回 `{folder, path:[{id,name}], items, usage}`；路径不存在时 404 |
+| `GET /files/usage` | read | 用量 `FilesUsage` |
+| `POST /files/folders {name, parent_id?}` | write | 新建文件夹，201 |
+| `POST /files/upload?name=&parent_id=` 或 `&folder=路径` | write | 请求体就是文件内容（不是 multipart），必须带 Content-Length（否则 411）。`folder` 路径不存在时逐级创建。201 返回 FileItem |
+| `POST /files/import {url, parent_id? \| folder?, name?}` | write | 服务器后台从链接下载，立即返回 202 和 `status: importing` 的记录；之后轮询 `GET /files/:id` 看 `progress`，完成变 `ready`，失败变 `failed` 并带 `error` |
+| `GET /files/:id` | read | FileItem，另带 `path`（所在文件夹的路径） |
+| `PATCH /files/:id {name?, parent_id?}` | write | 改名或移动（`parent_id: null` 移到根目录）；不能移进自己或子文件夹 |
+| `DELETE /files/:id` | write | 删除；文件夹连同里面的全部内容。转存中的记录会先停止转存。204 |
+| `GET /files/:id/download?exp=&sig=[&inline=1]` | 签名或 read | 下载。默认 `attachment`；`inline=1` 只对图片、PDF、音视频、文本生效（文本按 `text/plain` 返回）。HTML、SVG、JS、XML 一律按 `application/octet-stream` 下载。带 `nosniff`、`Referrer-Policy: no-referrer` 和 `sandbox` 的 CSP。本地存储支持单段 Range；S3 存储默认 302 到 10 分钟有效的预签名地址（`NOTE_S3_DOWNLOAD=proxy` 时由服务转发） |
+| `GET /files/:id/text?max=` | read | 文本类文件的内容开头（`max` 字节，默认 200000，最多 1 MB），返回 `{id, name, mime, size, text, truncated}`；不是文本时 415 `not_text` |
+
+类型按文件头判断，其次是扩展名，再次检查是否为 UTF-8 文本；不采用客户端声明的类型。
+
+### 从链接转存
+
+- 只允许 http/https 公网地址；每一跳重定向都重新检查，内网与保留地址返回 400 `blocked_url`。
+- 文件名优先用 `name`，其次是对方的 Content-Disposition，再次是链接路径的最后一段。
+- 全站同时最多 2 个转存，每人每小时最多 30 次；单个转存超时 `NOTE_FILES_IMPORT_TIMEOUT_MIN`（默认 30 分钟）。
+- 服务重启时，还在进行中的转存记为失败（「服务重启，转存中断」），可在网页上重新转存。
+
+### 错误码
+
+| HTTP | code | 含义 |
+|---|---|---|
+| 400 | `blocked_url` | 链接指向内网或保留地址 |
+| 409 | `not_ready` | 文件还在转存或已失败，不能下载 |
+| 411 | `length_required` | 上传没有 Content-Length |
+| 413 | `file_too_large` / `quota_exceeded` | 超过单个上限 / 超过空间 |
+| 415 | `not_text` | `/text` 只支持文本 |
+| 429 | `too_many_transfers` / `rate_limited` | 每人同时最多 4 个上传或转存 / 转存次数超限 |
+| 502 | `storage_failed` | 写入存储失败 |
+| 503 | `storage_unavailable` | 存储未配置好（例如 S3 缺少密钥） |
+| 507 | `insufficient_storage` | 服务器磁盘空闲不足 |
+
+### 管理员
+
+`GET /admin/users` 的每个用户多一个 `files_storage`（与 `FilesUsage` 前四个字段相同）；`PATCH /admin/users/:id {files_quota_mb}` 设置单独的文件空间（1–16777216，`null` 恢复默认）。命令行 `note-server files check-s3` 按当前环境变量检查 S3 配置（写入、读取、删除一个探测对象）。

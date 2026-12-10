@@ -39,6 +39,7 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 | Source enrichment | After saving, a background job fetches title, author and cover (Bilibili API, Open Graph). If that fails, the original shared text is kept. Guarded against SSRF |
 | Spaces | Space → folder tree → Markdown document, edited with TipTap. Autosave; on a version conflict you choose, nothing is silently overwritten |
 | Tags | Many-to-many, with namespaces by convention, e.g. `topic:kv-cache`, `series:<series id>` |
+| Files | Folders plus files of any type: upload from your device (drag and drop, real progress) or paste a link and let the server fetch it in the background; images, PDF, audio, video and text preview in the page. Stored on the server's disk or in S3-compatible storage; 5 GB per user and 1 GB per file by default |
 | Full-text search | SQLite FTS5; CJK text is indexed as single characters plus bigrams; results are scoped to the user |
 | Accounts and admin | Invite sign-up, email verification, password reset; admins manage invites, users, the sign-up mode and the site template |
 | Appearance | Preset, accent color, reading font, font size, measure and density; settings that fail contrast checks can't be saved; light/dark follows the system or a manual switch |
@@ -136,7 +137,7 @@ Incoming shares are kept on the device, so they survive a detour through the sig
    | Use | Scopes |
    |---|---|
    | Day-to-day search and usage logging from Claude Code / Codex (recommended) | `read,usage` |
-   | Letting an agent write memos (`create_memo`) | `read,usage,write`, plus `NOTE_MCP_WRITE=1` when registering the MCP server |
+   | Letting an agent write memos or upload and import files | `read,usage,write`, plus `NOTE_MCP_WRITE=1` when registering the MCP server |
    | Read-only scripts | `read` |
 
 2. **Install and save the token**:
@@ -164,9 +165,10 @@ Incoming shares are kept on the device, so they survive a detour through the sig
    note search "KV Cache" --tag topic:kv-cache --limit 10 --json
    note get <id> --md
    note usage <id> --project blog --ref docs/ai/kv-cache.md
+   note files ls 资料 && note files put report.pdf --to 资料/2026 && note files get <id>
    ```
 
-MCP tools: `search_notes`, `get_note`, `list_spaces`, `list_tree`, `list_inbox`, `list_recent`, `list_tags`, `record_usage`, `export_markdown`, plus `create_memo`, which must be enabled explicitly.
+MCP tools: `search_notes`, `get_note`, `list_spaces`, `list_tree`, `list_inbox`, `list_recent`, `list_tags`, `record_usage`, `export_markdown`, the file tools `list_files`, `get_file` and `download_file`, plus `create_memo`, `upload_file`, `import_file_url` and `create_folder`, which must be enabled explicitly.
 
 ## Deployment
 

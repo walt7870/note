@@ -38,6 +38,8 @@ pub struct Config {
     pub version: String,
     /// 图片处理、图片空间与附件清理
     pub media: crate::media::MediaConfig,
+    /// 文件管理：存储后端、空间与大小上限
+    pub files: crate::objstore::FilesConfig,
 }
 
 /// 环境变量来源：正式运行读进程环境，测试中可以替换为固定表。
@@ -210,6 +212,7 @@ pub fn load_config(env: &EnvSource) -> std::io::Result<Config> {
         web_dist: web_dist_from(env),
         version: VERSION.to_string(),
         media: crate::media::MediaConfig::from_env(env),
+        files: crate::objstore::FilesConfig::from_env(env).map_err(std::io::Error::other)?,
     })
 }
 

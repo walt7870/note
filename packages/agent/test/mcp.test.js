@@ -30,7 +30,7 @@ test('工具列表：默认不含 create_memo；NOTE_MCP_WRITE=1 时注册；sch
   const { client } = await connect();
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['export_markdown', 'get_note', 'list_inbox', 'list_recent', 'list_spaces', 'list_tags', 'list_tree', 'record_usage', 'search_notes']);
+  assert.deepEqual(names, ['download_file', 'export_markdown', 'get_file', 'get_note', 'list_files', 'list_inbox', 'list_recent', 'list_spaces', 'list_tags', 'list_tree', 'record_usage', 'search_notes']);
   const search = tools.find((t) => t.name === 'search_notes');
   assert.ok(Object.keys(search.inputSchema.properties).includes('query'));
   assert.ok(tools.find((t) => t.name === 'get_note').inputSchema.properties.offset);

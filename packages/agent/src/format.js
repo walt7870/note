@@ -82,3 +82,24 @@ export function formatNoteHeader(n, opts = {}) {
   }
   return lines.join('\n');
 }
+
+/** @param {number} n */
+export function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** 一行文件摘要：`名称  [id]  类型 · 大小 · 状态`。 @param {import('./client.js').FileItem} f */
+export function formatFile(f) {
+  if (f.kind === 'folder') return `📁 ${f.name}/  [${f.id}]`;
+  const bits = [f.mime || '未知类型', formatBytes(f.size ?? 0)];
+  if (f.status === 'importing') {
+    const p = f.progress;
+    bits.push(`转存中${p && p.received ? `（${formatBytes(p.received)}${p.total ? ` / ${formatBytes(p.total)}` : ''}）` : ''}`);
+  } else if (f.status === 'failed') bits.push(`转存失败：${f.error ?? '未知原因'}`);
+  if (f.source_url) bits.push(`来源 ${f.source_url}`);
+  bits.push(`更新于 ${f.updated_at.slice(0, 10)}`);
+  return `${f.name}  [${f.id}]  ${bits.join(' · ')}`;
+}
