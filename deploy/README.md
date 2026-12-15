@@ -19,6 +19,7 @@
 | `backup.sh` | 每日备份，随 release 上传到 `/opt/note/current/deploy/backup.sh` |
 | `note-backup.cron` | 放到服务器 `/etc/cron.d/note-backup` |
 | `openresty-location.conf` | 放到服务器 `/etc/note/openresty-location.conf` |
+| `openresty-sso.conf.example` | 统一账号登录（可选）：独立子域名的 server 块示例 |
 
 ## 本机准备
 
@@ -204,6 +205,27 @@ systemctl reload openresty
 ```
 
 改主配置 `/usr/local/openresty/nginx/conf/nginx.conf` 前先备份为 `nginx.conf.bak-note-<时间>`（见首次部署第 3 步）。只改 `/etc/note/openresty-location.conf` 时同样先检查再重载。
+
+## 统一账号登录（可选，ai-native-id linked 模式）
+
+给网页登录页加一个「使用统一账号登录」入口。原有邮箱口令登录、会话令牌、API 令牌（MCP、命令行、移动端）完全不变。
+
+原理：独立子域名（例如 `note-sso.niuwancheng.cn`）上的 openresty 对 `/note/api/v1/auth/sso` 用 `auth_request` 强制登录，并注入 `X-Auth-User` / `X-Auth-Tenant` / `X-Auth-Role` / `X-Auth-Name` 再反代给 note-server。服务只在这一个路由、且连接来自回环地址（本机反代）时读取这些头，按 `(tenant, user)` 查 `sso_identities` 映射到已有账号，签发与邮箱登录相同的 session 令牌，再 303 跳到 `next`（只允许 `/note/` 开头的站内路径，其余回 `/note/`）。令牌经一个 2 分钟有效的 `note_sso` cookie 交给网页（网页启动时取走并删除），所以不会出现在 URL 里。**不自动建号**：没有映射的统一账号得到 403 提示。
+
+运维步骤：
+
+1. 在统一子域名上按 `openresty-sso.conf.example` 配 server 块（证书、`auth_request` 校验地址按身份服务实际部署改），并确认 `/etc/note/openresty-location.conf` 已更新为本版（它会置空四个 `X-Auth-*` 头，并在主站上拒绝 `/note/api/v1/auth/sso`），按上面「openresty 检查与重载」检查并重载。
+2. `/etc/note/note.env` 加 `NOTE_SSO_URL=https://<统一子域名>/note/api/v1/auth/sso?next=%2Fnote%2F`，`systemctl restart note`。不设置则登录页没有这个按钮（接口仍在，但没有映射、也不会被主站访问到）。
+3. 关联账号（服务器上以 `note` 用户执行，邮箱必须是已有账号）：
+
+   ```bash
+   set -a; . /etc/note/note.env; set +a
+   runuser -u note -- /opt/note/current/bin/note-server sso-link <tenant> <ext_user> <邮箱>
+   runuser -u note -- /opt/note/current/bin/note-server sso-unlink <tenant> <ext_user>
+   ```
+
+   重复执行 `sso-link` 是改绑；停用账号（`user disable`）后统一登录同样返回 403。
+4. 安全前提：note-server 只监听 `127.0.0.1`；任何能以本机回环地址访问 18940 端口的进程都能伪造身份头，所以不要在该机器上给不受信任的程序开放本地访问，也不要把 `/note/api/v1/auth/sso` 经任何不置空 `X-Auth-*` 的反代暴露出去。
 
 ## 安卓界面热更新包
 

@@ -1,0 +1,81 @@
+# note 统一账号登录（ai-native-id linked 模式）：独立子域名 + 同样的 /note/ 前缀。
+# 放到服务器 /etc/nginx/conf.d/ 或 openresty 的 conf.d（按实际目录），证书与 aid_* 变量按身份服务的实际部署调整。
+# 只有 /note/api/v1/auth/sso 需要统一身份登录；其余 /note/ 路由原样走 openresty-location.conf 的反代，
+# 仍用邮箱口令或令牌认证，并且置空四个 X-Auth-* 头（该文件内已置空；下面 server 级的置空只是兜底）。
+# 参考：knology-news/deploy/nginx-sso.conf.example。
+server {
+    listen 80;
+    server_name note-sso.niuwancheng.cn;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name note-sso.niuwancheng.cn;
+    ssl_certificate     /etc/nginx/ssl/niuwancheng.cn.crt;
+    ssl_certificate_key /etc/nginx/ssl/niuwancheng.cn.key;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location = / { return 302 /note/; }
+
+    # auth_request 未通过（401）：跳到统一登录页，登录后回到原地址
+    # $aid_rd_path 需在 http 级 map 里定义（把 $request_uri 做 URL 编码），与 knology-news 的配置一致
+    error_page 401 = @aid_login;
+    location @aid_login {
+        add_header Cache-Control "no-store" always;
+        return 302 "https://sso.niuwancheng.cn/app/authorize?app=note&rd=$scheme%3A%2F%2F$host$aid_rd_path";
+    }
+    location = /_aid_verify {
+        internal;
+        proxy_pass http://127.0.0.1:8792/_auth/verify?app=note;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Authorization "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location = /_auth/callback {
+        limit_except GET { deny all; }
+        add_header Cache-Control "no-store" always;
+        proxy_pass http://127.0.0.1:8792$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # 统一登录落点：auth_request 通过后注入身份头，交给 note-server 换取笔记会话
+    # 精确匹配优先于下面 include 里的 /note/ 前缀 location。浏览器的 Cookie、Authorization 不转给上游。
+    location = /note/api/v1/auth/sso {
+        auth_request /_aid_verify;
+        auth_request_set $aid_user   $upstream_http_x_auth_user;
+        auth_request_set $aid_tenant $upstream_http_x_auth_tenant;
+        auth_request_set $aid_role   $upstream_http_x_auth_role;
+        auth_request_set $aid_name   $upstream_http_x_auth_name;
+        proxy_pass http://127.0.0.1:18940;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-Auth-User   $aid_user;
+        proxy_set_header X-Auth-Tenant $aid_tenant;
+        proxy_set_header X-Auth-Role   $aid_role;
+        proxy_set_header X-Auth-Name   $aid_name;
+    }
+
+    # 其余路由：不信任客户端带来的身份头，统一置空。
+    # 注意：nginx 里 location 内只要出现 proxy_set_header，就不再继承 server 级的设置，
+    # 所以 openresty-location.conf 里各个 location 都自己置空了这四个头（下面这几行只对没有自带设置的 location 兜底）。
+    proxy_set_header X-Auth-User "";
+    proxy_set_header X-Auth-Tenant "";
+    proxy_set_header X-Auth-Role "";
+    proxy_set_header X-Auth-Name "";
+    include /etc/note/openresty-location.conf;
+}
