@@ -28,6 +28,10 @@ pub const USAGE: &str = "用法：
   note-server user disable <邮箱>        （停用后该用户的全部令牌立即失效）
   note-server user enable <邮箱>
   note-server user verify <邮箱>         （未配置邮件时手动标记邮箱已验证）
+  note-server sso-link <tenant> <ext_user> <邮箱>
+                                        （把统一身份 (tenant, user) 关联到已有账号；已关联则改绑；不会自动建号）
+  note-server sso-unlink <tenant> <ext_user>
+                                        （解除关联，该统一身份不能再登录）
   note-server invite create [--max-uses N] [--days N] [--note <备注>]
   note-server invite list
   note-server invite revoke <id>
@@ -355,6 +359,48 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
         (Some("user"), _) => {
             errln!(io, "{USAGE}");
             Ok(2)
+        }
+
+        // ---------- 统一身份映射 ----------
+        (Some("sso-link"), _) => {
+            let (Some(tenant), Some(ext), Some(email)) = (args.get(1), args.get(2), args.get(3))
+            else {
+                errln!(io, "用法：note-server sso-link <tenant> <ext_user> <邮箱>");
+                return Ok(2);
+            };
+            let (tenant, ext) = (tenant.trim(), ext.trim());
+            if !crate::users::valid_sso_part(tenant) || !crate::users::valid_sso_part(ext) {
+                errln!(
+                    io,
+                    "tenant 与 ext_user 不能为空，且不能含控制字符、不超过 200 个字符"
+                );
+                return Ok(2);
+            }
+            let email = normalize_email(email);
+            let db = open_db(data_dir)?;
+            let Some(u) = find_user(&db, &email)? else {
+                errln!(io, "没有邮箱为 {email} 的用户（sso-link 不会自动建号）");
+                return Ok(3);
+            };
+            let c = db.get().map_err(|e| e.message)?;
+            crate::users::link_sso(&c, tenant, ext, &u.id).map_err(|e| e.message)?;
+            outln!(io, "已关联：({tenant}, {ext}) -> {}", u.email);
+            Ok(0)
+        }
+        (Some("sso-unlink"), _) => {
+            let (Some(tenant), Some(ext)) = (args.get(1), args.get(2)) else {
+                errln!(io, "用法：note-server sso-unlink <tenant> <ext_user>");
+                return Ok(2);
+            };
+            let db = open_db(data_dir)?;
+            let c = db.get().map_err(|e| e.message)?;
+            if crate::users::unlink_sso(&c, tenant.trim(), ext.trim()).map_err(|e| e.message)? {
+                outln!(io, "已解除关联：({}, {})", tenant.trim(), ext.trim());
+                Ok(0)
+            } else {
+                errln!(io, "没有找到 ({}, {}) 的关联", tenant.trim(), ext.trim());
+                Ok(3)
+            }
         }
 
         // ---------- 邀请码 ----------

@@ -140,10 +140,18 @@ pub async fn auth_config(State(st): State<St>) -> ApiResult<Response> {
         .db
         .run(|c| Ok((registration_mode(c)?, site_name(c)?)))
         .await?;
-    let mut res = ok_json(
-        200,
-        &json!({ "registration": registration, "site_name": name, "mail_enabled": st.mailer.enabled() }),
-    );
+    let mut body = json!({ "registration": registration, "site_name": name, "mail_enabled": st.mailer.enabled() });
+    // 统一账号登录入口（NOTE_SSO_URL）：只接受 http(s) 地址或站内绝对路径，空则不返回该字段
+    if let Some(u) = st.env.non_empty("NOTE_SSO_URL") {
+        let u = js_trim(&u).to_string();
+        if u.starts_with("https://")
+            || u.starts_with("http://")
+            || (u.starts_with('/') && !u.starts_with("//"))
+        {
+            body["sso_url"] = json!(u);
+        }
+    }
+    let mut res = ok_json(200, &body);
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     Ok(res)
@@ -353,6 +361,176 @@ pub async fn login(State(st): State<St>, req: Request) -> ApiResult<Response> {
         200,
         &json!({ "token": t.token, "scopes": t.scopes, "expires_at": t.expires_at, "user": user.public_json() }),
     ))
+}
+
+// ---------- 统一账号登录（linked 模式） ----------
+//
+// 身份服务在反代层完成登录后，向本机上游注入 X-Auth-User / X-Auth-Tenant / X-Auth-Role / X-Auth-Name。
+// 只在本路由、且连接来自回环地址（本机反代）时才读取这些头；其余路由完全不看它们。
+// 只做映射（sso_identities，由 `note-server sso-link` 维护），不自动建号。
+// 网页的会话令牌放在浏览器 localStorage，所以这里把新建的会话令牌放进一个 2 分钟有效的 `note_sso` cookie，
+// 网页启动时取走、写入 localStorage 并立即删除该 cookie（见 apps/web/src/lib/sso.ts）。
+
+/// 登录后只回到本站 `/note/` 下的路径，其余一律回 `<base>/`。
+pub fn safe_next(base_path: &str, raw: &str) -> String {
+    let prefix = format!("{base_path}/");
+    let ok = raw.starts_with(&prefix)
+        && !raw.contains("//")
+        && !raw.contains('\\')
+        && !raw.chars().any(|c| c.is_control())
+        && !raw.to_ascii_lowercase().contains("%2f")
+        && !raw.to_ascii_lowercase().contains("%5c")
+        && !raw.to_ascii_lowercase().contains("%2e")
+        && !raw.contains("..");
+    if ok { raw.to_string() } else { prefix }
+}
+
+fn sso_header(headers: &HeaderMap, name: &str) -> String {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| js_trim(v).to_string())
+        .unwrap_or_default()
+}
+
+fn sso_error(headers: &HeaderMap, e: ApiError) -> Response {
+    let wants_html = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|a| a.contains("text/html"));
+    if !wants_html {
+        return e.into_response();
+    }
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let html = format!(
+        "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>统一账号登录</title><body style=\"font:16px/1.7 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem\"><h1 style=\"font-size:1.25rem\">无法使用统一账号登录</h1><p>{}</p><p><a href=\"./\">返回笔记登录页</a></p></body></html>",
+        esc(&e.message)
+    );
+    let mut res = (
+        axum::http::StatusCode::from_u16(e.status).unwrap_or(axum::http::StatusCode::FORBIDDEN),
+        html,
+    )
+        .into_response();
+    res.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    res
+}
+
+/// 统一账号登录的核心（`peer` 为 TCP 对端地址，测试可传入任意地址）。
+pub async fn sso_login(
+    st: &St,
+    peer: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+    next: &str,
+    ip: &str,
+    secure: bool,
+) -> ApiResult<Response> {
+    let trusted = peer.is_some_and(|p| p.to_canonical().is_loopback());
+    let ext_user = sso_header(headers, "x-auth-user");
+    let tenant = sso_header(headers, "x-auth-tenant");
+    if !trusted
+        || !crate::users::valid_sso_part(&ext_user)
+        || !crate::users::valid_sso_part(&tenant)
+    {
+        return Err(ApiError::new(401, "sso_required", "需要先通过统一账号登录"));
+    }
+    let t2 = tenant.clone();
+    let e2 = ext_user.clone();
+    let user = st
+        .db
+        .run(move |c| crate::users::find_sso_user(c, &t2, &e2))
+        .await?;
+    let Some(user) = user else {
+        return Err(ApiError::new(
+            403,
+            "sso_not_linked",
+            "该统一账号暂时无法登录笔记。请联系管理员确认是否已开通。",
+        ));
+    };
+    if !user.is_active() {
+        return Err(ApiError::new(
+            403,
+            "account_disabled",
+            "账号已被停用，请联系管理员",
+        ));
+    }
+    let scopes: Vec<String> = if user.is_admin() {
+        ADMIN_SESSION_SCOPES.iter().map(|s| s.to_string()).collect()
+    } else {
+        MEMBER_SESSION_SCOPES
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    };
+    let name = format!("web 统一登录 {ip}");
+    let uid = user.id.clone();
+    let sc = scopes.clone();
+    let t = st
+        .db
+        .run(move |c| {
+            touch_login(c, &uid)?;
+            create_token(c, &uid, &name, &sc, "session", Some(SESSION_TTL_DAYS))
+        })
+        .await?;
+    let payload = json!({
+        "token": t.token,
+        "scopes": scopes.join(","),
+        "user": user.public_json(),
+    });
+    let b64 = base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        payload.to_string(),
+    );
+    let path = format!("{}/", st.config.base_path);
+    let cookie = format!(
+        "note_sso={b64}; Path={path}; Max-Age=120; SameSite=Lax{}",
+        if secure { "; Secure" } else { "" }
+    );
+    let mut res = Response::new(Body::empty());
+    *res.status_mut() = axum::http::StatusCode::SEE_OTHER;
+    let h = res.headers_mut();
+    h.insert(
+        header::LOCATION,
+        HeaderValue::from_str(&safe_next(&st.config.base_path, next))
+            .map_err(ApiError::internal)?,
+    );
+    h.insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).map_err(ApiError::internal)?,
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
+pub async fn sso(State(st): State<St>, req: Request) -> Response {
+    let ip = ip_of(&req);
+    if let Some(r) = take_public(&st, &ip) {
+        return r;
+    }
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
+    let next =
+        axum::extract::Query::<std::collections::HashMap<String, String>>::try_from_uri(req.uri())
+            .ok()
+            .and_then(|q| q.0.get("next").cloned())
+            .unwrap_or_default();
+    let secure = req
+        .headers()
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("https"));
+    match sso_login(&st, peer, req.headers(), &next, &ip, secure).await {
+        Ok(r) => r,
+        Err(e) => sso_error(req.headers(), e),
+    }
 }
 
 pub async fn forgot_password(State(st): State<St>, req: Request) -> ApiResult<Response> {

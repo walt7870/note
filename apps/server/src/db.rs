@@ -259,6 +259,17 @@ const MIGRATIONS: &[&str] = &[
       CREATE INDEX files_status ON files(status);
       ALTER TABLE users ADD COLUMN files_quota INTEGER;
     "#,
+    // 统一用户体系（ai-native-id）：外部身份 (tenant, user) 到笔记账号的映射；只做映射，不自动建号
+    r#"
+      CREATE TABLE sso_identities (
+        tenant_key TEXT NOT NULL,
+        ext_user TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_key, ext_user)
+      );
+      CREATE INDEX sso_identities_user ON sso_identities(user_id);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

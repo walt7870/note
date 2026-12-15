@@ -687,6 +687,48 @@ pub fn prefs_view(c: &Connection, uid: &str) -> ApiResult<Value> {
     Ok(json!({ "theme": theme, "updated_at": updated_at }))
 }
 
+// ---------- 统一身份映射（sso_identities） ----------
+
+/// 外部身份键 (tenant, user) 的长度上限与字符约束：非空、无控制字符。
+pub fn valid_sso_part(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 200 && !s.chars().any(|c| c.is_control())
+}
+
+/// 按外部身份查映射到的笔记用户。
+pub fn find_sso_user(c: &Connection, tenant: &str, ext_user: &str) -> ApiResult<Option<User>> {
+    let cols = USER_COLS
+        .split(", ")
+        .map(|col| format!("u.{col}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(c.query_row(
+        &format!(
+            "SELECT {cols} FROM sso_identities s JOIN users u ON u.id = s.user_id WHERE s.tenant_key = ? AND s.ext_user = ?"
+        ),
+        params![tenant, ext_user],
+        user_from_row,
+    )
+    .optional()?)
+}
+
+/// 建立或改绑映射（同一外部身份只对应一个账号；一个账号可以有多个外部身份）。
+pub fn link_sso(c: &Connection, tenant: &str, ext_user: &str, uid: &str) -> ApiResult<()> {
+    c.execute(
+        "INSERT INTO sso_identities (tenant_key, ext_user, user_id, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(tenant_key, ext_user) DO UPDATE SET user_id = excluded.user_id",
+        params![tenant, ext_user, uid, now_iso()],
+    )?;
+    Ok(())
+}
+
+/// 解除映射，返回是否删除了记录。
+pub fn unlink_sso(c: &Connection, tenant: &str, ext_user: &str) -> ApiResult<bool> {
+    Ok(c.execute(
+        "DELETE FROM sso_identities WHERE tenant_key = ? AND ext_user = ?",
+        params![tenant, ext_user],
+    )? > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

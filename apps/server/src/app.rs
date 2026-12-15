@@ -1708,6 +1708,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             post(crate::account::resend_verification),
         )
         .route("/auth/login", post(crate::account::login))
+        .route("/auth/sso", get(crate::account::sso))
         .route("/auth/logout", post(crate::account::logout))
         .route(
             "/auth/forgot-password",
