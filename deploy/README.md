@@ -210,7 +210,7 @@ systemctl reload openresty
 
 给网页登录页加一个「使用统一账号登录」入口。原有邮箱口令登录、会话令牌、API 令牌（MCP、命令行、移动端）完全不变。
 
-原理：独立子域名（例如 `note-sso.niuwancheng.cn`）上的 openresty 对 `/note/api/v1/auth/sso` 用 `auth_request` 强制登录，并注入 `X-Auth-User` / `X-Auth-Tenant` / `X-Auth-Role` / `X-Auth-Name` 再反代给 note-server。服务只在这一个路由、且连接来自回环地址（本机反代）时读取这些头，按 `(tenant, user)` 查 `sso_identities` 映射到已有账号，签发与邮箱登录相同的 session 令牌，再 303 跳到 `next`（只允许 `/note/` 开头的站内路径，其余回 `/note/`）。令牌经一个 2 分钟有效的 `note_sso` cookie 交给网页（网页启动时取走并删除），所以不会出现在 URL 里。**不自动建号**：没有映射的统一账号得到 403 提示。
+原理：独立子域名（例如 `note.niuwancheng.cn`；旧的 `note-sso.niuwancheng.cn` 只做 301）上的 openresty 对 `/note/api/v1/auth/sso` 用 `auth_request` 强制登录，并注入 `X-Auth-User` / `X-Auth-Tenant` / `X-Auth-Role` / `X-Auth-Name` 再反代给 note-server。服务只在这一个路由、且连接来自回环地址（本机反代）时读取这些头，按 `(tenant, user)` 查 `sso_identities` 映射到已有账号，签发与邮箱登录相同的 session 令牌，再 303 跳到 `next`（只允许 `/note/` 开头的站内路径，其余回 `/note/`）。令牌经一个 2 分钟有效的 `note_sso` cookie 交给网页（网页启动时取走并删除），所以不会出现在 URL 里。**不自动建号**：没有映射的统一账号得到 403 提示。
 
 运维步骤：
 

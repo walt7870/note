@@ -1,16 +1,25 @@
-# note 统一账号登录（ai-native-id linked 模式）：独立子域名 + 同样的 /note/ 前缀。
+# note 统一账号登录（ai-native-id linked 模式）：独立子域名 note.niuwancheng.cn + 同样的 /note/ 前缀。
 # 放到服务器 /etc/nginx/conf.d/ 或 openresty 的 conf.d（按实际目录），证书与 aid_* 变量按身份服务的实际部署调整。
 # 只有 /note/api/v1/auth/sso 需要统一身份登录；其余 /note/ 路由原样走 openresty-location.conf 的反代，
 # 仍用邮箱口令或令牌认证，并且置空四个 X-Auth-* 头（该文件内已置空；下面 server 级的置空只是兜底）。
 # 参考：knology-news/deploy/nginx-sso.conf.example。
+# 2026-12-15 起主域名改为 note.niuwancheng.cn；旧的 note-sso 域名保留 301 跳到新域名（含 /_auth/callback 等全部路径）。
 server {
     listen 80;
-    server_name note-sso.niuwancheng.cn;
-    return 301 https://$host$request_uri;
+    server_name note.niuwancheng.cn note-sso.niuwancheng.cn;
+    return 301 https://note.niuwancheng.cn$request_uri;
 }
 server {
     listen 443 ssl;
     server_name note-sso.niuwancheng.cn;
+    ssl_certificate     /etc/nginx/ssl/niuwancheng.cn.crt;
+    ssl_certificate_key /etc/nginx/ssl/niuwancheng.cn.key;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location / { return 301 https://note.niuwancheng.cn$request_uri; }
+}
+server {
+    listen 443 ssl;
+    server_name note.niuwancheng.cn;
     ssl_certificate     /etc/nginx/ssl/niuwancheng.cn.crt;
     ssl_certificate_key /etc/nginx/ssl/niuwancheng.cn.key;
     add_header Strict-Transport-Security "max-age=31536000" always;

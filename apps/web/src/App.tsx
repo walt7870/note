@@ -108,6 +108,8 @@ export function App() {
           // 先让服务端吊销本次会话；断网或失败也照样在本机退出
           void api.logout().catch(() => {});
           signOut();
+          // 主动退出后，本标签页不再自动跳统一登录，免得刚退出又被登回去
+          sessionStorage.setItem('note.sso.manual', '1');
           navigate('/login', true);
         }}
       />
