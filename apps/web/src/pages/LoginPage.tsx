@@ -213,6 +213,11 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
             </span>
           )}
         </button>
+        {config?.sso_url && (
+          <a className="btn btn-block sso-login" href={config.sso_url}>
+            使用统一账号登录
+          </a>
+        )}
         <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.target as HTMLDetailsElement).open)}>
           <summary>
             <Server size={15} aria-hidden />

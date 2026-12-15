@@ -231,6 +231,7 @@ select.input { appearance: none; padding-right: 28px; background-image: linear-g
 .has-error .input.pw { box-shadow: var(--ring-danger); }
 .btn-block .k { position: absolute; right: 10px; top: 50%; translate: 0 -50%; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--on-accent-soft); font: 500 11px/18px var(--font-ui); }
 .is-loading .btn-block { opacity: .88; }
+.sso-login { margin-top: 10px; }
 .is-loading .input { color: var(--text-3); }
 .adv { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 8px; }
 .adv summary { list-style: none; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; margin: 0 -4px; color: var(--text-2); font-size: var(--fs-s); cursor: pointer; border-radius: var(--r-m); user-select: none; }

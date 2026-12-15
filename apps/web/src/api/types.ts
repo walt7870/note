@@ -216,6 +216,8 @@ export interface AuthConfig {
   registration: Registration;
   site_name: string;
   mail_enabled: boolean;
+  /** 统一账号登录入口（服务端配置了 NOTE_SSO_URL 才有） */
+  sso_url?: string;
 }
 
 export interface LoginResult {
