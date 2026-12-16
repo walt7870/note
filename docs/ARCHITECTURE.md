@@ -1,3 +1,5 @@
+[English](ARCHITECTURE.en.md) | 中文
+
 # 整体架构
 
 本文记录笔记程序当前的架构：由哪些部件组成、数据怎样进来和流转、各端怎样更新、部署在哪里，以及背后的关键决定和不能改的东西。接口细节以 [`API.md`](API.md) 为准，规划与分期见 [`PLAN.md`](PLAN.md) 和 [`PLAN-media-jobs.md`](PLAN-media-jobs.md)。本文描述 0.4.0（2026-12-08）时的状态，架构有变化时同步更新。

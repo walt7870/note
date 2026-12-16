@@ -22,7 +22,7 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 - Every client loads the same `apps/web` build. Native features, such as receiving Android system shares, live only in the shells and talk to the web layer through the bridge contract in [`docs/API.md`](docs/API.md) (section 安卓壳与 Web 的桥接).
 - note-server is the only write path. The API lives under `/note/api/v1`, and the same process serves the web app and the `/note/download/` page.
 - The CLI, the MCP server and the web app all use the same REST API; there is no side channel.
-- Components, data model, image pipeline, auto-update, deployment, security boundaries and key decisions are written up in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (Chinese).
+- Components, data model, image pipeline, auto-update, deployment, security boundaries and key decisions are written up in [`docs/ARCHITECTURE.en.md`](docs/ARCHITECTURE.en.md).
 
 ## Features
 
@@ -236,11 +236,11 @@ scripts/release-clients.sh --upload --skip-build
 
 ## Documentation
 
-The documents below are written in Chinese.
+The documents below are written in Chinese, except the architecture overview, which also has an English version.
 
 | Document | Covers |
 |---|---|
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Overall architecture (Chinese): components, data model, entry points, auto-update, deployment, security boundaries, key decisions |
+| [`docs/ARCHITECTURE.en.md`](docs/ARCHITECTURE.en.md) ([中文](docs/ARCHITECTURE.md)) | Overall architecture: components, data model, entry points, auto-update, deployment, security boundaries, key decisions |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan and settled decisions |
 | [`docs/API.md`](docs/API.md) | API contract: notes, shares, attachments, bridge, theme templates, multi-user accounts |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | Installing the `note` CLI and `note-mcp`, tokens, registration, tool reference |
