@@ -65,7 +65,7 @@ export default {
   'home.description': 'Note saves what you find on Xiaohongshu, Bilibili, Zhihu, Douyin, WeChat articles, and any web page into a knowledge base of your own, in one tap. Available for Android, Windows, Chrome, and the web.',
   // 首页顶部的新版本横幅：按版本号写这一版的要点，没有就用通用说法
   'home.pillNew': 'Version {version} is out',
-  'home.pill.0.6.0': 'New in {version}: full English interface, and the browser extension can switch languages',
+  'home.pill.0.6.0': 'New in {version}: English interface and language switching',
   'home.pillLink': 'Changelog',
   'home.h1': 'Save from every platform.<br><em>Organize in one place.</em>',
   'home.lead': 'Found something good on Xiaohongshu, Bilibili, Zhihu, Douyin, WeChat, or any web page? Save it to Note in one tap, sort it in your Inbox, file it into a space, and find it again with a quick search.',

@@ -65,7 +65,7 @@ export default {
   'home.description': '笔记：把小红书、B 站、知乎、抖音、公众号和任意网页上的收藏，一键存进自己的知识库。支持 Android、Windows、Chrome 扩展和网页版。',
   // 首页顶部的新版本横幅：按版本号写这一版的要点，没有就用通用说法
   'home.pillNew': '{version} 已发布',
-  'home.pill.0.6.0': '{version}：界面支持中文和英文，浏览器扩展可切换语言',
+  'home.pill.0.6.0': '{version}：界面支持中文和英文，随时切换',
   'home.pillLink': '更新日志',
   'home.h1': '收藏来自各个平台，<br><em>整理只在一个地方</em>',
   'home.lead': '小红书、B 站、知乎、抖音、公众号和任意网页上看到的好内容，一键存进笔记；在收件箱里过一遍，归进知识库，需要时一搜就有。',
