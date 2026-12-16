@@ -1620,6 +1620,37 @@ async fn web_fallback(State(st): State<St>, req: Request) -> Response {
     }
     if is_get && path.starts_with(&format!("{download_root}/")) {
         let rel = path[download_root.len()..].to_string();
+        // 语言子目录等页面目录不带结尾斜杠时补上（/download/en → /download/en/）。只认简单目录名，
+        // 且下载目录里确实有这个子目录；安装包、SHA256SUMS 等文件照常提供。
+        let segs: Vec<&str> = rel.trim_start_matches('/').split('/').collect();
+        if !rel.ends_with('/')
+            && segs.iter().all(|s| {
+                !s.is_empty()
+                    && !s.starts_with('.')
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            })
+            && tokio::fs::metadata(
+                st.config
+                    .data_dir
+                    .join("downloads")
+                    .join(rel.trim_start_matches('/')),
+            )
+            .await
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+        {
+            let query = req
+                .uri()
+                .query()
+                .map(|q| format!("?{q}"))
+                .unwrap_or_default();
+            let mut res = StatusCode::MOVED_PERMANENTLY.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("{path}/{query}")) {
+                res.headers_mut().insert(header::LOCATION, v);
+            }
+            return res;
+        }
         return crate::downloads::serve_download(
             &st.config.data_dir,
             &rel,

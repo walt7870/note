@@ -84,8 +84,19 @@ async fn public_downloads() {
     );
     assert_eq!(get(format!("{base}/index.html"), vec![]).await.status, 200);
     assert_eq!(get(format!("{base}/beta/"), vec![]).await.text, "beta");
+    // 页面目录不带结尾斜杠：301 补上（如英文下载页 /download/en → /download/en/），查询串保留
+    let r = get(format!("{base}/beta"), vec![]).await;
+    assert_eq!(
+        (r.status, r.header("location").as_deref()),
+        (301, Some("/note/download/beta/"))
+    );
+    let r = get(format!("{base}/beta?x=1"), vec![]).await;
+    assert_eq!(
+        r.header("location").as_deref(),
+        Some("/note/download/beta/?x=1")
+    );
+    assert_eq!(get(format!("{base}/nosuchdir"), vec![]).await.status, 404);
     // 不列目录
-    assert_eq!(get(format!("{base}/beta"), vec![]).await.status, 404);
     assert_eq!(get(format!("{base}/empty/"), vec![]).await.status, 404);
     let m = get(format!("{base}/manifest.json"), vec![]).await;
     assert_eq!(m.header("cache-control").as_deref(), Some("no-cache"));

@@ -42,6 +42,14 @@ export const langIsExplicit = typeof window !== 'undefined' && (!!(isShell() ? n
 
 if (typeof document !== 'undefined') document.documentElement.lang = locale;
 
+// Windows 壳：托盘菜单与窗口标题跟随界面语言（旧版壳没有这个命令，忽略失败）
+try {
+  const ti = (globalThis as { __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+  ti?.invoke('set_ui_lang', { lang }).catch(() => {});
+} catch {
+  /* 非 Tauri 环境 */
+}
+
 export function t(key: Key, params?: Params): string {
   return translate(lang, PACKS, key, params);
 }

@@ -37,6 +37,8 @@ export function makeT(lang) {
     if (!Array.isArray(v)) throw new Error(`文案键 ${key} 不是列表`);
     return v.map((s) => fill(s, vars));
   };
+  /** 键是否存在（按版本号可选的文案用） */
+  t.has = (key) => (pack[key] ?? zh[key]) != null;
   return t;
 }
 

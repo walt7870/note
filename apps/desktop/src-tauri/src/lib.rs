@@ -13,7 +13,7 @@
 //! - 自动更新（Windows）：启动后和每 6 小时在后台检查 latest.json，有新版本就静默下载并校验签名，
 //!   Web 横幅提示「重启更新」；从托盘退出时自动安装。
 //!
-//! Web 页面只调用 plugin:app|version（读版本号做更新提示）和本文件的 update_status / install_update 两个命令；
+//! Web 页面只调用 plugin:app|version（读版本号做更新提示）、update_status / install_update 和 i18n::set_ui_lang（托盘与标题跟随界面语言）；
 //! 其余能力都在 Rust 侧完成，所以 capabilities 只授予读版本号这一项（应用自己的命令默认允许）。
 
 use tauri::{
@@ -26,6 +26,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
+mod i18n;
 mod updates;
 
 const MAIN: &str = "main";
@@ -107,7 +108,7 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
     let nav_app = app.clone();
     let popup_app = app.clone();
     WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
-        .title("笔记")
+        .title(i18n::ZH.app)
         .inner_size(1200.0, 800.0)
         .min_inner_size(420.0, 560.0)
         .center()
@@ -151,7 +152,12 @@ pub fn run() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
-        .invoke_handler(tauri::generate_handler![updates::update_status, updates::install_update])
+        .manage(i18n::TrayItems::default())
+        .invoke_handler(tauri::generate_handler![
+            updates::update_status,
+            updates::install_update,
+            i18n::set_ui_lang
+        ])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -169,13 +175,18 @@ pub fn run() {
             }
 
             // 托盘
-            let open_i = MenuItem::with_id(app, "open", "打开笔记", true, None::<&str>)?;
-            let memo_i = MenuItem::with_id(app, "memo", "速记 (Ctrl+Alt+N)", true, None::<&str>)?;
+            // 文字先用中文，页面启动后按界面语言调用 i18n::set_ui_lang 更新
+            let l = i18n::labels("zh");
+            let open_i = MenuItem::with_id(app, "open", l.open, true, None::<&str>)?;
+            let memo_i = MenuItem::with_id(app, "memo", l.memo, true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", l.quit, true, None::<&str>)?;
+            if let Ok(mut g) = app.state::<i18n::TrayItems>().0.lock() {
+                *g = Some((open_i.clone(), memo_i.clone(), quit_i.clone()));
+            }
             let menu = Menu::with_items(app, &[&open_i, &memo_i, &sep, &quit_i])?;
             let mut tray = TrayIconBuilder::with_id("main-tray")
-                .tooltip("笔记")
+                .tooltip(i18n::ZH.app)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {

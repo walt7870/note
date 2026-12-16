@@ -4,7 +4,7 @@ import { platformCards } from './download.mjs';
 
 export function homePage(m, L) {
   const { t, U } = L;
-  const ext = m.extension ? `<a class="pill" href="${U.changelog}"><span>${t('home.pillExt', { version: esc(m.version) })}</span><b>${t('home.pillLink')}</b></a>` : '';
+  const ext = `<a class="pill" href="${U.changelog}"><span>${t(t.has(`home.pill.${m.version}`) ? `home.pill.${m.version}` : 'home.pillNew', { version: esc(m.version) })}</span><b>${t('home.pillLink')}</b></a>`;
   const ticks = (key) => t.list(key).map((x) => `<li>${ic('check', 16)}<span>${x}</span></li>`).join('\n          ');
   const src = t.list('home.sourceList');
   return {
