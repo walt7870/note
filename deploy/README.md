@@ -1,11 +1,13 @@
 # 部署说明
 
-服务部署在 `s jd` 登录的服务器上（Ubuntu 22.04 x86_64，内存小），运行 Rust 版 `note-server`（`apps/server`），由 systemd 管理：
+服务部署在一台 Linux 服务器上（Ubuntu 22.04 x86_64，内存小），运行 Rust 版 `note-server`（`apps/server`），由 systemd 管理：
 
 - 程序：`/opt/note/releases/<时间戳>/{bin/note-server,web/dist,deploy}`，`/opt/note/current` 指向当前版本；
 - 数据：`/var/lib/note`（数据库 `note.db`、附件 `attachments/`、下载目录 `downloads/`、备份 `backups/`、签名密钥），属主 `note:note`，权限 700；
 - 服务：`note.service`，以系统用户 `note` 运行，只监听 `127.0.0.1:18940`，日志进 journald；
 - 入口：openresty 在 `www.niuwancheng.cn` 下反代 `/note/`。
+
+下文的 `$NOTE_SSH` 指登录服务器的 ssh 命令前缀（例如 `ssh <user>@<部署主机>`）。把它写进 `deploy/local.env`（已被 `.gitignore` 忽略，参考 `deploy/local.env.example`），部署脚本会自动读取；在终端里手工执行下文命令前先 `source deploy/local.env`。
 
 二进制在本机用 `cargo zigbuild` 交叉编译为 musl 静态链接，**不在服务器上编译**，服务器也不需要 Node、Rust 或 docker。
 
@@ -44,7 +46,7 @@ rustup target add x86_64-unknown-linux-musl
 
 `note.env` 里的 `HOST=0.0.0.0`、`NOTE_DATA_DIR=/data` 不用改：`note.service` 在它之后读取 `note.systemd.env`，覆盖为 `127.0.0.1` 和 `/var/lib/note`。想保持整洁可以手工删掉这两行。签名密钥、令牌都沿用（升级到多用户版后另见下一节）。
 
-迁移前建议先手工备份一次：`s jd 'cp -a /var/lib/note/note.db /root/note-before-rust.db'`（此时旧容器仍在运行，WAL 模式下复制可能缺最近几秒的写入；要求严格时用旧容器的 `docker exec note-server node src/admin.ts backup /data/backups/pre-rust.db`）。
+迁移前建议先手工备份一次：`$NOTE_SSH 'cp -a /var/lib/note/note.db /root/note-before-rust.db'`（此时旧容器仍在运行，WAL 模式下复制可能缺最近几秒的写入；要求严格时用旧容器的 `docker exec note-server node src/admin.ts backup /data/backups/pre-rust.db`）。
 
 旧 release（`server/` 目录、没有 `bin/note-server`）不会作为回滚目标；它们会按「保留 5 个」规则逐步清理。
 
@@ -56,7 +58,7 @@ rustup target add x86_64-unknown-linux-musl
 
 步骤（按顺序）：
 
-1. （建议）先手工备份：`s jd /opt/note/current/deploy/backup.sh`。
+1. （建议）先手工备份：`$NOTE_SSH /opt/note/current/deploy/backup.sh`。
 2. 更新 `/etc/note/note.env`（参考 `note.env.example`）：
    - 加 `NOTE_PUBLIC_URL=https://www.niuwancheng.cn/note/`（邮件里的链接以它开头）；
    - 发信（可选，下一步再配也行）：见下面「发信配置」；
@@ -99,22 +101,22 @@ rustup target add x86_64-unknown-linux-musl
 
 ```bash
 NS='runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server'
-s jd "$NS user list"                                     # id、邮箱、角色、状态、是否验证、最近登录
-s jd "$NS user set-role <邮箱> admin|member"
-s jd "$NS user disable <邮箱>"                          # 立即吊销其全部会话，令牌立即失效
-s jd "$NS user enable <邮箱>"
-s jd "$NS user verify <邮箱>"                           # 未配发信时手动验证
-s jd "$NS invite create --max-uses 5 --days 7"          # 打印邀请码与注册链接
-s jd "$NS invite list"; s jd "$NS invite revoke <id>"
-s jd "$NS settings set registration invite|open|closed"
-s jd "$NS settings set site-name 笔记"
+$NOTE_SSH "$NS user list"                                     # id、邮箱、角色、状态、是否验证、最近登录
+$NOTE_SSH "$NS user set-role <邮箱> admin|member"
+$NOTE_SSH "$NS user disable <邮箱>"                          # 立即吊销其全部会话，令牌立即失效
+$NOTE_SSH "$NS user enable <邮箱>"
+$NOTE_SSH "$NS user verify <邮箱>"                           # 未配发信时手动验证
+$NOTE_SSH "$NS invite create --max-uses 5 --days 7"          # 打印邀请码与注册链接
+$NOTE_SSH "$NS invite list"; $NOTE_SSH "$NS invite revoke <id>"
+$NOTE_SSH "$NS settings set registration invite|open|closed"
+$NOTE_SSH "$NS settings set site-name 笔记"
 ```
 
 创建用户、重置密码需要输入密码，用 `deploy/set-password.sh`（管理员），或在服务器终端里交互运行 `$NS user create --email <邮箱>` / `$NS user set-password <邮箱>`（会提示输入两次）；不要把密码写在命令行里。
 
 ## 首次部署（全新服务器）
 
-以下命令在服务器上以 root 执行（`s jd` 登录后，登录 shell 是 zsh，下面的命令在 zsh 里同样可用）。
+以下命令在服务器上以 root 执行（登录服务器后，登录 shell 是 zsh，下面的命令在 zsh 里同样可用）。
 
 1. 建目录：
 
@@ -133,7 +135,7 @@ s jd "$NS settings set site-name 笔记"
 
    ```bash
    # 本机：把配置传上去
-   s jd 'cat > /etc/note/openresty-location.conf' < deploy/openresty-location.conf
+   $NOTE_SSH 'cat > /etc/note/openresty-location.conf' < deploy/openresty-location.conf
    ```
 
    改主配置前先备份，然后在 `server_name www.niuwancheng.cn` 的 server 块里（与 `/dsh/` 的 location 并列）加一行：
@@ -153,8 +155,8 @@ s jd "$NS settings set site-name 笔记"
 4. 本机执行部署：
 
    ```bash
-   deploy/deploy.sh                     # 默认用 "s jd"
-   deploy/deploy.sh "ssh root@host"     # 其他 ssh 前缀
+   deploy/deploy.sh                          # ssh 前缀取 NOTE_SSH（deploy/local.env）
+   deploy/deploy.sh "ssh <user>@<部署主机>"   # 临时指定其他 ssh 前缀
    REMOTE_SUDO=sudo deploy/deploy.sh    # 远端不是 root 时
    ```
 
@@ -169,9 +171,9 @@ s jd "$NS settings set site-name 笔记"
 6. 创建长期令牌：登录网页，在「设置 → API 令牌」新建（只显示一次），用本机 `note login` 写入 `~/.config/note/config.json`。也可以在服务器上为指定用户签发。管理命令必须以 `note` 用户运行，并指定数据目录：
 
    ```bash
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token create --user you@example.com --name agent-read --scopes read,usage'
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token list'
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token revoke <id>'
+   $NOTE_SSH 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token create --user you@example.com --name agent-read --scopes read,usage'
+   $NOTE_SSH 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token list'
+   $NOTE_SSH 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server token revoke <id>'
    ```
 
    不要以 root 直接运行 `note-server` 打开数据库：会产生 root 属主的 `note.db-wal`/`note.db-shm`，服务随后写入失败（下次部署会自动改回属主，或手工 `chown -R note:note /var/lib/note`）。
@@ -179,27 +181,27 @@ s jd "$NS settings set site-name 笔记"
 7. 装备份 cron：
 
    ```bash
-   s jd 'cat > /etc/cron.d/note-backup && chmod 644 /etc/cron.d/note-backup' < deploy/note-backup.cron
+   $NOTE_SSH 'cat > /etc/cron.d/note-backup && chmod 644 /etc/cron.d/note-backup' < deploy/note-backup.cron
    # 立即试跑一次
-   s jd /opt/note/current/deploy/backup.sh
+   $NOTE_SSH /opt/note/current/deploy/backup.sh
    ```
 
 8. （可选）导入小红书收藏清单：
 
    ```bash
-   s jd 'cat > /var/lib/note/xiaohongshu-favorites.md && chown note:note /var/lib/note/xiaohongshu-favorites.md' < ../xiaohongshu-favorites.md
-   s jd 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server import-xhs /var/lib/note/xiaohongshu-favorites.md --user you@example.com'
+   $NOTE_SSH 'cat > /var/lib/note/xiaohongshu-favorites.md && chown note:note /var/lib/note/xiaohongshu-favorites.md' < ../xiaohongshu-favorites.md
+   $NOTE_SSH 'runuser -u note -- env NOTE_DATA_DIR=/var/lib/note /opt/note/current/bin/note-server import-xhs /var/lib/note/xiaohongshu-favorites.md --user you@example.com'
    ```
 
    导入到指定用户名下；可重复执行，已导入的条目会跳过。
 
 ## openresty 检查与重载
 
-服务器实际运行的是 `/opt/nginx-upstream/1.31.9/sbin/nginx`，由 systemd 的 `openresty.service`（覆盖配置）启动。不要用 `openresty -t`、`nginx -s reload`。
+如果服务器通过 systemd 覆盖配置让 `openresty.service` 运行另一份 nginx 二进制，检查配置时要用实际运行的那份（可查 `/proc/$(systemctl show -p MainPID --value openresty)/exe`），不要用 `openresty -t`、`nginx -s reload`。
 
 ```bash
 # 检查配置
-B=/opt/nginx-upstream/1.31.9/sbin/nginx; P=/usr/local/openresty/nginx; $B -p $P/ -c $P/conf/nginx.conf -e $P/logs/error.log -g "pid $P/logs/nginx.pid;" -t
+B=<实际运行的 nginx 二进制>; P=/usr/local/openresty/nginx; $B -p $P/ -c $P/conf/nginx.conf -e $P/logs/error.log -g "pid $P/logs/nginx.pid;" -t
 # 检查通过后重载
 systemctl reload openresty
 ```
@@ -237,10 +239,10 @@ systemctl reload openresty
 
 ```bash
 # 上传安装包与发布页（文件名带版本号的安装包会被长缓存，不要覆盖同名文件）
-s jd 'cat > /var/lib/note/downloads/note-1.2.0.apk' < note-1.2.0.apk
-s jd 'cat > /var/lib/note/downloads/manifest.json' < manifest.json
-s jd 'cat > /var/lib/note/downloads/index.html' < index.html
-s jd 'chown -R note:note /var/lib/note/downloads'
+$NOTE_SSH 'cat > /var/lib/note/downloads/note-1.2.0.apk' < note-1.2.0.apk
+$NOTE_SSH 'cat > /var/lib/note/downloads/manifest.json' < manifest.json
+$NOTE_SSH 'cat > /var/lib/note/downloads/index.html' < index.html
+$NOTE_SSH 'chown -R note:note /var/lib/note/downloads'
 ```
 
 `manifest.json` 里给每个文件写 `display_name`，下载时作为中文文件名：`{"files":[{"file":"note-1.2.0.apk","display_name":"笔记 1.2.0.apk"}]}`。缓存、MIME、断点续传等规则见 `docs/API.md`「实现补充（Rust 服务端）」。

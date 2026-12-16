@@ -184,8 +184,8 @@ The binary is cross-compiled locally with `cargo zigbuild` into a statically lin
 3. Run the deploy script locally. It builds the web app, cross-compiles, uploads, installs the systemd unit, takes an online database backup before switching, and rolls back automatically if the health check fails:
 
    ```bash
-   deploy/deploy.sh                     # default ssh prefix is "s jd"
-   deploy/deploy.sh "ssh root@host"     # any other server
+   deploy/deploy.sh                          # ssh prefix from NOTE_SSH, which can live in deploy/local.env (see deploy/local.env.example)
+   deploy/deploy.sh "ssh <user>@<host>"      # any other server
    ```
 
 4. Create or reset an admin. Run this in a **real terminal window** on your machine (the script refuses pipes and Claude Code's `!` prefix); the password travels to the server only over ssh's stdin:

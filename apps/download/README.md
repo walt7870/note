@@ -130,7 +130,7 @@ scripts/release-clients.sh --build-windows          # 先调用 apps/desktop/scr
 - 同一个版本号不能换包：线上已有该版本且 SHA-256 不同时，上传会被拒绝；扩展 zip 同样适用，所以 zip 发布后改了 `apps/clipper`（包括它的 README）要升版本。
 - `released_at`：同一版本重复执行时，APK、Windows 包、扩展 zip 都没变才保留原发布时间，任何一个变了都记为重新发布。
 - 上传先进 `/var/lib/note/downloads/.staging-<时间>`，远端逐个核对 SHA-256 后，先放安装包，再整目录替换 `en/`（英文下载页；新的中文页会把英文浏览器跳过去，所以先就位），然后替换 `manifest.json`、`index.html`，最后整目录替换 `site/`（含英文官网 `site/en/`）。上传前本地和远端都检查 `en/index.html`、`site/en/index.html` 存在，缺少即失败且线上不变。全部历史版本的安装包都保留（manifest 的 `history`），更新日志里逐版可下载。
-- 远端前缀和目录可以覆盖：`NOTE_SSH`（默认 `s jd`）、`NOTE_DOWNLOAD_DIR`、`REMOTE_SUDO=sudo`。在本机演练：`NOTE_SSH="bash -c" NOTE_DOWNLOAD_DIR=/某个临时目录 scripts/release-clients.sh --upload --skip-build`。
+- 远端前缀和目录可以覆盖：`NOTE_SSH`（ssh 命令前缀，可写在被忽略的 `deploy/local.env`）、`NOTE_DOWNLOAD_DIR`、`REMOTE_SUDO=sudo`。在本机演练：`NOTE_SSH="bash -c" NOTE_DOWNLOAD_DIR=/某个临时目录 scripts/release-clients.sh --upload --skip-build`。
 - `--upload` 以远端的 manifest 判断历史版本，并把结果同步写回本地 `dist-release/`。本地可能没有远端那份旧安装包，所以本地预览里旧版本的链接可能打不开，线上不受影响。
 - 只改官网或下载页（包括中英文案、`notes_en`；不换安装包）时，同一版本号重复执行 `scripts/release-clients.sh --upload --skip-build` 即可，发布时间保持不变。
 

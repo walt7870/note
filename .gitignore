@@ -7,6 +7,8 @@ build/
 .env
 .env.*
 !.env.example
+# 本机部署配置（ssh 前缀等），见 deploy/local.env.example
+deploy/local.env
 .DS_Store
 *.log
 apps/mobile/android/app/build/

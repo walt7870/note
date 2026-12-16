@@ -137,7 +137,7 @@ API 令牌放在 `~/.config/note/config.json`（权限 600，也可用环境变�
 ## 9. 已定事项（2026-12-06）
 
 1. **客户端采用 Web 套壳**：所有端复用同一套 Web 交互。前期覆盖安卓手机、安卓平板和电脑（浏览器 / PWA），安卓用 Capacitor 打包。后续加 iOS（Capacitor）和鸿蒙（ArkTS + ArkWeb 壳加载同一份 Web 资源，桥接接口与安卓的 `ShareReceiver` 保持一致）。原生能力只放在壳里，统一走 `docs/API.md` 中的桥接约定。
-2. **部署**：放在 `s jd` 登录的服务器上。服务端为 Rust 静态二进制，由 systemd 运行，只监听 `127.0.0.1:18940`；版本放 `/opt/note/releases`，`/opt/note/current` 指向当前版本；数据放 `/var/lib/note`；openresty 在 `www.niuwancheng.cn` 下 include `/etc/note/openresty-location.conf`，访问路径为 `/note/`。
+2. **部署**：放在一台通过 ssh 登录的 Linux 服务器上。服务端为 Rust 静态二进制，由 systemd 运行，只监听 `127.0.0.1:18940`；版本放 `/opt/note/releases`，`/opt/note/current` 指向当前版本；数据放 `/var/lib/note`；openresty 在 `www.niuwancheng.cn` 下 include `/etc/note/openresty-location.conf`，访问路径为 `/note/`。
 3. **先人工整理，不自动分类**：服务端预留 `Classifier` 接口和 `/notes/:id/classify`，支持 OpenAI、Anthropic、Gemini 和 OpenAI 兼容的三方中转。默认不启用，拿到 API Key 后再配置。
 4. **不急于上线**：质量优先，验收完成后再部署。
 5. **仓库**：在 `tools/note` 建 git 仓库，托管在 GitHub（起初为私有仓库，之后以 AGPL-3.0 公开）。

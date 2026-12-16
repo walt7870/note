@@ -6,7 +6,7 @@
 #   - 密码不出现在任何命令行参数、进程列表、shell 历史或日志里。
 # 第一个管理员会自动认领单人版遗留的全部笔记、知识库与令牌，脚本会打印认领数量。
 #
-# 用法：deploy/set-password.sh [邮箱] ["ssh 命令前缀"]   ssh 前缀默认 "s jd"
+# 用法：deploy/set-password.sh [邮箱] ["ssh 命令前缀"]   ssh 前缀默认取 NOTE_SSH（可写在 deploy/local.env）
 # 远端以非 root 用户登录时设置 REMOTE_SUDO=sudo。
 set -euo pipefail
 
@@ -21,7 +21,11 @@ if [[ ! -t 0 ]]; then
 fi
 
 EMAIL="${1:-}"
-SSH_PREFIX="${2:-s jd}"
+# 本机部署配置：deploy/local.env（已被 .gitignore 忽略，参考 deploy/local.env.example），命令行环境变量优先
+LOCAL_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local.env"
+if [[ -f "$LOCAL_ENV" ]]; then source "$LOCAL_ENV"; fi
+SSH_PREFIX="${2:-${NOTE_SSH:-}}"
+[[ -n "$SSH_PREFIX" ]] || fail "未指定 ssh 前缀：传第二个参数，或设置 NOTE_SSH（可写在 deploy/local.env）"
 read -r -a SSH_CMD <<<"$SSH_PREFIX"
 SUDO="${REMOTE_SUDO:-}"
 

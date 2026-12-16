@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本机执行的部署脚本（Rust 版 note-server + systemd）。
-# 用法：deploy/deploy.sh ["ssh 命令前缀"]    默认前缀为 "s jd"
-#   例：deploy/deploy.sh "ssh root@1.2.3.4"
+# 用法：deploy/deploy.sh ["ssh 命令前缀"]    默认取 NOTE_SSH（可写在 deploy/local.env）
+#   例：deploy/deploy.sh "ssh <user>@<部署主机>"
 # 远端以非 root 用户登录时设置 REMOTE_SUDO=sudo。不在服务器上编译。
 #
 # 步骤：
@@ -19,7 +19,11 @@
 #   9. 只保留最近 5 个 release。
 set -euo pipefail
 
-SSH_PREFIX="${1:-s jd}"
+# 本机部署配置：deploy/local.env（已被 .gitignore 忽略，参考 deploy/local.env.example），命令行环境变量优先
+LOCAL_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local.env"
+if [[ -f "$LOCAL_ENV" ]]; then source "$LOCAL_ENV"; fi
+SSH_PREFIX="${1:-${NOTE_SSH:-}}"
+[[ -n "$SSH_PREFIX" ]] || { echo "未指定 ssh 前缀：传参数，或设置 NOTE_SSH（可写在 deploy/local.env）" >&2; exit 2; }
 read -r -a SSH_CMD <<<"$SSH_PREFIX"
 SUDO="${REMOTE_SUDO:-}"
 KEEP="${NOTE_KEEP_RELEASES:-5}"

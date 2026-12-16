@@ -184,8 +184,8 @@ MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_i
 3. 本机执行部署脚本。它会构建 Web、交叉编译、上传、安装 systemd 单元、切换前在线备份数据库，健康检查失败时自动回滚：
 
    ```bash
-   deploy/deploy.sh                     # 默认 ssh 前缀为 "s jd"
-   deploy/deploy.sh "ssh root@host"     # 其他服务器
+   deploy/deploy.sh                                # ssh 前缀取 NOTE_SSH，可写在 deploy/local.env（参考 deploy/local.env.example）
+   deploy/deploy.sh "ssh <user>@<部署主机>"         # 临时指定其他服务器
    ```
 
 4. 创建或重置管理员。必须在**本机终端窗口**里运行（不能用管道或 Claude Code 的 `!` 前缀，脚本会拒绝），密码只经 ssh 标准输入传到服务器：

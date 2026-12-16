@@ -19,7 +19,7 @@
 #   site/                                 官网（首页、产品介绍、使用指南、更新日志、截图；英文版在 site/en/），服务端在 {BASE}/site/ 提供
 #
 # 环境变量：
-#   NOTE_SSH               远端命令前缀，默认 "s jd"（测试时可用 "bash -c" 模拟本机）
+#   NOTE_SSH               远端命令前缀，如 "ssh <user>@<部署主机>"，可写在 deploy/local.env（测试时可用 "bash -c" 模拟本机）
 #   NOTE_DOWNLOAD_DIR      远端公开目录，默认 /var/lib/note/downloads
 #   REMOTE_SUDO            远端以非 root 登录时设为 sudo
 #   NOTE_WINDOWS_INSTALLER 指定 Windows 安装包路径（否则在 apps/desktop 的 Tauri 产物里找）
@@ -47,7 +47,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/dist-release"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/note-release.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-read -r -a SSH_CMD <<<"${NOTE_SSH:-s jd}"
+# 本机部署配置：deploy/local.env（已被 .gitignore 忽略，参考 deploy/local.env.example），命令行环境变量优先
+if [[ -f "$ROOT/deploy/local.env" ]]; then source "$ROOT/deploy/local.env"; fi
+read -r -a SSH_CMD <<<"${NOTE_SSH:-}"
+if [[ $UPLOAD -eq 1 && -z "${NOTE_SSH:-}" ]]; then echo "--upload 需要 NOTE_SSH（ssh 命令前缀，可写在 deploy/local.env）" >&2; exit 2; fi
 REMOTE_DIR="${NOTE_DOWNLOAD_DIR:-/var/lib/note/downloads}"
 SUDO="${REMOTE_SUDO:-}"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
