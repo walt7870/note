@@ -13,20 +13,24 @@ import {
 } from '../lib/bridge';
 import { bumpNotes, useData } from '../lib/data';
 import { enqueueUploads, onUploadDone } from '../lib/files';
-import { formatBytes } from '../lib/images';
+import { fmtBytes, fmtDateTime, t } from '../i18n';
 import { href, navigate } from '../lib/router';
 import { Segmented } from './settings/parts';
 
 // 分享进来的文件上传完成后，删掉壳缓存里的副本
 const releaseAfterUpload = new Map<string, string>();
-onUploadDone((t) => {
-  const path = releaseAfterUpload.get(t.key);
+onUploadDone((task) => {
+  const path = releaseAfterUpload.get(task.key);
   if (!path) return;
-  releaseAfterUpload.delete(t.key);
+  releaseAfterUpload.delete(task.key);
   releaseSharedFiles([path]);
 });
 
-type Step = { state: 'idle' } | { state: 'busy'; text: string } | { state: 'error'; text: string } | { state: 'done'; note: Note; where: string; warn?: string };
+/** done.spaceName 为 null 表示存进了收件箱。 */
+type Step = { state: 'idle' } | { state: 'busy'; text: string } | { state: 'error'; text: string } | { state: 'done'; note: Note; spaceName: string | null; warn?: string };
+
+/** 读取壳缓存里某个文件失败（文案已是完整句子，直接显示）。 */
+class ReadFileError extends Error {}
 
 /** 分享接收页：安卓壳送来的分享逐条确认；浏览器里手动粘贴链接或文本，走同一个保存流程。 */
 export function SharePage() {
@@ -36,7 +40,7 @@ export function SharePage() {
   return (
     <div className="single-page">
       <div className="page-wrap share-wrap">
-        <PaneHeader title="保存分享" sub={shares.length > 1 ? `还有 ${shares.length - 1} 条待确认` : '把其他应用里的链接、文字或文件存进笔记'} />
+        <PaneHeader title={t('nav.share')} sub={shares.length > 1 ? t('share.remaining', { count: shares.length - 1 }) : t('share.sub')} />
         {current ? (
           <ShareItem key={current.key} item={current} onDone={() => removeShare(current.key)} />
         ) : (
@@ -52,15 +56,15 @@ function ManualShare({ native }: { native: boolean }) {
   return (
     <div className="share-manual">
       <p className="lead">
-        {native ? '没有待处理的分享。也可以在这里粘贴链接或文字。' : '粘贴从其他 App 复制的链接或文字，保存后进入收件箱，链接会自动补全标题和摘要。'}
+        {native ? t('share.manual.native') : t('share.manual.web')}
       </p>
       <label className="field">
-        <span className="field-label">链接或文字</span>
+        <span className="field-label">{t('share.manual.label')}</span>
         <textarea
           className="input textarea share-text"
           rows={5}
           value={text}
-          placeholder="例如：【标题】https://b23.tv/xxxx"
+          placeholder={t('share.manual.placeholder')}
           onChange={(e) => setText(e.target.value)}
         />
       </label>
@@ -72,7 +76,7 @@ function ManualShare({ native }: { native: boolean }) {
           setText('');
         }}
       >
-        下一步：确认内容
+        {t('share.manual.next')}
       </button>
     </div>
   );
@@ -97,9 +101,9 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
 
   if (!item.files.length && !item.text?.trim() && !item.subject?.trim()) {
     return (
-      <EmptyState icon={<AlertCircle size={26} />} title="没有收到可保存的文件" desc={skipped.length ? skippedText(skipped) : '分享的内容是空的。'}>
+      <EmptyState icon={<AlertCircle size={26} />} title={t('share.empty.title')} desc={skipped.length ? skippedText(skipped) : t('share.empty.desc')}>
         <button className="btn btn-primary" onClick={finish}>
-          知道了
+          {t('share.empty.ok')}
         </button>
       </EmptyState>
     );
@@ -109,18 +113,18 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
       {skipped.length > 0 && (
         <p className="banner banner-warn" role="alert">
           <AlertCircle size={16} aria-hidden />
-          <span className="banner-text">有 {skipped.length} 个文件没有收下：{skippedText(skipped)}。</span>
+          <span className="banner-text">{t('share.skipped.banner', { count: skipped.length, list: skippedText(skipped) })}</span>
         </p>
       )}
       {onlyImages && !committed && (
         <div className="share-mode">
           <Segmented
-            label="保存方式"
+            label={t('share.mode.label')}
             value={mode}
             onChange={setMode}
             options={[
-              { value: 'note', label: '存为笔记' },
-              { value: 'files', label: '存到文件' },
+              { value: 'note', label: t('share.mode.note') },
+              { value: 'files', label: t('share.mode.files') },
             ]}
           />
         </div>
@@ -152,16 +156,16 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
       const files: File[] = [];
       for (const f of ok) {
         const res = await fetch(fileSrc(f.path));
-        if (!res.ok) throw new Error(`读取「${f.name}」失败，请重新分享`);
+        if (!res.ok) throw new ReadFileError(t('share.file.readFailed', { name: f.name }));
         files.push(new File([await res.blob()], f.name, { type: f.mime }));
       }
       const keys = enqueueUploads(files, at, listing.destName);
       keys.forEach((k, i) => releaseAfterUpload.set(k, ok[i].path));
-      toast({ text: `已开始上传到「${listing.destName}」` });
+      toast({ text: t('share.file.uploading', { name: listing.destName }) });
       onSaved();
       navigate(at ? `/files/${at}` : '/files');
     } catch (e) {
-      setErr(e instanceof Error && e.message.startsWith('读取') ? e.message : `读取文件失败：${errorMessage(e)}。请重新分享。`);
+      setErr(e instanceof ReadFileError ? e.message : t('share.file.readFailedAny', { error: errorMessage(e) }));
       setBusy(false);
     }
   };
@@ -175,28 +179,26 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
       }}
     >
       <div className="field">
-        <span className="field-label">文件 {item.files.length} 个</span>
+        <span className="field-label">{t('share.file.count', { count: item.files.length })}</span>
         <ul className="share-files">
           {item.files.map((f) => (
             <li key={f.path} className={tooBig(f.size) ? 'is-bad' : ''}>
               {isImageFile(f) ? <FileImage size={18} aria-hidden /> : <FileIcon size={18} aria-hidden />}
               <span className="file-name">{f.name}</span>
-              <span className="muted num">{tooBig(f.size) ? `超过单个上限 ${formatBytes(usage!.max_file_bytes)}` : f.size !== undefined ? formatBytes(f.size) : ''}</span>
+              <span className="muted num">{tooBig(f.size) ? t('share.file.overLimit', { size: fmtBytes(usage!.max_file_bytes) }) : f.size !== undefined ? fmtBytes(f.size) : ''}</span>
             </li>
           ))}
         </ul>
       </div>
-      {text && <p className="hint">附带的文字不会保存：{text.length > 80 ? `${text.slice(0, 80)}…` : text}</p>}
+      {text && <p className="hint">{t('share.file.textDropped', { text: text.length > 80 ? `${text.slice(0, 80)}…` : text })}</p>}
       <div className="field">
-        <span className="field-label">保存到</span>
+        <span className="field-label">{t('share.file.saveTo')}</span>
         <FolderBrowser at={at} onAt={setAt} listing={listing} />
       </div>
       {overQuota && (
         <p className="banner banner-warn" role="alert">
           <AlertCircle size={16} aria-hidden />
-          <span className="banner-text">
-            文件空间不够：已用 {formatBytes(usage!.used_bytes)} / {formatBytes(usage!.quota_bytes)}，这次要 {formatBytes(total)}。可以先删掉一些文件，或请管理员调高空间。
-          </span>
+          <span className="banner-text">{t('share.file.quota', { used: fmtBytes(usage!.used_bytes), quota: fmtBytes(usage!.quota_bytes), need: fmtBytes(total) })}</span>
         </p>
       )}
       {err && (
@@ -207,11 +209,11 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
       )}
       <div className="share-actions">
         <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
-          放弃
+          {t('share.discard')}
         </button>
         <button type="submit" className="btn btn-primary" disabled={!ok.length || !listing.ready || overQuota} aria-disabled={busy}>
           {busy ? <span className="spinner spinner-xs" aria-hidden /> : <FolderInput size={15} aria-hidden />}
-          {busy ? '正在读取…' : `存到「${listing.destName}」`}
+          {busy ? t('share.file.reading') : t('share.file.submit', { name: listing.destName })}
         </button>
       </div>
     </form>
@@ -230,7 +232,7 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
   const [uploaded, setUploaded] = useState<Set<string>>(new Set());
   const [broken, setBroken] = useState<Set<string>>(new Set());
   const images = item.files.filter((f) => f.mime.startsWith('image/'));
-  const link = text.match(/https?:\/\/[^\s<>"'，。）]+/)?.[0];
+  const link = text.match(/https?:\/\/[^\s<>"'，。）]+/)?.[0]; // i18n-ok 链接后的中文标点不算链接
 
   useEffect(() => {
     if (step.state === 'done') window.scrollTo({ top: 0 });
@@ -240,11 +242,11 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
     try {
       let note = created;
       if (!note) {
-        setStep({ state: 'busy', text: '正在保存…' });
+        setStep({ state: 'busy', text: t('common.saving') });
         const body = text.trim();
         note = await api.share({
           text: body || undefined,
-          subject: subject.trim() || (body ? undefined : `图片 ${new Date().toLocaleString('zh-CN')}`),
+          subject: subject.trim() || (body ? undefined : t('share.imageSubject', { time: fmtDateTime(new Date()) })),
           device: deviceName(),
           client_id: item.key,
         });
@@ -254,9 +256,9 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
       // POST /share 不接收标题和标签：按需补一次 PATCH，补全任务可能已改版本号，冲突时取最新版本再试。
       const wantTitle = subject.trim();
       const needTitle = wantTitle && wantTitle !== note.title;
-      const missingTags = tags.filter((t) => !note!.tags.includes(t));
+      const missingTags = tags.filter((tag) => !note!.tags.includes(tag));
       if (needTitle || missingTags.length) {
-        setStep({ state: 'busy', text: '正在写入标题和标签…' });
+        setStep({ state: 'busy', text: t('share.step.meta') });
         const patch = (cur: Note) =>
           api.patchNote(cur.id, {
             ...(needTitle ? { title: wantTitle } : {}),
@@ -272,7 +274,7 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
         setCreated(note);
       }
       if (loc.space_id && note.space_id !== loc.space_id) {
-        setStep({ state: 'busy', text: '正在归入知识库…' });
+        setStep({ state: 'busy', text: t('share.step.move') });
         note = await api.moveNote(note.id, loc);
         setCreated(note);
       }
@@ -281,25 +283,26 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
       for (let i = 0; i < images.length; i++) {
         const f = images[i];
         if (done.has(f.path)) continue;
-        setStep({ state: 'busy', text: `正在上传图片 ${i + 1}/${images.length}…` });
+        setStep({ state: 'busy', text: t('share.step.image', { n: i + 1, total: images.length }) });
         try {
           const blob = await (await fetch(fileSrc(f.path))).blob();
           await api.upload(blob, f.name || `image-${i + 1}`, note.id);
           done.add(f.path);
           setUploaded(new Set(done));
         } catch (e) {
-          failedImgs.push(`${f.name}：${errorMessage(e)}`);
+          failedImgs.push(t('share.imageFailed', { name: f.name, error: errorMessage(e) }));
         }
       }
       bumpNotes();
-      const where = loc.space_id ? `「${spaces?.find((s) => s.id === loc.space_id)?.name ?? '知识库'}」` : '收件箱';
+      const spaceName = loc.space_id ? spaces?.find((s) => s.id === loc.space_id)?.name ?? t('share.spaceFallback') : null;
       if (failedImgs.length) {
-        setStep({ state: 'error', text: `内容已保存到${where}，但有 ${failedImgs.length} 张图片上传失败：${failedImgs.join('；')}。可重试上传。` });
+        const p = { count: failedImgs.length, list: failedImgs.join(t('share.imageSep')) };
+        setStep({ state: 'error', text: spaceName === null ? t('share.partialInbox', p) : t('share.partialSpace', { ...p, name: spaceName }) });
         return;
       }
-      setStep({ state: 'done', note, where });
+      setStep({ state: 'done', note, spaceName });
     } catch (e) {
-      setStep({ state: 'error', text: `保存失败：${errorMessage(e)}。内容仍保留在本页，可重试。` });
+      setStep({ state: 'error', text: t('share.saveFailed', { error: errorMessage(e) }) });
     }
   };
 
@@ -309,7 +312,7 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
         <span className="empty-ic empty-ic-ok">
           <CheckCircle2 size={26} aria-hidden />
         </span>
-        <p className="empty-t">已保存到{step.where}</p>
+        <p className="empty-t">{step.spaceName === null ? t('share.doneInbox') : t('share.doneSpace', { name: step.spaceName })}</p>
         <p className="empty-d share-done-title">{step.note.title}</p>
         <div className="empty-actions empty-actions-row">
           <a
@@ -317,10 +320,10 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
             href={href(step.note.space_id ? `/space/${step.note.space_id}/${step.note.id}` : `/inbox/${step.note.id}`)}
             onClick={onDone}
           >
-            查看
+            {t('share.view')}
           </a>
           <button className="btn btn-primary" onClick={onDone}>
-            完成
+            {t('share.done')}
           </button>
         </div>
       </div>
@@ -340,51 +343,51 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
         <div className="share-link">
           <Link2 size={16} aria-hidden />
           <div>
-            <span className="field-label">识别到的链接</span>
+            <span className="field-label">{t('share.detectedLink')}</span>
             <span className="mono-break">{link}</span>
           </div>
         </div>
       )}
       <label className="field">
-        <span className="field-label">标题</span>
+        <span className="field-label">{t('share.subject')}</span>
         <input
           className="input"
           value={subject}
-          placeholder="留空时自动从链接补全或取第一行"
+          placeholder={t('share.subjectPlaceholder')}
           onChange={(e) => setSubject(e.target.value)}
           disabled={busy}
         />
       </label>
       <label className="field">
-        <span className="field-label">内容</span>
+        <span className="field-label">{t('share.content')}</span>
         <textarea className="input textarea share-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy || !!created} />
       </label>
-      {created && <p className="hint">内容已提交，修改正文请保存后到笔记里编辑。</p>}
+      {created && <p className="hint">{t('share.committed')}</p>}
       {images.length > 0 && (
         <div className="field">
-          <span className="field-label">图片 {images.length} 张</span>
+          <span className="field-label">{t('share.images', { count: images.length })}</span>
           <div className="share-images">
             {images.map((f) => (
               <figure key={f.path} className="share-image">
                 {broken.has(f.path) ? (
                   <div className="share-image-broken">
                     <ImageIcon size={20} aria-hidden />
-                    <span>无法预览</span>
+                    <span>{t('share.noPreview')}</span>
                   </div>
                 ) : (
                   <img src={fileSrc(f.path)} alt={f.name} onError={() => setBroken((b) => new Set([...b, f.path]))} />
                 )}
-                <figcaption>{uploaded.has(f.path) ? '已上传' : f.name}</figcaption>
+                <figcaption>{uploaded.has(f.path) ? t('share.uploaded') : f.name}</figcaption>
               </figure>
             ))}
           </div>
         </div>
       )}
       <div className="field">
-        <span className="field-label">标签</span>
+        <span className="field-label">{t('share.tags')}</span>
         <TagInput value={tags} onChange={setTags} />
       </div>
-      <LocationPicker value={loc} onChange={setLoc} allowNone noneLabel="先放进收件箱" />
+      <LocationPicker value={loc} onChange={setLoc} allowNone noneLabel={t('share.keepInInbox')} />
       {step.state === 'error' && (
         <p className="banner banner-error" role="alert">
           <AlertCircle size={16} aria-hidden />
@@ -393,11 +396,11 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
       )}
       <div className="share-actions">
         <button type="button" className="btn" disabled={busy} onClick={onDone}>
-          {created ? '跳过剩余步骤' : '放弃'}
+          {created ? t('share.skipRest') : t('share.discard')}
         </button>
         <button type="submit" className="btn btn-primary" disabled={!busy && !text.trim() && !images.length && !created} aria-disabled={busy}>
           {busy && <span className="spinner spinner-xs" aria-hidden />}
-          {busy ? step.text : step.state === 'error' ? '重试' : loc.space_id ? '保存到知识库' : '保存到收件箱'}
+          {busy ? step.text : step.state === 'error' ? t('common.retry') : loc.space_id ? t('share.saveToSpace') : t('share.saveToInbox')}
         </button>
       </div>
     </form>

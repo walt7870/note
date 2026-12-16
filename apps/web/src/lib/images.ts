@@ -1,6 +1,7 @@
 // 图片：上传前检查、原图下载、大小显示。
 import { ApiError, buildUrl, NetworkError, resolveAssetUrl } from '../api/client';
 import type { Attachment } from '../api/types';
+import { fmtBytes, t } from '../i18n';
 import { getToken } from './settings';
 import { shellKind } from './update';
 
@@ -11,18 +12,16 @@ const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp)$/i;
 /** 上传前的检查，返回错误说明；没问题返回 null。 */
 export function checkImage(file: File): string | null {
   if (!(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
-    return `「${file.name}」不是图片，只能添加 JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP`;
+    return t('image.check.notImage', { name: file.name });
   }
-  if (file.size > MAX_IMAGE_BYTES) return `「${file.name}」有 ${formatBytes(file.size)}，单张图片最大 20 MB`;
-  if (file.size === 0) return `「${file.name}」是空文件`;
+  if (file.size > MAX_IMAGE_BYTES) return t('image.check.tooLarge', { name: file.name, size: fmtBytes(file.size) });
+  if (file.size === 0) return t('image.check.empty', { name: file.name });
   return null;
 }
 
+/** 大小显示：转调 i18n 的 fmtBytes（保留旧导出名，别处还在用）。 */
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  return fmtBytes(n);
 }
 
 export const isReady = (a: Pick<Attachment, 'state'>) => (a.state ?? 'ready') === 'ready';
@@ -45,7 +44,7 @@ export async function downloadOriginal(a: Attachment): Promise<void> {
   } catch {
     throw new NetworkError();
   }
-  if (!res.ok) throw new ApiError(res.status, String(res.status), res.status === 404 ? '原图不存在或已被删除' : '下载失败，请重试', null);
+  if (!res.ok) throw new ApiError(res.status, String(res.status), res.status === 404 ? t('image.original.notFound') : t('image.original.failed'), null);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

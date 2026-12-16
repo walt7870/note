@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { ApiError, NetworkError, apiErrorFrom, buildUrl, handleUnauthorized, resolveAssetUrl } from '../api/client';
+import { ACCEPT_LANGUAGE, ApiError, NetworkError, apiErrorFrom, buildUrl, handleUnauthorized, resolveAssetUrl } from '../api/client';
 import type { FileItem } from '../api/types';
+import { t } from '../i18n';
 import { getToken } from './settings';
 import { inShell, openDownloadPage } from './update';
 
@@ -62,7 +63,7 @@ export function enqueueUploads(files: File[], parentId: string | null, folderNam
   for (const file of files) {
     const key = `u${++seq}`;
     keys.push(key);
-    tasks.push({ key, file, name: file.name || '未命名', parentId, folderName, sent: 0, state: 'queued' });
+    tasks.push({ key, file, name: file.name || t('files.untitled'), parentId, folderName, sent: 0, state: 'queued' });
   }
   emit();
   pump();
@@ -96,16 +97,16 @@ function pump() {
   }
 }
 
-function start(t: UploadTask) {
-  update(t.key, { state: 'uploading', sent: 0 });
-  uploadFile(t.file, t.name, t.parentId, (sent) => update(t.key, { sent }), (xhr) => (t.xhr = xhr))
+function start(task: UploadTask) {
+  update(task.key, { state: 'uploading', sent: 0 });
+  uploadFile(task.file, task.name, task.parentId, (sent) => update(task.key, { sent }), (xhr) => (task.xhr = xhr))
     .then((result) => {
-      update(t.key, { state: 'done', sent: t.file.size, result, xhr: undefined });
-      doneListeners.forEach((l) => l(t));
+      update(task.key, { state: 'done', sent: task.file.size, result, xhr: undefined });
+      doneListeners.forEach((l) => l(task));
     })
     .catch((e: unknown) => {
-      if (!tasks.some((x) => x.key === t.key)) return; // 已取消
-      update(t.key, { state: 'failed', error: e instanceof Error ? e.message : '上传失败，请重试', xhr: undefined });
+      if (!tasks.some((x) => x.key === task.key)) return; // 已取消
+      update(task.key, { state: 'failed', error: e instanceof Error ? e.message : t('files.upload.failedRetry'), xhr: undefined });
     })
     .finally(pump);
 }
@@ -126,9 +127,10 @@ export function uploadFile(
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('Accept-Language', ACCEPT_LANGUAGE);
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
     xhr.onerror = () => reject(new NetworkError());
-    xhr.onabort = () => reject(new Error('已取消'));
+    xhr.onabort = () => reject(new Error(t('files.upload.cancelled')));
     xhr.onload = () => {
       let data: unknown = null;
       try {
@@ -139,7 +141,7 @@ export function uploadFile(
       if (xhr.status >= 200 && xhr.status < 300) return resolve(data as FileItem);
       if (xhr.status === 401) handleUnauthorized();
       // 反向代理在请求体超限时可能直接断开或返回网页，这里给出可读的原因
-      if (xhr.status === 413 && !data) return reject(new ApiError(413, 'file_too_large', '文件超过服务器允许的大小', null));
+      if (xhr.status === 413 && !data) return reject(new ApiError(413, 'file_too_large', t('files.upload.tooLargeProxy'), null));
       reject(apiErrorFrom(xhr.status, data));
     };
     xhr.send(file);

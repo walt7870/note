@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CloudOff, ImagePlus, Link2, PenLine, RefreshCw, Send, Trash2, X } from 'lucide-react';
-import { api, ApiError, errorMessage, NetworkError } from '../api/client';
+import { api, ApiError, apiErrorFrom, errorMessage, NetworkError } from '../api/client';
 import type { NewNote, Note } from '../api/types';
 import { NoteRow } from '../components/NoteRow';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
@@ -13,6 +13,8 @@ import { deviceName } from '../lib/bridge';
 import { findLink, LinkSaveError, saveLink } from '../lib/links';
 import { href } from '../lib/router';
 import { checkImage } from '../lib/images';
+import { t } from '../i18n';
+import { rich } from '../i18n/rich';
 
 interface Picked {
   key: string;
@@ -49,11 +51,11 @@ export function MemoPage() {
     }
     setImages((old) => {
       const room = MAX_MEMO_IMAGES - old.length;
-      if (ok.length > room) errors.push(`一条速记最多 ${MAX_MEMO_IMAGES} 张图片，多出的 ${ok.length - room} 张没有添加`);
+      if (ok.length > room) errors.push(t('memo.tooManyImages', { max: MAX_MEMO_IMAGES, count: ok.length - room }));
       ok.slice(Math.max(room, 0)).forEach((p) => URL.revokeObjectURL(p.url));
       return [...old, ...ok.slice(0, Math.max(room, 0))];
     });
-    setResult(errors.length ? { tone: 'error', text: errors.join('；') } : null);
+    setResult(errors.length ? { tone: 'error', text: errors.join(t('memo.errorSep')) } : null);
   };
   const dropImage = (key: string) =>
     setImages((old) => {
@@ -90,7 +92,7 @@ export function MemoPage() {
         const created = await api.createNote({
           kind: 'memo',
           body_md: body,
-          ...(body ? {} : { title: `${images.length} 张图片` }),
+          ...(body ? {} : { title: t('memo.imagesTitle', { count: images.length }) }),
           tags,
           status: 'inbox',
           source: { app: 'manual', device: deviceName() },
@@ -107,22 +109,22 @@ export function MemoPage() {
         setImages(failed);
         setResult({
           tone: 'error',
-          text: `速记已保存，但有 ${failed.length} 张图片没传上去：${errorMessage(firstError)}。图片还在下面，可以再点「保存」补传。`,
+          text: t('memo.partialUpload', { count: failed.length, error: errorMessage(firstError) }),
           note,
         });
       } else {
         images.forEach((p) => URL.revokeObjectURL(p.url));
         setImages([]);
         setPartial(null);
-        setResult({ tone: 'ok', text: '已保存到收件箱', note });
+        setResult({ tone: 'ok', text: t('memo.savedToInbox'), note });
       }
     } catch (e) {
       setResult({
         tone: 'error',
         text:
           e instanceof NetworkError
-            ? '暂时连不上服务器，带图片的速记需要联网。内容和图片仍在这里，可以稍后再存。'
-            : `保存失败：${errorMessage(e)}。内容和图片仍在这里。`,
+            ? t('memo.offlineImages')
+            : t('memo.saveFailedImages', { error: errorMessage(e) }),
       });
     } finally {
       setSaving(false);
@@ -158,16 +160,16 @@ export function MemoPage() {
     try {
       await api.createNote({ ...payload, client_id });
       setText('');
-      setResult({ tone: 'ok', text: '已保存到收件箱' });
+      setResult({ tone: 'ok', text: t('memo.savedToInbox') });
       bumpNotes();
     } catch (e) {
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
         // 没到达服务端：进入待发送队列，联网后带同一个 client_id 补传，不会重复。
         await enqueue({ client_id, payload, created_at: new Date().toISOString() });
         setText('');
-        setResult({ tone: 'queued', text: '暂时连不上服务器，已存到本机，联网后自动上传' });
+        setResult({ tone: 'queued', text: t('memo.queued') });
       } else {
-        setResult({ tone: 'error', text: `保存失败：${errorMessage(e)}。内容仍在输入框里。` });
+        setResult({ tone: 'error', text: t('memo.saveFailed', { error: errorMessage(e) }) });
       }
     } finally {
       setSaving(false);
@@ -190,7 +192,7 @@ export function MemoPage() {
       const note = await saveLink({ text: body, client_id: attempt.client_id, tags }, attempt.created);
       setText('');
       setLinkTry(null);
-      setResult({ tone: 'ok', text: '已存为链接收藏，正在获取标题和封面', note });
+      setResult({ tone: 'ok', text: t('memo.link.saved'), note });
       bumpNotes();
     } catch (e) {
       const err = e instanceof LinkSaveError ? e : null;
@@ -200,10 +202,10 @@ export function MemoPage() {
       setResult({
         tone: 'error',
         text: err?.created
-          ? `链接已保存，但标签没写上：${errorMessage(cause)}。可以再点一次「存为链接收藏」补上。`
+          ? t('memo.link.tagsFailed', { error: errorMessage(cause) })
           : offline
-            ? '暂时连不上服务器，链接收藏需要联网。内容仍在输入框里，可以稍后再存，或按「保存」先存为速记。'
-            : `存为链接收藏失败：${errorMessage(cause)}。内容仍在输入框里。`,
+            ? t('memo.link.offline')
+            : t('memo.link.failed', { error: errorMessage(cause) }),
       });
     } finally {
       setSaving(false);
@@ -215,7 +217,7 @@ export function MemoPage() {
   return (
     <div className="single-page">
       <div className="page-wrap memo-wrap">
-        <PaneHeader title="速记" sub="记下的内容先进收件箱，稍后再整理。" />
+        <PaneHeader title={t('memo.title')} sub={t('memo.sub')} />
         <div
           className={`memo-box ${dragOver ? 'is-drop' : ''}`}
           onDragOver={(e) => {
@@ -235,13 +237,13 @@ export function MemoPage() {
           }}
         >
           <label htmlFor="memo-input" className="sr-only">
-            速记内容
+            {t('memo.inputLabel')}
           </label>
           <textarea
             id="memo-input"
             ref={inputRef}
             className="memo-input"
-            placeholder="想到什么，记下来…"
+            placeholder={t('memo.placeholder')}
             value={text}
             rows={3}
             enterKeyHint="send"
@@ -268,12 +270,12 @@ export function MemoPage() {
             }}
           />
           {images.length > 0 && (
-            <ul className="memo-images" aria-label="配图">
+            <ul className="memo-images" aria-label={t('memo.imagesAria')}>
               {images.map((p) => (
                 <li key={p.key}>
                   <img src={p.url} alt={p.file.name} />
                   {!partial && (
-                    <button className="memo-image-x" aria-label={`移除 ${p.file.name}`} title="移除" onClick={() => dropImage(p.key)} disabled={saving}>
+                    <button className="memo-image-x" aria-label={t('memo.removeImage', { name: p.file.name })} title={t('memo.remove')} onClick={() => dropImage(p.key)} disabled={saving}>
                       <X size={13} />
                     </button>
                   )}
@@ -296,8 +298,8 @@ export function MemoPage() {
             />
             <button
               className="icon-btn"
-              aria-label="添加图片"
-              title="添加图片（也可以直接粘贴或拖进来）"
+              aria-label={t('memo.addImage')}
+              title={t('memo.addImageTitle')}
               onClick={() => fileRef.current?.click()}
               disabled={saving || !!partial}
             >
@@ -305,7 +307,7 @@ export function MemoPage() {
             </button>
             <button className="btn btn-primary memo-send" onClick={() => void save()} disabled={!text.trim() && images.length === 0} aria-disabled={saving}>
               {saving ? <span className="spinner spinner-xs" aria-hidden /> : <Send size={15} aria-hidden />}
-              {saving ? '保存中…' : partial ? '补传图片' : '保存'}
+              {saving ? t('common.saving') : partial ? t('memo.retryUpload') : t('common.save')}
             </button>
           </div>
         </div>
@@ -313,15 +315,18 @@ export function MemoPage() {
           <div className="memo-link" role="status">
             <Link2 size={15} aria-hidden />
             <span className="memo-link-text">
-              内容里有链接。存为链接收藏，会自动获取标题、摘要和封面。
+              {t('memo.link.hint')}
             </span>
             <button className="btn btn-small" onClick={() => void saveAsLink()} disabled={saving}>
-              存为链接收藏
+              {t('memo.link.save')}
             </button>
           </div>
         )}
         <p className="hint memo-hint">
-          <kbd className="kbd">回车</kbd> 保存，<kbd className="kbd">Shift</kbd> + <kbd className="kbd">回车</kbd> 换行。可以直接粘贴截图。标签会保留给下一条。
+          {rich('memo.keyHint', {
+            enter: <kbd className="kbd">{t('memo.key.enter')}</kbd>,
+            shift: <kbd className="kbd">{t('memo.key.shift')}</kbd>,
+          })}
         </p>
         <div aria-live="polite">
           {result && (
@@ -330,7 +335,7 @@ export function MemoPage() {
               {result.text}
               {result.note && (
                 <a className="link-btn" href={href(`/note/${result.note.id}`)}>
-                  查看
+                  {t('memo.view')}
                 </a>
               )}
               {partial && (
@@ -343,7 +348,7 @@ export function MemoPage() {
                     setResult(null);
                   }}
                 >
-                  不传了
+                  {t('memo.skipUpload')}
                 </button>
               )}
             </p>
@@ -351,14 +356,14 @@ export function MemoPage() {
         </div>
 
         {pending.length > 0 && (
-          <section className="outbox" aria-label="待同步">
+          <section className="outbox" aria-label={t('memo.outbox.aria')}>
             <div className="outbox-head">
               <CloudOff size={16} aria-hidden />
-              <strong>待同步 {pending.length} 条</strong>
-              <span className="muted">{outbox.syncing ? '正在上传…' : '已存在本机，联网后自动上传'}</span>
+              <strong>{t('memo.outbox.count', { count: pending.length })}</strong>
+              <span className="muted">{outbox.syncing ? t('memo.outbox.uploading') : t('memo.outbox.stored')}</span>
               <button className="btn btn-small push" disabled={outbox.syncing} onClick={() => void flush()}>
                 <RefreshCw size={14} aria-hidden className={outbox.syncing ? 'spin' : undefined} />
-                {outbox.syncing ? '上传中' : '立即重试'}
+                {outbox.syncing ? t('memo.outbox.uploadingShort') : t('memo.outbox.retryNow')}
               </button>
             </div>
             <ul className="outbox-list">
@@ -369,11 +374,11 @@ export function MemoPage() {
                   {p.error && (
                     <span className="outbox-error">
                       <AlertCircle size={14} aria-hidden />
-                      服务器拒绝：{p.error}
+                      {t('memo.outbox.rejected', { error: p.error_status ? apiErrorFrom(p.error_status, { error: { code: p.error_code, message: p.error } }).message : p.error })}
                       <button className="btn btn-ghost btn-small" onClick={() => void retry(p.client_id)}>
-                        再试
+                        {t('memo.outbox.retry')}
                       </button>
-                      <button className="icon-btn icon-btn-sm" aria-label="丢弃这条" title="丢弃这条" onClick={() => void remove(p.client_id)}>
+                      <button className="icon-btn icon-btn-sm" aria-label={t('memo.outbox.discard')} title={t('memo.outbox.discard')} onClick={() => void remove(p.client_id)}>
                         <Trash2 size={14} />
                       </button>
                     </span>
@@ -385,13 +390,13 @@ export function MemoPage() {
         )}
 
         <section className="memo-recent">
-          <h2 className="section-title">最近的速记</h2>
+          <h2 className="section-title">{t('memo.recent')}</h2>
           {!recent.items || recent.items.length === 0 ? (
             <ListState
               error={recent.error}
               onRetry={recent.reload}
               loading={!recent.items && !recent.error}
-              empty={<EmptyState compact icon={<PenLine size={24} />} title="还没有速记" desc="在上面的输入框里写下第一条。" />}
+              empty={<EmptyState compact icon={<PenLine size={24} />} title={t('memo.recent.emptyTitle')} desc={t('memo.recent.emptyDesc')} />}
             />
           ) : (
             <ul className="note-list">

@@ -9,6 +9,7 @@ npm ci
 npm run dev          # http://127.0.0.1:5173/ ，默认挂载模拟接口，账号见下方「模拟接口」
 npm run typecheck    # tsc --noEmit
 npm run build        # 类型检查 + 生产构建，产物在 dist/
+npm test             # 语言包键集合一致、没有写死的中文
 ```
 
 ### 模拟接口（mock）
@@ -86,6 +87,15 @@ NOTE_API_PROXY=http://127.0.0.1:18977/note/api/v1 npm run dev
     - dev 服务的 `/download/manifest.json` 读仓库根 `dist-release/manifest.json`（本机发布过才有），没有时就是读取失败的退回状态。
   - 管理：注册方式（凭邀请码 / 开放 / 关闭）、站点名称；邀请码生成、复制邀请链接、作废、使用情况；用户停用、启用、设为或取消管理员、标记邮箱已验证（不能停用自己，不能去掉最后一位管理员）。
 - **侧栏底部**显示「下载客户端」入口（原生壳里为「检查更新」，都进「设置 → 客户端」）、当前用户（昵称首字头像 + 邮箱）和设置入口；平板只显示图标和头像。手机在「知识库」页右上角的头像菜单里：「账号与设置」「下载客户端」（原生壳里为「检查更新」）。「设置 → 关于」的「下载客户端」也跳到客户端分区。
+
+## 多语言（中文 / English）
+
+- 文案只写在语言包里：`src/i18n/zh.ts`（基准）和 `src/i18n/en.ts`，代码里用 `t('键', { 占位 })`；带元素的整句用 `src/i18n/rich.tsx` 的 `rich()`，不要拼句子片段。英文复数另写 `<键>_one`。缺键时回退中文。新增语言：加一份语言包，登记到 `src/i18n/core.ts` 的 `LANGS` 和 `src/i18n/index.ts` 的 `PACKS`。
+- 语言选择：显式选择 > 浏览器语言 > 中文。网页的选择写 cookie `nwc_lang`（zh/en，`Domain=.niuwancheng.cn`、Path=/、一年、SameSite=Lax，niuwancheng.cn 各站共用），同时记在 localStorage `note.lang`；安卓、Windows 壳里没有站点 cookie，只用 localStorage。切换入口在「设置 → 外观 → 语言」和登录页页脚，切换后重新加载页面（模块级的文案表随之更新）。`index.html` 的内联脚本先设好 `<html lang>` 和标题，避免闪烁。
+- 日期、数字、文件大小、相对时间用 `src/i18n/index.ts` 的 `fmtDate`、`fmtNumber`、`fmtBytes`、`relTime` 等，按界面语言格式化。
+- 接口请求都带 `Accept-Language`（英文界面发 `en`），服务端按它返回中文或英文的错误说明；`api/client.ts` 优先按错误码取语言包里的文案，其次用语言一致的服务端原文，最后按状态码兜底。
+- 英文界面里的官网、下载页链接指向 `/note/site/en/`、`/note/download/en/`；`manifest.json` 仍从 `/note/download/` 读，更新说明有 `notes_en` 时显示英文。
+- 检查：`npm test` 会核对中英键集合与占位符一致，并扫描 `src` 里语言包之外写死的中文（`scripts/check-i18n.mjs`；确需保留的行在行尾注释 `i18n-ok`）。
 
 ## 主题
 

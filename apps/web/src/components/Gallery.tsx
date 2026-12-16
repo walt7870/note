@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, ImageOff, Loader2, X } from 'lucide-react';
 import { errorMessage, resolveAssetUrl } from '../api/client';
 import type { Attachment, ListImage } from '../api/types';
-import { canDownloadOriginal, downloadOriginal, formatBytes, fullSrc, isReady, previewSrc, thumbSrc } from '../lib/images';
+import { fmtBytes, t } from '../i18n';
+import { canDownloadOriginal, downloadOriginal, fullSrc, isReady, previewSrc, thumbSrc } from '../lib/images';
 
 /** 原图下载按钮：失败时在按钮旁显示原因。 */
 function OriginalButton({ a, className }: { a: Attachment; className?: string }) {
@@ -30,7 +31,7 @@ function OriginalButton({ a, className }: { a: Attachment; className?: string })
         }}
       >
         {busy ? <Loader2 size={14} className="spin" aria-hidden /> : <Download size={14} aria-hidden />}
-        {busy ? '下载中…' : '下载原图'}
+        {busy ? t('image.downloading') : t('image.downloadOriginal')}
       </button>
       {err && (
         <span className="img-err" role="alert">
@@ -47,7 +48,7 @@ function Tile({ a, big, onOpen }: { a: Attachment; big?: boolean; onOpen: () => 
     return (
       <div className="img-tile img-tile-note" title={a.name}>
         <Loader2 size={18} className="spin" aria-hidden />
-        <span>处理中</span>
+        <span>{t('image.processing')}</span>
       </div>
     );
   }
@@ -55,7 +56,7 @@ function Tile({ a, big, onOpen }: { a: Attachment; big?: boolean; onOpen: () => 
     return (
       <div className="img-tile img-tile-note" title={a.name}>
         <ImageOff size={18} aria-hidden />
-        <span>{broken ? '图片加载失败' : '无法预览'}</span>
+        <span>{broken ? t('image.loadFailed') : t('image.noPreview')}</span>
         <span className="img-tile-name">{a.name}</span>
         {!broken && <OriginalButton a={a} className="link-btn" />}
       </div>
@@ -63,7 +64,7 @@ function Tile({ a, big, onOpen }: { a: Attachment; big?: boolean; onOpen: () => 
   }
   const ratio = a.width && a.height ? `${a.width} / ${a.height}` : undefined;
   return (
-    <button type="button" className="img-tile" onClick={onOpen} aria-label={`查看图片 ${a.name}`} style={big && ratio ? { aspectRatio: ratio } : undefined}>
+    <button type="button" className="img-tile" onClick={onOpen} aria-label={t('image.view', { name: a.name })} style={big && ratio ? { aspectRatio: ratio } : undefined}>
       <img src={big ? previewSrc(a) : thumbSrc(a)} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
     </button>
   );
@@ -130,7 +131,7 @@ export function Lightbox({
     <dialog
       ref={ref}
       className="lightbox"
-      aria-label={`图片 ${i + 1} / ${items.length}`}
+      aria-label={t('image.lightboxLabel', { index: i + 1, total: items.length })}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -152,13 +153,13 @@ export function Lightbox({
         </span>
         <span className="lightbox-meta">
           {a.width && a.height ? `${a.width}×${a.height} · ` : ''}
-          {formatBytes(a.size)}
+          {fmtBytes(a.size)}
         </span>
-        <a className="icon-btn" href={fullSrc(a)} target="_blank" rel="noopener noreferrer" aria-label="在新窗口打开完整图片" title="在新窗口打开完整图片">
+        <a className="icon-btn" href={fullSrc(a)} target="_blank" rel="noopener noreferrer" aria-label={t('image.openFull')} title={t('image.openFull')}>
           <ExternalLink size={18} />
         </a>
         {canDownloadOriginal() && <OriginalIcon a={a} />}
-        <button className="icon-btn" aria-label="关闭" title="关闭（Esc）" onClick={onClose} autoFocus>
+        <button className="icon-btn" aria-label={t('common.close')} title={t('image.closeEsc')} onClick={onClose} autoFocus>
           <X size={20} />
         </button>
       </div>
@@ -188,10 +189,10 @@ export function Lightbox({
       </div>
       {items.length > 1 && (
         <>
-          <button className="lightbox-nav lightbox-prev" aria-label="上一张" onClick={() => go(-1)}>
+          <button className="lightbox-nav lightbox-prev" aria-label={t('image.prev')} onClick={() => go(-1)}>
             <ChevronLeft size={26} />
           </button>
-          <button className="lightbox-nav lightbox-next" aria-label="下一张" onClick={() => go(1)}>
+          <button className="lightbox-nav lightbox-next" aria-label={t('image.next')} onClick={() => go(1)}>
             <ChevronRight size={26} />
           </button>
         </>
@@ -206,8 +207,8 @@ function OriginalIcon({ a }: { a: Attachment }) {
   return (
     <button
       className="icon-btn"
-      aria-label={err ? `下载原图失败：${err}` : '下载原图'}
-      title={err ? `下载原图失败：${err}` : '下载原图'}
+      aria-label={err ? t('image.downloadOriginalFailed', { error: err }) : t('image.downloadOriginal')}
+      title={err ? t('image.downloadOriginalFailed', { error: err }) : t('image.downloadOriginal')}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -231,7 +232,7 @@ export function ListThumbs({ images, count }: { images?: ListImage[]; count?: nu
   if (!images || images.length === 0) return null;
   const more = (count ?? images.length) - images.length;
   return (
-    <span className="row-thumbs" aria-label={`${count ?? images.length} 张图片`}>
+    <span className="row-thumbs" aria-label={t('image.count', { count: count ?? images.length })}>
       {images.map((m, k) => (
         <span key={m.id} className="row-thumb">
           <img src={resolveAssetUrl(m.thumb_url)} alt="" loading="lazy" decoding="async" />

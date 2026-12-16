@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { useRoute } from '../lib/router';
+import { t } from '../i18n';
 
 interface ToastItem {
   id: number;
@@ -17,14 +18,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastItem | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const route = useRoute();
-  const show = useCallback<Show>((t) => {
+  const show = useCallback<Show>((next) => {
     window.clearTimeout(timer.current);
-    const item = { ...t, id: Date.now() };
+    const item = { ...next, id: Date.now() };
     setToast(item);
-    timer.current = window.setTimeout(() => setToast((cur) => (cur?.id === item.id ? null : cur)), t.action ? 7000 : 3500);
+    timer.current = window.setTimeout(() => setToast((cur) => (cur?.id === item.id ? null : cur)), next.action ? 7000 : 3500);
   }, []);
   // 切换页面后关掉上一任务的提示，避免旧结果覆盖新页面。
-  useEffect(() => setToast((t) => (t?.action ? t : null)), [route.path]);
+  useEffect(() => setToast((cur) => (cur?.action ? cur : null)), [route.path]);
   return (
     <Ctx.Provider value={show}>
       {children}
@@ -44,7 +45,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {toast.action.label}
               </button>
             )}
-            <button className="icon-btn icon-btn-sm toast-x" aria-label="关闭提示" onClick={() => setToast(null)}>
+            <button className="icon-btn icon-btn-sm toast-x" aria-label={t('shell.toast.dismiss')} onClick={() => setToast(null)}>
               <X size={15} />
             </button>
           </div>

@@ -5,6 +5,7 @@ import { relTime } from '../lib/format';
 import { sanitizeSnippet } from '../lib/markdown';
 import { href } from '../lib/router';
 import { ListThumbs } from './Gallery';
+import { t } from '../i18n';
 
 export function KindIcon({ kind, size = 16 }: { kind: NoteSummary['kind']; size?: number }) {
   if (kind === 'folder') return <Folder size={size} aria-hidden />;
@@ -31,7 +32,7 @@ const LONG_PRESS_MS = 480;
 
 /** 长按选中后会出现勾选列、各行重排，抬起手指产生的那次点击可能落到别的行上：在捕获阶段吞掉它。 */
 function swallowNextClick() {
-  let t = 0;
+  let timer = 0;
   const stop = (e: Event) => {
     e.preventDefault();
     e.stopPropagation();
@@ -39,19 +40,19 @@ function swallowNextClick() {
   };
   // 手指抬起后点击事件会在几十毫秒内到达；没有点击（如取消）时短暂等待后撤掉
   const lifted = () => {
-    window.clearTimeout(t);
-    t = window.setTimeout(done, 400);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(done, 400);
   };
   const done = () => {
     document.removeEventListener('click', stop, true);
     document.removeEventListener('pointerup', lifted, true);
     document.removeEventListener('pointercancel', lifted, true);
-    window.clearTimeout(t);
+    window.clearTimeout(timer);
   };
   document.addEventListener('click', stop, true);
   document.addEventListener('pointerup', lifted, true);
   document.addEventListener('pointercancel', lifted, true);
-  t = window.setTimeout(done, 10000);
+  timer = window.setTimeout(done, 10000);
 }
 
 export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp }: Props) {
@@ -81,8 +82,8 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
   return (
     <li className={`note-row ${active ? 'is-active' : ''} ${selected ? 'is-selected' : ''} ${selectMode ? 'select-mode' : ''}`}>
       {selectable && (
-        <label className="row-check" title="选择">
-          <input type="checkbox" checked={!!selected} onChange={(e) => onSelect?.(e.target.checked)} aria-label={`选择「${note.title}」`} />
+        <label className="row-check" title={t('list.select')}>
+          <input type="checkbox" checked={!!selected} onChange={(e) => onSelect?.(e.target.checked)} aria-label={t('list.selectItem', { title: note.title || t('list.untitled') })} />
         </label>
       )}
       <a
@@ -115,7 +116,7 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           <KindIcon kind={note.kind} size={17} />
         </span>
         <span className="row-body">
-          <span className="row-title">{note.title || '无标题'}</span>
+          <span className="row-title">{note.title || t('list.untitled')}</span>
           {showSnippet && note.snippet ? (
             <span className="row-excerpt" dangerouslySetInnerHTML={{ __html: sanitizeSnippet(note.snippet) }} />
           ) : (
@@ -125,9 +126,9 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           <span className="row-meta">
             {app && <span className="row-app">{app}</span>}
             <time dateTime={note.updated_at}>{relTime(note.updated_at)}</time>
-            {note.tags.slice(0, 3).map((t) => (
-              <span key={t} className="chip chip-accent chip-sm">
-                {t}
+            {note.tags.slice(0, 3).map((tg) => (
+              <span key={tg} className="chip chip-accent chip-sm">
+                {tg}
               </span>
             ))}
             {note.tags.length > 3 && <span className="muted">+{note.tags.length - 3}</span>}

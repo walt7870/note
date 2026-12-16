@@ -2,6 +2,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { useSyncExternalStore } from 'react';
 import { uuid } from './format';
+import { t, type Key } from '../i18n';
 
 export interface SharedFile {
   path: string;
@@ -103,13 +104,14 @@ export function releaseSharedFiles(paths: string[]) {
 /** 不是图片的文件存进「文件」；只有图片时可选存成笔记还是文件。 */
 export const isImageFile = (f: SharedFile) => f.mime.startsWith('image/');
 
-const SKIP_REASON: Record<SkippedFile['reason'], string> = {
-  too_large: '超过 1 GB',
-  unreadable: '无法读取',
-  too_many: '一次最多 20 个',
+const SKIP_REASON: Record<SkippedFile['reason'], Key> = {
+  too_large: 'share.skipped.tooLarge',
+  unreadable: 'share.skipped.unreadable',
+  too_many: 'share.skipped.tooMany',
 };
+/** 没收下的文件逐个说明原因，用语言包里的分隔符连接（不带句末标点，由外层整句决定）。 */
 export function skippedText(list: SkippedFile[]): string {
-  return list.map((s) => `「${s.name}」${SKIP_REASON[s.reason] ?? '无法读取'}`).join('；');
+  return list.map((s) => t(SKIP_REASON[s.reason] ?? 'share.skipped.unreadable', { name: s.name })).join(t('share.listSep'));
 }
 
 // 正在从其他应用复制文件（大文件要几秒到几十秒），只在 0.5.0 起的壳里推送
@@ -173,6 +175,6 @@ export async function startShareBridge(onArrive: () => void) {
       onArrive();
     }
   } catch (e) {
-    console.warn('ShareReceiver 不可用', e);
+    console.warn('ShareReceiver unavailable', e);
   }
 }

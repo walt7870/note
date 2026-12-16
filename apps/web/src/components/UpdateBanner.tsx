@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpCircle, Download, RefreshCw, Sparkles, X } from 'lucide-react';
-import { DOWNLOAD_PAGE, checkForUpdate, desktopPendingUpdate, dismissUpdate, installDesktopUpdate, openDownloadPage, shellKind, type UpdateInfo } from '../lib/update';
+import { checkForUpdate, desktopPendingUpdate, dismissUpdate, downloadPage, installDesktopUpdate, openDownloadPage, shellKind, type UpdateInfo } from '../lib/update';
 import { applyBundleNow, hasAppUpdate, installApk, usePendingBundle } from '../lib/appUpdate';
+import { t } from '../i18n';
 
 type InstallState = { state: 'idle' } | { state: 'busy'; progress: number | null } | { state: 'error'; text: string; fallback: boolean } | { state: 'launched' };
 
@@ -19,10 +20,10 @@ export function useApkInstall(apk: UpdateInfo['apk']) {
       const code = (e as { code?: string }).code;
       setSt(
         code === 'need_permission'
-          ? { state: 'error', text: '请在打开的设置里允许「笔记」安装应用，返回后再点一次', fallback: false }
+          ? { state: 'error', text: t('update.install.needPermission'), fallback: false }
           : code === 'bad_package'
-            ? { state: 'error', text: `安装包校验没通过（${(e as Error).message}），请到发布页下载`, fallback: true }
-            : { state: 'error', text: '下载失败，请检查网络后重试，或到发布页下载', fallback: true },
+            ? { state: 'error', text: t('update.install.badPackage'), fallback: true }
+            : { state: 'error', text: t('update.install.failed'), fallback: true },
       );
     }
   };
@@ -35,7 +36,13 @@ export function InstallButton({ inst, className = 'btn btn-primary btn-small' }:
   return (
     <button type="button" className={className} onClick={() => void run()} disabled={busy} aria-busy={busy}>
       {busy ? <RefreshCw size={16} aria-hidden className="spin" /> : <Download size={16} aria-hidden />}
-      {busy ? (st.progress !== null ? `下载中 ${Math.round(st.progress * 100)}%` : '下载中…') : st.state === 'launched' ? '重新打开安装' : '下载并安装'}
+      {busy
+        ? st.progress !== null
+          ? t('update.install.progress', { percent: Math.round(st.progress * 100) })
+          : t('update.install.downloading')
+        : st.state === 'launched'
+          ? t('update.install.reopen')
+          : t('update.install.button')}
     </button>
   );
 }
@@ -48,17 +55,17 @@ export function UpdateBanner() {
   useEffect(() => {
     let alive = true;
     // 稍晚一点检查，不和首屏数据请求抢网络
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       // 开发时可设 localStorage note.debugUpdate=1 预览横幅（生产构建里这段条件恒为假）
       if (import.meta.env.DEV && localStorage.getItem('note.debugUpdate')) {
-        setInfo({ kind: 'android', current: '0.1.0', latest: '0.2.0', notes: ['文档树支持拖拽排序，外观可自定义'] });
+        setInfo({ kind: 'android', current: '0.1.0', latest: '0.2.0', notes: ['Drag to reorder the doc tree; customizable appearance'] });
         return;
       }
       void checkForUpdate().then((r) => alive && setInfo(r));
     }, 1500);
     return () => {
       alive = false;
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
     };
   }, []);
 
@@ -71,16 +78,18 @@ export function UpdateBanner() {
   };
   const st = inst.st;
   return (
-    <aside className="update-banner" role="status" aria-label="新版本提示">
+    <aside className="update-banner" role="status" aria-label={t('update.banner.label')}>
       <ArrowUpCircle size={18} aria-hidden className="update-ic" />
       <div className="update-banner-text">
-        <strong>笔记 {info.latest} 可以更新了</strong>
+        <strong>{t('update.banner.title', { version: info.latest })}</strong>
         <span className={`update-sub ${st.state === 'error' ? 'is-error' : ''}`}>
           {st.state === 'error'
             ? st.text
             : st.state === 'launched'
-              ? '已打开系统安装界面，点「安装」即可；装好后会自动保留登录和数据'
-              : `当前 ${info.current}${info.notes.length > 0 ? `。${info.notes[0]}` : ''}`}
+              ? t('update.banner.launched')
+              : info.notes.length > 0
+                ? t('update.banner.currentWithNote', { current: info.current, note: info.notes[0] })
+                : t('update.banner.current', { current: info.current })}
         </span>
       </div>
       {inst.can && !(st.state === 'error' && st.fallback) ? (
@@ -88,7 +97,7 @@ export function UpdateBanner() {
       ) : (
         <a
           className="btn btn-primary btn-small"
-          href={DOWNLOAD_PAGE}
+          href={downloadPage()}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => {
@@ -99,10 +108,10 @@ export function UpdateBanner() {
           }}
         >
           <Download size={16} aria-hidden />
-          去下载
+          {t('update.goDownload')}
         </a>
       )}
-      <button className="icon-btn icon-btn-sm" aria-label="关闭，这个版本不再提示" title="这个版本不再提示" onClick={close}>
+      <button className="icon-btn icon-btn-sm" aria-label={t('update.banner.dismissLabel')} title={t('update.banner.dismiss')} onClick={close}>
         <X size={18} />
       </button>
     </aside>
@@ -116,11 +125,11 @@ function BundleBar() {
   const [busy, setBusy] = useState(false);
   if (!id || hidden === id) return null;
   return (
-    <aside className="update-banner" role="status" aria-label="界面更新提示">
+    <aside className="update-banner" role="status" aria-label={t('update.bundleBar.label')}>
       <Sparkles size={18} aria-hidden className="update-ic" />
       <div className="update-banner-text">
-        <strong>界面有更新</strong>
-        <span className="update-sub">已在后台下载好，下次打开自动生效</span>
+        <strong>{t('update.bundleBar.title')}</strong>
+        <span className="update-sub">{t('update.bundleBar.sub')}</span>
       </div>
       <button
         type="button"
@@ -132,9 +141,9 @@ function BundleBar() {
         }}
       >
         <RefreshCw size={16} aria-hidden className={busy ? 'spin' : undefined} />
-        现在更新
+        {t('update.bundleBar.now')}
       </button>
-      <button className="icon-btn icon-btn-sm" aria-label="下次打开再更新" title="下次打开再更新" onClick={() => setHidden(id)}>
+      <button className="icon-btn icon-btn-sm" aria-label={t('update.bundleBar.later')} title={t('update.bundleBar.later')} onClick={() => setHidden(id)}>
         <X size={18} />
       </button>
     </aside>
@@ -165,11 +174,11 @@ function DesktopBar({ version }: { version: string }) {
   const [err, setErr] = useState(false);
   if (hidden) return null;
   return (
-    <aside className="update-banner" role="status" aria-label="新版本提示">
+    <aside className="update-banner" role="status" aria-label={t('update.banner.label')}>
       <ArrowUpCircle size={18} aria-hidden className="update-ic" />
       <div className="update-banner-text">
-        <strong>笔记 {version} 已下载好</strong>
-        <span className={`update-sub ${err ? 'is-error' : ''}`}>{err ? '安装没能启动，可以从托盘退出后重新打开再试' : '重启即可更新；也可以稍后从托盘退出时自动安装'}</span>
+        <strong>{t('update.desktop.title', { version })}</strong>
+        <span className={`update-sub ${err ? 'is-error' : ''}`}>{err ? t('update.desktop.failed') : t('update.desktop.sub')}</span>
       </div>
       <button
         type="button"
@@ -185,9 +194,9 @@ function DesktopBar({ version }: { version: string }) {
         }}
       >
         <RefreshCw size={16} aria-hidden className={busy ? 'spin' : undefined} />
-        重启更新
+        {t('update.desktop.restart')}
       </button>
-      <button className="icon-btn icon-btn-sm" aria-label="稍后更新" title="稍后更新" onClick={() => setHidden(true)}>
+      <button className="icon-btn icon-btn-sm" aria-label={t('update.desktop.later')} title={t('update.desktop.later')} onClick={() => setHidden(true)}>
         <X size={18} />
       </button>
     </aside>

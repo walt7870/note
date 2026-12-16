@@ -6,7 +6,7 @@ import { api, ApiError } from '../api/client';
 import type { Note } from '../api/types';
 import { deviceName } from './bridge';
 
-const LINK = /https?:\/\/[^\s<>"'，。）]+/;
+const LINK = /https?:\/\/[^\s<>"'，。）]+/; // i18n-ok 与服务端一致：中文标点结束链接
 
 /** 文本里的第一个 http(s) 链接（与服务端 /share 的提取规则一致）。 */
 export function findLink(text: string): string | null {

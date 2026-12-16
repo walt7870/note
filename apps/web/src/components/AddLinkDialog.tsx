@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { errorMessage } from '../api/client';
 import type { Note } from '../api/types';
+import { t } from '../i18n';
+import { rich } from '../i18n/rich';
 import { uuid } from '../lib/format';
 import { findLink, LinkSaveError, saveLink } from '../lib/links';
 import { Dialog } from './Dialog';
@@ -38,7 +40,7 @@ export function AddLinkDialog({ open, where, loc, onClose, onSaved }: Props) {
   const submit = async () => {
     if (busy) return;
     if (!link && !created) {
-      setError(text.trim() ? '没有找到 http(s) 开头的链接，请检查后再试' : '请粘贴链接');
+      setError(text.trim() ? t('link.err.noLink') : t('link.err.empty'));
       return;
     }
     setBusy(true);
@@ -51,10 +53,10 @@ export function AddLinkDialog({ open, where, loc, onClose, onSaved }: Props) {
         setCreated(e.created);
         setError(
           e.stage === 'move'
-            ? `链接已存进收件箱，但没能放进「${where}」：${errorMessage(e.reason)}。可以重试，或稍后在收件箱里归档。`
-            : `保存失败：${errorMessage(e.reason)}。内容仍在输入框里，可以重试。`,
+            ? t('link.err.move', { where, error: errorMessage(e.reason) })
+            : t('link.err.save', { error: errorMessage(e.reason) }),
         );
-      } else setError(`保存失败：${errorMessage(e)}`);
+      } else setError(t('link.err.saveShort', { error: errorMessage(e) }));
     } finally {
       setBusy(false);
     }
@@ -63,28 +65,28 @@ export function AddLinkDialog({ open, where, loc, onClose, onSaved }: Props) {
   return (
     <Dialog
       open={open}
-      title="添加链接"
+      title={t('link.title')}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            {created ? '关闭' : '取消'}
+            {created ? t('common.close') : t('common.cancel')}
           </button>
           <button className="btn btn-primary" onClick={() => void submit()} disabled={busy || (!created && !text.trim())} aria-busy={busy}>
-            {busy ? '正在保存…' : error && created ? '重试' : '保存'}
+            {busy ? t('common.saving') : error && created ? t('common.retry') : t('common.save')}
           </button>
         </>
       }
     >
       <label className="field">
-        <span className="field-label">链接或分享文本</span>
+        <span className="field-label">{t('link.field')}</span>
         <textarea
           ref={ref}
           className="input textarea"
           rows={3}
           value={text}
           readOnly={!!created}
-          placeholder="例如：https://www.zhihu.com/question/… 或 App 里复制的分享文本"
+          placeholder={t('link.placeholder')}
           onChange={(e) => {
             setText(e.target.value);
             setError(null);
@@ -93,13 +95,11 @@ export function AddLinkDialog({ open, where, loc, onClose, onSaved }: Props) {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit();
           }}
         />
-        <span className="field-hint">
-          存到「{where}」。保存后自动获取标题、摘要和封面{link ? '' : '；可以直接粘贴 App 里的分享文本，会取出其中的链接'}。
-        </span>
+        <span className="field-hint">{link ? t('link.hint', { where }) : t('link.hintPaste', { where })}</span>
       </label>
       {link && !error && (
         <p className="hint add-link-found">
-          将保存：<span className="mono-break">{link}</span>
+          {rich('link.found', { link: <span className="mono-break">{link}</span> })}
         </p>
       )}
       {error && (

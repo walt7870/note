@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from '@tiptap/react';
 import { Check, ChevronDown, Copy } from 'lucide-react';
 import { CODE_LANGUAGES } from './codeLanguages';
+import { t } from '../i18n';
 
 /**
  * 代码块：标题栏显示语言（可编辑时可改）和「复制」。标题栏 contentEditable=false，
@@ -13,7 +14,7 @@ export function CodeBlockView({ node, updateAttributes, editor }: ReactNodeViewP
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const known = CODE_LANGUAGES.find((l) => l.id === lang.toLowerCase());
-  const label = known?.label ?? (lang || '纯文本');
+  const label = known?.label ?? (lang || t('code.plain'));
 
   const copy = async () => {
     try {
@@ -31,9 +32,9 @@ export function CodeBlockView({ node, updateAttributes, editor }: ReactNodeViewP
       <div className="code-h" contentEditable={false}>
         {editor.isEditable ? (
           <label className="code-lang">
-            <span className="sr-only">代码语言</span>
+            <span className="sr-only">{t('code.lang')}</span>
             <select value={known ? known.id : lang} onChange={(e) => updateAttributes({ language: e.target.value || null })}>
-              <option value="">纯文本</option>
+              <option value="">{t('code.plain')}</option>
               {!known && lang && <option value={lang}>{lang}</option>}
               {CODE_LANGUAGES.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -47,9 +48,9 @@ export function CodeBlockView({ node, updateAttributes, editor }: ReactNodeViewP
         ) : (
           <span className="code-lang">{label}</span>
         )}
-        <button type="button" className="code-copy" onClick={() => void copy()} aria-label="复制代码">
+        <button type="button" className="code-copy" onClick={() => void copy()} aria-label={t('code.copy')}>
           {copied === 'ok' ? <Check size={14} strokeWidth={1.75} aria-hidden /> : <Copy size={14} strokeWidth={1.75} aria-hidden />}
-          <span aria-live="polite">{copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制'}</span>
+          <span aria-live="polite">{copied === 'ok' ? t('common.copied') : copied === 'fail' ? t('code.copyFailed') : t('common.copy')}</span>
         </button>
       </div>
       <pre>

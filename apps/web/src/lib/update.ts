@@ -3,8 +3,12 @@
 // manifest 结构见 apps/download/README.md。「设置 → 客户端」也用这里的 fetchManifest 读版本和安装包信息（浏览器里同样会读）。
 import { App } from '@capacitor/app';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { lang } from '../i18n';
 
+/** 发布目录（中文下载页、manifest.json 与安装包都在这里）。英文下载页在其下的 en/，见 downloadPage()。 */
 export const DOWNLOAD_PAGE = 'https://www.niuwancheng.cn/note/download/';
+/** 英文界面用的页面子路径（官网、下载页）；manifest 和安装包不分语言。 */
+const PAGE_LANG = lang === 'en' ? 'en/' : '';
 const DISMISS_PREFIX = 'note.updateDismissed.';
 
 export type ShellKind = 'android' | 'tauri';
@@ -13,8 +17,8 @@ interface TauriInternals {
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 }
 function tauri(): TauriInternals | null {
-  const t = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
-  return t && typeof t.invoke === 'function' ? t : null;
+  const ti = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+  return ti && typeof ti.invoke === 'function' ? ti : null;
 }
 
 export function shellKind(): ShellKind | null {
@@ -55,6 +59,8 @@ export interface Manifest {
   version?: string;
   released_at?: string;
   notes?: string[];
+  /** 英文更新说明（可选）；英文界面优先用它，没有时退回 notes */
+  notes_en?: string[];
   web_url?: string;
   apk?: ManifestPackage;
   windows?: ManifestPackage;
@@ -68,7 +74,7 @@ export interface Manifest {
  * 其他原生壳用线上地址（服务端对 manifest.json 放行了 CORS）；浏览器里用同站相对路径。
  */
 export async function fetchManifest(): Promise<Manifest> {
-  const url = `${downloadHref()}manifest.json?t=${Date.now()}`;
+  const url = `${downloadBase()}manifest.json?t=${Date.now()}`;
   let data: unknown;
   if (shellKind() === 'android') {
     const res = await CapacitorHttp.get({ url, responseType: 'json', connectTimeout: 8000, readTimeout: 8000 });
@@ -86,7 +92,7 @@ export async function fetchManifest(): Promise<Manifest> {
     }
   }
   // dev 服务等 SPA 回退会把未知路径返回成 HTML，JSON 解析失败就走到 catch；这里再挡掉结构不对的
-  if (!data || typeof data !== 'object' || typeof (data as Manifest).version !== 'string') throw new Error('manifest 格式不对');
+  if (!data || typeof data !== 'object' || typeof (data as Manifest).version !== 'string') throw new Error('invalid manifest');
   return data as Manifest;
 }
 
@@ -98,7 +104,14 @@ export function safeFile(f: unknown): string {
 /** 安装包下载地址；文件名不合规时返回空串。 */
 export function packageHref(pkg: ManifestPackage | undefined): string {
   const f = safeFile(pkg?.file);
-  return f ? downloadHref() + f : '';
+  return f ? downloadBase() + f : '';
+}
+
+/** 按界面语言取更新说明：英文界面优先 notes_en（非空时），否则用 notes；只保留字符串项。 */
+export function releaseNotes(m: Pick<Manifest, 'notes' | 'notes_en'> | null | undefined): string[] {
+  const pick = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []);
+  const en = lang === 'en' ? pick(m?.notes_en) : [];
+  return en.length ? en : pick(m?.notes);
 }
 
 /** 电脑版 Chrome / Edge（能加载扩展），规则与发布页一致；手机、平板和应用内浏览器不算。 */
@@ -159,10 +172,10 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     const hasPackage = kind === 'android' ? !!m.apk?.file : !!m.windows?.file;
     if (!latest || !hasPackage || !isNewer(latest, current)) return null;
     if (localStorage.getItem(DISMISS_PREFIX + latest)) return null;
-    const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === 'string').slice(0, 3) : [];
+    const notes = releaseNotes(m).slice(0, 3);
     return { kind, current, latest, notes, apk: kind === 'android' ? apkPackage(m) : undefined };
   } catch (e) {
-    console.info('检查更新失败，跳过', e);
+    console.info('update check failed, skipped', e);
     return null;
   }
 }
@@ -186,7 +199,7 @@ export async function checkNow(): Promise<ManualCheck> {
       ? { status: 'newer', current, latest, apk: kind === 'android' ? apkPackage(m) : undefined }
       : { status: 'latest', current, latest };
   } catch (e) {
-    console.info('检查更新失败', e);
+    console.info('update check failed', e);
     return { status: 'failed' };
   }
 }
@@ -219,7 +232,7 @@ export function dismissUpdate(version: string) {
  * Tauri：优先走 opener 插件（需要前端权限 opener:allow-open-url）；没有权限时做一次顶层跳转，
  * 由 apps/desktop 的导航拦截（open_external）交给系统浏览器，当前页面不会离开。
  */
-export async function openDownloadPage(kind: ShellKind | null, url = DOWNLOAD_PAGE): Promise<boolean> {
+export async function openDownloadPage(kind: ShellKind | null, url = downloadPage()): Promise<boolean> {
   if (kind !== 'tauri' && !(kind === null && tauri())) return false;
   try {
     await tauri()!.invoke('plugin:opener|open_url', { url });
@@ -229,15 +242,25 @@ export async function openDownloadPage(kind: ShellKind | null, url = DOWNLOAD_PA
   return true;
 }
 
-/** 发布页地址：浏览器里用同站相对路径（/note/download/），原生壳里用线上地址。 */
-export function downloadHref(): string {
+/** 发布目录（manifest.json、安装包）：浏览器里用同站相对路径（/note/download/），原生壳里用线上地址。不分语言。 */
+function downloadBase(): string {
   return inShell() ? DOWNLOAD_PAGE : './download/';
 }
 
-/** 官网首页。壳里是本地页面，用绝对地址（在系统浏览器打开）；浏览器里用相对地址，跟随部署路径。 */
+/** 下载页（给人看的页面）：英文界面指向 download/en/。hash 如 '#install-android' 原样附在后面。 */
+export function downloadHref(hash = ''): string {
+  return downloadBase() + PAGE_LANG + hash;
+}
+
+/** 下载页的绝对地址（二维码、在系统浏览器打开），按界面语言。 */
+export function downloadPage(hash = ''): string {
+  return DOWNLOAD_PAGE + PAGE_LANG + hash;
+}
+
+/** 官网首页。壳里是本地页面，用绝对地址（在系统浏览器打开）；浏览器里用相对地址，跟随部署路径。英文界面指向 site/en/。 */
 export const SITE_PAGE = 'https://www.niuwancheng.cn/note/site/';
-export function siteHref(): string {
-  return inShell() ? SITE_PAGE : './site/';
+export function siteHref(hash = ''): string {
+  return (inShell() ? SITE_PAGE : './site/') + PAGE_LANG + hash;
 }
 
 /**

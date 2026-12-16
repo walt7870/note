@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Space } from '../api/types';
+import { t } from '../i18n';
 import { ConfirmDialog, PromptDialog } from '../components/Dialog';
 import { useToast } from '../components/Toast';
 import { refreshSpaces } from '../lib/data';
@@ -51,10 +52,10 @@ export function useSpaceActions() {
       await api.deleteSpace(mode.space.id);
       await refreshSpaces();
       if (route.parts[0] === 'space' && route.parts[1] === mode.space.id) navigate('/spaces');
-      toast({ text: `已删除知识库「${mode.space.name}」` });
+      toast({ text: t('space.deleted', { name: mode.space.name }) });
       close();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? '知识库里还有内容。只能删除空知识库，请先把文档移走或移到回收站。' : errorMessage(e));
+      setError(e instanceof ApiError && e.status === 409 ? t('space.deleteNotEmpty') : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -64,10 +65,10 @@ export function useSpaceActions() {
     <>
       <PromptDialog
         open={mode?.kind === 'create'}
-        title="新建知识库"
-        label="名称"
-        placeholder="例如：技术素材"
-        confirmLabel="新建"
+        title={t('space.new')}
+        label={t('space.nameLabel')}
+        placeholder={t('space.create.placeholder')}
+        confirmLabel={t('space.create.confirm')}
         busy={busy}
         error={error}
         onClose={close}
@@ -75,10 +76,10 @@ export function useSpaceActions() {
       />
       <PromptDialog
         open={mode?.kind === 'rename'}
-        title="知识库改名"
-        label="名称"
+        title={t('space.rename.title')}
+        label={t('space.nameLabel')}
         initial={mode?.kind === 'rename' ? mode.space.name : ''}
-        confirmLabel="保存"
+        confirmLabel={t('common.save')}
         busy={busy}
         error={error}
         onClose={close}
@@ -86,9 +87,9 @@ export function useSpaceActions() {
       />
       <ConfirmDialog
         open={mode?.kind === 'delete'}
-        title="删除知识库？"
-        message={mode?.kind === 'delete' ? `将删除知识库「${mode.space.name}」。只有空知识库可以删除。` : ''}
-        confirmLabel="删除知识库"
+        title={t('space.delete.title')}
+        message={mode?.kind === 'delete' ? t('space.delete.message', { name: mode.space.name }) : ''}
+        confirmLabel={t('space.delete')}
         danger
         busy={busy}
         error={error}

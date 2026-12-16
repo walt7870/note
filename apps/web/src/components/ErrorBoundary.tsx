@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { RotateCw, TriangleAlert } from 'lucide-react';
+import { t } from '../i18n';
 
 /** 渲染出错时保留可恢复的界面，而不是整页空白。未保存的编辑在出错前已按自动保存提交。 */
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -17,12 +18,12 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
         <span className="empty-ic">
           <TriangleAlert size={26} aria-hidden />
         </span>
-        <p className="empty-t">页面出了点问题</p>
-        <p className="empty-d">重新加载后可以继续使用，已自动保存的内容不会丢失。</p>
+        <p className="empty-t">{t('shell.error.title')}</p>
+        <p className="empty-d">{t('shell.error.desc')}</p>
         <div className="empty-actions">
           <button className="btn btn-primary" onClick={() => window.location.reload()}>
             <RotateCw size={15} aria-hidden />
-            重新加载
+            {t('shell.error.reload')}
           </button>
         </div>
       </div>

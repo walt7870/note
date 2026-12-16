@@ -3,20 +3,21 @@ import { ExternalLink, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import { APP_LABELS, type Note, type Source } from '../api/types';
 import { findLink } from '../lib/links';
+import { t } from '../i18n';
 
 const ENRICH_TEXT: Record<Source['enrich_status'], string> = {
-  none: '未补全',
-  pending: '补全中',
-  done: '已补全',
-  failed: '补全失败',
+  none: t('source.enrich.none'),
+  pending: t('source.enrich.pending'),
+  done: t('source.enrich.done'),
+  failed: t('source.enrich.failedKept'),
 };
 
 /** 小红书清单导入的旧条目，来源原文是一行 `- 标题 <!--编号-->`。 */
 const LEGACY_LINE = /^-\s+.*?\s*<!--\s*(\d+)\s*-->\s*$/;
 
 function sourceError(e: unknown): string {
-  if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return '服务器暂不支持修改原链接，请升级服务端后再试';
-  if (e instanceof ApiError && e.status === 400) return '链接格式不对，请填写 http:// 或 https:// 开头的完整地址';
+  if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return t('source.err.unsupported');
+  if (e instanceof ApiError && e.status === 400) return t('source.err.badUrl');
   return errorMessage(e);
 }
 
@@ -70,7 +71,7 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
     // 允许直接粘贴 App 里的分享文本，取出其中的链接
     const url = findLink(draft.trim());
     if (!url) {
-      setEditError(draft.trim() ? '没有找到 http:// 或 https:// 开头的链接' : '请填写原链接');
+      setEditError(draft.trim() ? t('source.err.noLink') : t('source.err.empty'));
       return;
     }
     if (url === link) {
@@ -99,7 +100,7 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
       }}
     >
       <label className="sr-only" htmlFor={`src-url-${note.id}`}>
-        原链接
+        {t('source.linkLabel')}
       </label>
       <input
         id={`src-url-${note.id}`}
@@ -109,7 +110,7 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
         inputMode="url"
         autoComplete="off"
         spellCheck={false}
-        placeholder="https://… 或粘贴 App 里的分享文本"
+        placeholder={t('source.placeholder')}
         value={draft}
         aria-invalid={!!editError}
         onChange={(e) => {
@@ -125,10 +126,10 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
       />
       <div className="source-edit-acts">
         <button type="submit" className="btn btn-primary btn-small" disabled={saving || !draft.trim()} aria-busy={saving}>
-          {saving ? '正在保存…' : '保存并补全'}
+          {saving ? t('common.saving') : t('source.saveAndFetch')}
         </button>
         <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditing(false)} disabled={saving}>
-          取消
+          {t('common.cancel')}
         </button>
       </div>
       {editError && (
@@ -136,12 +137,12 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
           {editError}
         </p>
       )}
-      <p className="hint">保存后会重新获取标题、摘要和封面。</p>
+      <p className="hint">{t('source.editHint')}</p>
     </form>
   );
 
   return (
-    <section className="source-card" aria-label="来源">
+    <section className="source-card" aria-label={t('source.label')}>
       {meta.image && imgOk && (
         <img className="source-cover" src={meta.image} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setImgOk(false)} />
       )}
@@ -154,12 +155,12 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
         {meta.title && <div className="source-title">{meta.title}</div>}
         {meta.description && <p className="source-desc">{meta.description}</p>}
         {legacy ? (
-          <p className="source-raw">来自小红书收藏清单（编号 {legacy[1]}），导入时没有链接。</p>
+          <p className="source-raw">{t('source.legacyXhs', { id: legacy[1] })}</p>
         ) : (
           s.raw_payload &&
           s.raw_payload.trim() !== link &&
           s.raw_payload.trim() !== note.body_md.trim() && (
-            <p className="source-raw" title="原始分享文本">
+            <p className="source-raw" title={t('source.rawTitle')}>
               {s.raw_payload}
             </p>
           )
@@ -168,9 +169,9 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
         {!link && canWrite && !editing && (
           <div className="source-missing" role="status">
             <Link2 size={15} aria-hidden />
-            <span className="source-missing-text">缺少原链接。补上后可以打开原文，并自动获取标题和封面。</span>
+            <span className="source-missing-text">{t('source.missing')}</span>
             <button type="button" className="btn btn-primary btn-small" onClick={startEdit}>
-              补充原链接
+              {t('source.addLink')}
             </button>
           </div>
         )}
@@ -185,23 +186,22 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
         <div className="source-status">
           <span className={`status-dot status-${s.enrich_status}`} aria-hidden />
           <span>{ENRICH_TEXT[s.enrich_status]}</span>
-          {s.enrich_status === 'failed' && <span className="muted">，已保留原始分享文本</span>}
           {canWrite && link && s.enrich_status !== 'pending' && (
             <button className="btn btn-ghost btn-small" onClick={enrich} disabled={busy}>
               <RefreshCw size={14} aria-hidden />
-              {busy ? '正在提交…' : '重新补全'}
+              {busy ? t('source.refetching') : t('source.refetch')}
             </button>
           )}
           {canWrite && link && !editing && (
             <button className="btn btn-ghost btn-small" onClick={startEdit}>
               <Pencil size={14} aria-hidden />
-              编辑原链接
+              {t('source.editLink')}
             </button>
           )}
         </div>
         {error && (
           <p className="field-error" role="alert">
-            重新补全失败：{error}
+            {t('source.refetchFailed', { error })}
           </p>
         )}
       </div>

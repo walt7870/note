@@ -3,23 +3,25 @@ import { AlertCircle, CircleCheck, Clock3, KeyRound, Link2Off, LoaderCircle, Mai
 import { api, ApiError, errorMessage, NetworkError } from '../../api/client';
 import { clearToken, getToken, lastEmail } from '../../lib/settings';
 import type { Route } from '../../lib/router';
-import { AuthShell, EMAIL_RE, PasswordInput, PasswordRules, StatusPanel, passwordOk, useAuthConfig, useCooldown } from './AuthShell';
+import { AuthShell, EMAIL_RE, PasswordInput, PasswordRules, StatusPanel, customSiteName, passwordOk, useAuthConfig, useCooldown } from './AuthShell';
+import { t } from '../../i18n';
+import { rich } from '../../i18n/rich';
 
-const BackToLogin = ({ primary = false, label = '返回登录' }: { primary?: boolean; label?: string }) => (
+const BackToLogin = ({ primary = false, label }: { primary?: boolean; label?: string }) => (
   <a className={`btn ${primary ? 'btn-primary' : ''} btn-lg`} href="#/login">
-    {label}
+    {label ?? t('auth.backToLogin')}
   </a>
 );
 
 /** 已发送验证邮件后的状态：收件提示 + 重新发送（冷却）+ 返回登录。注册成功、登录时邮箱未验证都会用到。 */
-function MailSent({ email, mailEnabled, title = '查收验证邮件' }: { email: string; mailEnabled: boolean; title?: string }) {
+function MailSent({ email, mailEnabled, title = t('auth.mail.title') }: { email: string; mailEnabled: boolean; title?: string }) {
   const cd = useCooldown(60);
   const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'error'>('idle');
   useEffect(() => cd.start(), []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!mailEnabled)
     return (
-      <StatusPanel tone="info" icon={<MailCheck size={26} />} title="账号已创建，等待管理员确认" actions={<BackToLogin primary />}>
-        <p>本站没有配置邮件服务，不会发送验证邮件。请联系管理员在「设置 → 管理 → 用户」里把 <b className="mono-inline">{email}</b> 标记为已验证，之后就能登录。</p>
+      <StatusPanel tone="info" icon={<MailCheck size={26} />} title={t('auth.mail.pendingTitle')} actions={<BackToLogin primary />}>
+        <p>{rich('auth.mail.pendingDesc', { email: <b className="mono-inline">{email}</b> })}</p>
       </StatusPanel>
     );
   const resend = async () => {
@@ -39,21 +41,16 @@ function MailSent({ email, mailEnabled, title = '查收验证邮件' }: { email:
       title={title}
       actions={
         <>
-          <BackToLogin primary label="去登录" />
+          <BackToLogin primary label={t('auth.goLogin')} />
           <button className="btn btn-lg" onClick={() => void resend()} disabled={state === 'busy' || cd.left > 0}>
             {state === 'busy' && <span className="spinner spinner-xs" aria-hidden />}
-            {cd.left ? `${cd.left} 秒后可重新发送` : '重新发送'}
+            {cd.left ? t('auth.resendIn', { count: cd.left }) : t('auth.resend')}
           </button>
         </>
       }
     >
-      <p>
-        验证链接已发送到 <b className="mono-inline">{email}</b>，24 小时内有效。点开邮件里的链接完成验证后就能登录。
-      </p>
-      <p className="hint">
-        {state === 'sent' ? '已重新发送。' : state === 'error' ? '重新发送失败，请检查网络后再试。' : ''}
-        没收到？看看垃圾邮件，或确认邮箱拼写。
-      </p>
+      <p>{rich('auth.mail.sentTo', { email: <b className="mono-inline">{email}</b> })}</p>
+      <p className="hint">{state === 'sent' ? t('auth.mail.resentHint') : state === 'error' ? t('auth.mail.resendFailedHint') : t('auth.notReceived')}</p>
     </StatusPanel>
   );
 }
@@ -80,9 +77,9 @@ export function RegisterPage({ route }: { route: Route }) {
     if (busy || !config) return;
     const e: typeof errors = {};
     const mail = email.trim();
-    if (needInvite && !invite.trim()) e.invite = '请输入邀请码';
-    if (!EMAIL_RE.test(mail)) e.email = mail ? '邮箱格式不正确，例如 name@example.com' : '请输入邮箱';
-    if (!passwordOk(password, mail)) e.password = '密码还不符合下面的规则';
+    if (needInvite && !invite.trim()) e.invite = t('auth.reg.inviteRequired');
+    if (!EMAIL_RE.test(mail)) e.email = mail ? t('auth.emailInvalid') : t('auth.emailRequired');
+    if (!passwordOk(password, mail)) e.password = t('auth.pwInvalid');
     setErrors(e);
     if (e.invite) return inviteRef.current?.focus();
     if (e.email) return emailRef.current?.focus();
@@ -94,17 +91,17 @@ export function RegisterPage({ route }: { route: Route }) {
       setDone(mail);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'invalid_invite') {
-        setErrors({ invite: '邀请码无效、已用完或已过期。请向邀请你的人要一个新的' });
+        setErrors({ invite: t('auth.reg.inviteInvalid') });
         inviteRef.current?.focus();
       } else if (err instanceof ApiError && err.code === 'invalid_email') {
-        setErrors({ email: '邮箱格式不正确' });
+        setErrors({ email: t('error.code.invalid_email') });
         emailRef.current?.focus();
       } else if (err instanceof ApiError && err.code === 'invalid_password') {
         setErrors({ password: errorMessage(err) });
         pwRef.current?.focus();
-      } else if (err instanceof ApiError && err.code === 'registration_closed') setErrors({ form: '本站刚刚关闭了注册，请联系管理员' });
-      else if (err instanceof NetworkError) setErrors({ form: '连不上服务器，请检查网络后重试。填写的内容已保留' });
-      else setErrors({ form: errorMessage(err) + '。填写的内容已保留，可以重试' });
+      } else if (err instanceof ApiError && err.code === 'registration_closed') setErrors({ form: t('auth.reg.closedNow') });
+      else if (err instanceof NetworkError) setErrors({ form: t('auth.reg.offline') });
+      else setErrors({ form: t('auth.reg.keptRetry', { error: errorMessage(err) }) });
     } finally {
       setBusy(false);
     }
@@ -112,57 +109,60 @@ export function RegisterPage({ route }: { route: Route }) {
 
   if (done)
     return (
-      <AuthShell title="注册成功" sub="还差一步：验证邮箱">
+      <AuthShell title={t('auth.reg.doneTitle')} sub={t('auth.reg.doneSub')}>
         <MailSent email={done} mailEnabled={config?.mail_enabled !== false} />
       </AuthShell>
     );
 
   if (config === undefined)
     return (
-      <AuthShell title="注册">
-        <StatusPanel tone="busy" icon={<LoaderCircle size={26} className="spin" />} title="正在读取注册设置…" />
+      <AuthShell title={t('auth.signUp')}>
+        <StatusPanel tone="busy" icon={<LoaderCircle size={26} className="spin" />} title={t('auth.reg.loading')} />
       </AuthShell>
     );
   if (failed)
     return (
-      <AuthShell title="注册">
+      <AuthShell title={t('auth.signUp')}>
         <StatusPanel
           tone="error"
           icon={<WifiOff size={26} />}
-          title="连不上服务器"
+          title={t('auth.unreachable')}
           actions={
             <>
               <button className="btn btn-primary btn-lg" onClick={retry}>
                 <RefreshCw size={15} aria-hidden />
-                重试
+                {t('common.retry')}
               </button>
               <BackToLogin />
             </>
           }
         >
-          <p>暂时读不到本站的注册设置，请检查网络后重试。</p>
+          <p>{t('auth.reg.loadFailed')}</p>
         </StatusPanel>
       </AuthShell>
     );
   if (config?.registration === 'closed')
     return (
-      <AuthShell title="注册">
-        <StatusPanel tone="info" icon={<ShieldOff size={26} />} title="本站暂不开放注册" actions={<BackToLogin primary />}>
-          <p>需要账号的话，请联系管理员。</p>
+      <AuthShell title={t('auth.signUp')}>
+        <StatusPanel tone="info" icon={<ShieldOff size={26} />} title={t('auth.reg.closed')} actions={<BackToLogin primary />}>
+          <p>{t('auth.reg.closedDesc')}</p>
         </StatusPanel>
       </AuthShell>
     );
 
   return (
     <AuthShell
-      title={`注册${config?.site_name && config.site_name !== '笔记' ? `「${config.site_name}」` : '笔记'}`}
-      sub={needInvite ? '本站凭邀请码注册。' : '用邮箱注册，注册后需要验证邮箱。'}
+      title={customSiteName(config?.site_name) ? t('auth.reg.titleSite', { name: customSiteName(config?.site_name)! }) : t('auth.reg.titleDefault')}
+      sub={needInvite ? t('auth.reg.subInvite') : t('auth.reg.subOpen')}
       foot={
         <>
-          已有账号？
-          <a className="text-link" href="#/login">
-            登录
-          </a>
+          {rich('auth.reg.haveAccount', {
+            link: (
+              <a className="text-link" href="#/login">
+                {t('auth.signIn')}
+              </a>
+            ),
+          })}
         </>
       }
     >
@@ -182,7 +182,7 @@ export function RegisterPage({ route }: { route: Route }) {
         )}
         {(needInvite || inviteFromLink) && (
           <div className={`field ${errors.invite ? 'has-error' : ''}`}>
-            <label htmlFor="reg-invite">邀请码</label>
+            <label htmlFor="reg-invite">{t('auth.reg.invite')}</label>
             <input
               id="reg-invite"
               ref={inviteRef}
@@ -207,13 +207,13 @@ export function RegisterPage({ route }: { route: Route }) {
               </p>
             ) : (
               <p className="hint" id="reg-invite-hint">
-                {inviteFromLink ? '已从邀请链接自动填入。' : '12 位字母和数字，向邀请你的人索取。'}
+                {inviteFromLink ? t('auth.reg.inviteFromLink') : t('auth.reg.inviteHint')}
               </p>
             )}
           </div>
         )}
         <div className={`field ${errors.email ? 'has-error' : ''}`}>
-          <label htmlFor="reg-email">邮箱</label>
+          <label htmlFor="reg-email">{t('auth.email')}</label>
           <input
             id="reg-email"
             ref={emailRef}
@@ -240,12 +240,12 @@ export function RegisterPage({ route }: { route: Route }) {
             </p>
           ) : (
             <p className="hint" id="reg-email-hint">
-              用于登录和找回密码，会收到一封验证邮件。
+              {t('auth.reg.emailHint')}
             </p>
           )}
         </div>
         <div className={`field ${errors.password ? 'has-error' : ''}`}>
-          <label htmlFor="reg-pw">密码</label>
+          <label htmlFor="reg-pw">{t('auth.password')}</label>
           <PasswordInput
             id="reg-pw"
             inputRef={pwRef}
@@ -269,16 +269,16 @@ export function RegisterPage({ route }: { route: Route }) {
         </div>
         <div className="field">
           <label htmlFor="reg-name">
-            昵称 <span className="optional">可选</span>
+            {t('auth.reg.name')} <span className="optional">{t('auth.reg.optional')}</span>
           </label>
           <input id="reg-name" className="input input-lg" value={name} maxLength={40} autoComplete="nickname" readOnly={busy} onChange={(e) => setName(e.target.value)} aria-describedby="reg-name-hint" />
           <p className="hint" id="reg-name-hint">
-            显示在侧栏头像旁，之后可以在设置里改。
+            {t('auth.reg.nameHint')}
           </p>
         </div>
         <button type="submit" className="btn btn-primary btn-block" aria-disabled={busy}>
           {busy && <span className="spinner" aria-hidden />}
-          <span>{busy ? '正在注册…' : '注册'}</span>
+          <span>{busy ? t('auth.reg.submitting') : t('auth.signUp')}</span>
         </button>
       </form>
     </AuthShell>
@@ -312,17 +312,17 @@ function ResendBox() {
       }}
     >
       <label htmlFor="resend-email" className="field-label">
-        注册用的邮箱
+        {t('auth.resendBox.label')}
       </label>
       <div className="row-inline resend-row">
         <input id="resend-email" className="input input-lg" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={bad || undefined} />
         <button className="btn btn-primary btn-lg" type="submit" disabled={!EMAIL_RE.test(email.trim()) || cd.left > 0} aria-disabled={state === 'busy'}>
           {state === 'busy' && <span className="spinner spinner-xs" aria-hidden />}
-          {cd.left ? `${cd.left} 秒` : '重新发送验证邮件'}
+          {cd.left ? t('auth.resendBox.seconds', { count: cd.left }) : t('auth.resendBox.submit')}
         </button>
       </div>
       <p className={state === 'error' ? 'field-error' : 'hint'} role={state === 'error' ? 'alert' : 'status'}>
-        {state === 'sent' ? '如果这个邮箱已注册且尚未验证，新的验证邮件已经发出，24 小时内有效。' : state === 'error' ? '发送失败，请检查网络后重试。' : '会给这个邮箱发一封新的验证邮件。'}
+        {state === 'sent' ? t('auth.resendBox.sent') : state === 'error' ? t('auth.sendFailed') : t('auth.resendBox.hint')}
       </p>
     </form>
   );
@@ -330,8 +330,8 @@ function ResendBox() {
 
 // 验证成功的链接记在本次会话里：刷新页面或返回时仍显示成功，而不是「链接已使用」
 const VERIFIED_KEY = 'note.verifiedTokens';
-const wasVerified = (t: string) => (sessionStorage.getItem(VERIFIED_KEY) ?? '').split(' ').includes(t);
-const rememberVerified = (t: string) => sessionStorage.setItem(VERIFIED_KEY, [...(sessionStorage.getItem(VERIFIED_KEY) ?? '').split(' ').filter(Boolean).slice(-9), t].join(' '));
+const wasVerified = (tok: string) => (sessionStorage.getItem(VERIFIED_KEY) ?? '').split(' ').includes(tok);
+const rememberVerified = (tok: string) => sessionStorage.setItem(VERIFIED_KEY, [...(sessionStorage.getItem(VERIFIED_KEY) ?? '').split(' ').filter(Boolean).slice(-9), tok].join(' '));
 
 export function VerifyPage({ route }: { route: Route }) {
   const token = route.query.get('token') ?? '';
@@ -353,22 +353,35 @@ export function VerifyPage({ route }: { route: Route }) {
   }, [token, n]);
   const authed = !!getToken();
   return (
-    <AuthShell title="验证邮箱">
-      {state === 'working' && <StatusPanel tone="busy" icon={<LoaderCircle size={26} className="spin" />} title="正在验证…" />}
+    <AuthShell title={t('auth.verify.title')}>
+      {state === 'working' && <StatusPanel tone="busy" icon={<LoaderCircle size={26} className="spin" />} title={t('auth.verify.working')} />}
       {state === 'ok' && (
-        <StatusPanel tone="ok" icon={<CircleCheck size={26} />} title="邮箱已验证" actions={authed ? <a className="btn btn-primary btn-lg" href="#/inbox">进入笔记</a> : <BackToLogin primary label="去登录" />}>
-          <p>现在可以用这个邮箱和密码登录了。</p>
+        <StatusPanel
+          tone="ok"
+          icon={<CircleCheck size={26} />}
+          title={t('auth.verify.ok')}
+          actions={
+            authed ? (
+              <a className="btn btn-primary btn-lg" href="#/inbox">
+                {t('auth.verify.open')}
+              </a>
+            ) : (
+              <BackToLogin primary label={t('auth.goLogin')} />
+            )
+          }
+        >
+          <p>{t('auth.verify.okDesc')}</p>
         </StatusPanel>
       )}
       {state === 'expired' && (
-        <StatusPanel tone="warn" icon={<Clock3 size={26} />} title="验证链接已过期">
-          <p>验证链接 24 小时内有效。填写注册用的邮箱，重新发一封。</p>
+        <StatusPanel tone="warn" icon={<Clock3 size={26} />} title={t('auth.verify.expired')}>
+          <p>{t('auth.verify.expiredDesc')}</p>
           <ResendBox />
         </StatusPanel>
       )}
       {state === 'invalid' && (
-        <StatusPanel tone="error" icon={<Link2Off size={26} />} title="验证链接无效" actions={<BackToLogin />}>
-          <p>{token ? '这个链接可能已经用过了（邮箱也许已经验证好，可以直接登录），或者复制时不完整。' : '链接里缺少验证信息，请从邮件里重新打开完整的链接。'}</p>
+        <StatusPanel tone="error" icon={<Link2Off size={26} />} title={t('auth.verify.invalid')} actions={<BackToLogin />}>
+          <p>{token ? t('auth.verify.usedDesc') : t('auth.verify.missingDesc')}</p>
           <ResendBox />
         </StatusPanel>
       )}
@@ -376,15 +389,15 @@ export function VerifyPage({ route }: { route: Route }) {
         <StatusPanel
           tone="error"
           icon={<WifiOff size={26} />}
-          title="暂时无法验证"
+          title={t('auth.verify.network')}
           actions={
             <button className="btn btn-primary btn-lg" onClick={() => setN((x) => x + 1)}>
               <RefreshCw size={15} aria-hidden />
-              重试
+              {t('common.retry')}
             </button>
           }
         >
-          <p>连不上服务器，链接还没有被使用，联网后重试即可。</p>
+          <p>{t('auth.verify.networkDesc')}</p>
         </StatusPanel>
       )}
     </AuthShell>
@@ -407,7 +420,7 @@ export function ForgotPage() {
     const mail = (again ? sent : email.trim()) ?? '';
     if (busy) return;
     if (!EMAIL_RE.test(mail)) {
-      setError(mail ? '邮箱格式不正确，例如 name@example.com' : '请输入邮箱');
+      setError(mail ? t('auth.emailInvalid') : t('auth.emailRequired'));
       ref.current?.focus();
       return;
     }
@@ -419,7 +432,7 @@ export function ForgotPage() {
       cd.start();
     } catch (e) {
       if (e instanceof ApiError && (e.code === 'mail_disabled' || e.status === 501)) setMailOff(true);
-      else setFormError(e instanceof NetworkError ? '连不上服务器，请检查网络后重试' : errorMessage(e));
+      else setFormError(e instanceof NetworkError ? t('auth.offline') : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -427,39 +440,37 @@ export function ForgotPage() {
 
   if ((config && !config.mail_enabled) || mailOff)
     return (
-      <AuthShell title="找回密码">
-        <StatusPanel tone="info" icon={<KeyRound size={26} />} title="本站暂不支持自助找回密码" actions={<BackToLogin primary />}>
-          <p>本站没有配置邮件服务，无法发送重置链接。请联系管理员帮你处理。</p>
+      <AuthShell title={t('auth.forgot.title')}>
+        <StatusPanel tone="info" icon={<KeyRound size={26} />} title={t('auth.forgot.noMail')} actions={<BackToLogin primary />}>
+          <p>{t('auth.forgot.noMailDesc')}</p>
         </StatusPanel>
       </AuthShell>
     );
 
   if (sent)
     return (
-      <AuthShell title="找回密码">
+      <AuthShell title={t('auth.forgot.title')}>
         <StatusPanel
           tone="ok"
           icon={<MailCheck size={26} />}
-          title="查收重置邮件"
+          title={t('auth.forgot.sentTitle')}
           actions={
             <>
               <BackToLogin primary />
               <button className="btn btn-lg" onClick={() => void submit(true)} disabled={busy || cd.left > 0}>
                 {busy && <span className="spinner spinner-xs" aria-hidden />}
-                {cd.left ? `${cd.left} 秒后可重新发送` : '重新发送'}
+                {cd.left ? t('auth.resendIn', { count: cd.left }) : t('auth.resend')}
               </button>
             </>
           }
         >
-          <p>
-            如果 <b className="mono-inline">{sent}</b> 注册过，重置密码的链接已经发出，30 分钟内有效，只能使用一次。
-          </p>
+          <p>{rich('auth.forgot.sentDesc', { email: <b className="mono-inline">{sent}</b> })}</p>
           {formError ? (
             <p className="field-error" role="alert">
               {formError}
             </p>
           ) : (
-            <p className="hint">没收到？看看垃圾邮件，或确认邮箱拼写。</p>
+            <p className="hint">{t('auth.notReceived')}</p>
           )}
         </StatusPanel>
       </AuthShell>
@@ -467,14 +478,17 @@ export function ForgotPage() {
 
   return (
     <AuthShell
-      title="找回密码"
-      sub="输入注册用的邮箱，我们会发一封重置密码的邮件。"
+      title={t('auth.forgot.title')}
+      sub={t('auth.forgot.sub')}
       foot={
         <>
-          想起来了？
-          <a className="text-link" href="#/login">
-            返回登录
-          </a>
+          {rich('auth.forgot.remembered', {
+            link: (
+              <a className="text-link" href="#/login">
+                {t('auth.backToLogin')}
+              </a>
+            ),
+          })}
         </>
       }
     >
@@ -493,7 +507,7 @@ export function ForgotPage() {
           </div>
         )}
         <div className={`field ${error ? 'has-error' : ''}`}>
-          <label htmlFor="forgot-email">邮箱</label>
+          <label htmlFor="forgot-email">{t('auth.email')}</label>
           <input
             id="forgot-email"
             ref={ref}
@@ -522,7 +536,7 @@ export function ForgotPage() {
         </div>
         <button type="submit" className="btn btn-primary btn-block" aria-disabled={busy}>
           {busy && <span className="spinner" aria-hidden />}
-          <span>{busy ? '正在发送…' : '发送重置邮件'}</span>
+          <span>{busy ? t('auth.sending') : t('auth.forgot.submit')}</span>
         </button>
       </form>
     </AuthShell>
@@ -546,11 +560,11 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
     if (busy) return;
     setFormError(null);
     if (!passwordOk(password, null)) {
-      setError('密码还不符合下面的规则');
+      setError(t('auth.pwInvalid'));
       return pwRef.current?.focus();
     }
     if (password !== confirm) {
-      setConfirmError('两次输入的密码不一致');
+      setConfirmError(t('auth.reset.mismatch'));
       return cfRef.current?.focus();
     }
     setBusy(true);
@@ -570,7 +584,7 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
       else if (e instanceof ApiError && e.code === 'invalid_password') {
         setError(errorMessage(e));
         pwRef.current?.focus();
-      } else setFormError((e instanceof NetworkError ? '连不上服务器，请检查网络后重试' : errorMessage(e)) + '。输入的密码已保留');
+      } else setFormError(t('auth.reset.keptPw', { error: e instanceof NetworkError ? t('auth.offline') : errorMessage(e) }));
     } finally {
       setBusy(false);
     }
@@ -579,27 +593,27 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
   const again = (
     <>
       <a className="btn btn-primary btn-lg" href="#/forgot">
-        重新获取重置链接
+        {t('auth.reset.again')}
       </a>
       <BackToLogin />
     </>
   );
 
   return (
-    <AuthShell title="设置新密码" sub={state === 'form' ? '设置后，所有设备上的登录都会退出，需要用新密码重新登录。' : undefined}>
+    <AuthShell title={t('auth.reset.title')} sub={state === 'form' ? t('auth.reset.sub') : undefined}>
       {state === 'ok' && (
-        <StatusPanel tone="ok" icon={<CircleCheck size={26} />} title="密码已重置" actions={<BackToLogin primary label="用新密码登录" />}>
-          <p>所有设备上的登录都已退出，请用新密码重新登录。</p>
+        <StatusPanel tone="ok" icon={<CircleCheck size={26} />} title={t('auth.reset.ok')} actions={<BackToLogin primary label={t('auth.reset.loginNew')} />}>
+          <p>{t('auth.reset.okDesc')}</p>
         </StatusPanel>
       )}
       {state === 'expired' && (
-        <StatusPanel tone="warn" icon={<Clock3 size={26} />} title="重置链接已过期" actions={again}>
-          <p>重置链接 30 分钟内有效。重新获取一封就好，原来的密码没有被改动。</p>
+        <StatusPanel tone="warn" icon={<Clock3 size={26} />} title={t('auth.reset.expired')} actions={again}>
+          <p>{t('auth.reset.expiredDesc')}</p>
         </StatusPanel>
       )}
       {state === 'invalid' && (
-        <StatusPanel tone="error" icon={<Link2Off size={26} />} title="重置链接无效" actions={again}>
-          <p>{token ? '这个链接已经用过，或者复制时不完整。每个重置链接只能使用一次。' : '链接里缺少重置信息，请从邮件里重新打开完整的链接。'}</p>
+        <StatusPanel tone="error" icon={<Link2Off size={26} />} title={t('auth.reset.invalid')} actions={again}>
+          <p>{token ? t('auth.reset.usedDesc') : t('auth.reset.missingDesc')}</p>
         </StatusPanel>
       )}
       {state === 'form' && (
@@ -618,7 +632,7 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
             </div>
           )}
           <div className={`field ${error ? 'has-error' : ''}`}>
-            <label htmlFor="reset-pw">新密码</label>
+            <label htmlFor="reset-pw">{t('auth.reset.newPw')}</label>
             <PasswordInput
               id="reset-pw"
               inputRef={pwRef}
@@ -642,7 +656,7 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
             <PasswordRules id="reset-rules" password={password} email={null} />
           </div>
           <div className={`field ${confirmError ? 'has-error' : ''}`}>
-            <label htmlFor="reset-pw2">再输入一次</label>
+            <label htmlFor="reset-pw2">{t('auth.reset.confirm')}</label>
             <PasswordInput
               id="reset-pw2"
               inputRef={cfRef}
@@ -665,7 +679,7 @@ export function ResetPage({ route, onSignedOut }: { route: Route; onSignedOut: (
           </div>
           <button type="submit" className="btn btn-primary btn-block" aria-disabled={busy}>
             {busy && <span className="spinner" aria-hidden />}
-            <span>{busy ? '正在保存…' : '设置新密码'}</span>
+            <span>{busy ? t('common.saving') : t('auth.reset.submit')}</span>
           </button>
         </form>
       )}

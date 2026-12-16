@@ -5,6 +5,13 @@ import type { AuthConfig } from '../../api/types';
 import { getBaseUrl } from '../../lib/settings';
 import { useTheme } from '../../lib/theme';
 import { downloadHref, siteHref } from '../../lib/update';
+import { LangSwitch } from '../../components/LangSwitch';
+import { t } from '../../i18n';
+
+/** 服务端默认站名是「笔记」：默认站名按界面语言显示产品名，自定义站名原样显示。没有站名时返回 null。 */
+export function customSiteName(name: string | null | undefined): string | null {
+  return name && name !== '笔记' ? name : null; // i18n-ok 与服务端默认站名比较
+}
 
 /** 登录、注册、验证、找回、重置共用的外框：细网格底纹、品牌、居中卡片、页脚。 */
 export function AuthShell({ title, sub, children, foot, backdrop }: { title: ReactNode; sub?: ReactNode; children: ReactNode; foot?: ReactNode; backdrop?: ReactNode }) {
@@ -14,8 +21,8 @@ export function AuthShell({ title, sub, children, foot, backdrop }: { title: Rea
       {backdrop}
       <main className="login-wrap">
         <div className="login-brand">
-          <a className="logo logo-lg" href="#/login" aria-label="笔记，返回登录">
-            笔
+          <a className="logo logo-lg" href="#/login" aria-label={t('auth.logoLabel')}>
+            {t('shell.logo')}
           </a>
           <h1>{title}</h1>
           {sub && <p className="tagline">{sub}</p>}
@@ -25,23 +32,25 @@ export function AuthShell({ title, sub, children, foot, backdrop }: { title: Rea
         <footer className="login-foot">
           <a href={siteHref()} target="_blank" rel="noopener noreferrer">
             <Info size={15} aria-hidden />
-            了解笔记
+            {t('auth.foot.about')}
           </a>
           <span className="sep" aria-hidden />
           <a href={downloadHref()} target="_blank" rel="noopener noreferrer">
             <Download size={15} aria-hidden />
-            下载客户端
+            {t('auth.foot.apps')}
           </a>
           <span className="sep" aria-hidden />
-          <span className="num">版本 {__APP_VERSION__}</span>
+          <span className="num">{t('auth.foot.version', { version: __APP_VERSION__ })}</span>
           {site && (
             <>
               <span className="sep" aria-hidden />
-              <span className="login-site" title="本站使用的外观">
+              <span className="login-site" title={t('auth.foot.siteTitle')}>
                 {site.name}
               </span>
             </>
           )}
+          <span className="sep" aria-hidden />
+          <LangSwitch compact />
         </footer>
       </main>
     </div>
@@ -74,14 +83,14 @@ export function useAuthConfig(baseUrl?: string) {
 /** 重新发送类按钮的冷却（秒）。 */
 export function useCooldown(seconds = 60) {
   const [left, setLeft] = useState(0);
-  const t = useRef(0);
-  useEffect(() => () => window.clearInterval(t.current), []);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearInterval(timer.current), []);
   const start = () => {
     setLeft(seconds);
-    window.clearInterval(t.current);
-    t.current = window.setInterval(() => {
+    window.clearInterval(timer.current);
+    timer.current = window.setInterval(() => {
       setLeft((x) => {
-        if (x <= 1) window.clearInterval(t.current);
+        if (x <= 1) window.clearInterval(timer.current);
         return Math.max(0, x - 1);
       });
     }, 1000);
@@ -95,8 +104,8 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function passwordRules(pw: string, email: string | null) {
   const len = [...pw].length;
   const rules = [
-    { ok: len >= 6, label: '至少 6 个字符', hideWhenOk: false },
-    { ok: len <= 128, label: '不超过 128 个字符', hideWhenOk: true },
+    { ok: len >= 6, label: t('auth.pw.min'), hideWhenOk: false },
+    { ok: len <= 128, label: t('auth.pw.max'), hideWhenOk: true },
   ];
   void email;
   return rules;
@@ -111,7 +120,7 @@ export function PasswordRules({ password, email, id }: { password: string; email
         <li key={r.label} className={password && r.ok ? 'is-ok' : password ? 'is-bad' : ''}>
           {password && r.ok ? <Check size={14} aria-hidden /> : <Circle size={10} aria-hidden />}
           <span>{r.label}</span>
-          <span className="sr-only">{password ? (r.ok ? '，已满足' : '，未满足') : ''}</span>
+          <span className="sr-only">{password ? (r.ok ? t('auth.pw.met') : t('auth.pw.unmet')) : ''}</span>
         </li>
       ))}
     </ul>
@@ -157,7 +166,7 @@ export function PasswordInput({
       <button
         type="button"
         className="pw-toggle"
-        aria-label={show ? '隐藏密码' : '显示密码'}
+        aria-label={show ? t('auth.pw.hide') : t('auth.pw.show')}
         aria-pressed={show}
         onClick={() => {
           setShow((v) => !v);

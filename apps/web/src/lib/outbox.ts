@@ -7,8 +7,10 @@ export interface OutboxItem {
   client_id: string;
   payload: NewNote;
   created_at: string;
-  /** 服务端拒绝（4xx）后不再自动重试，留给用户处理。 */
+  /** 服务端拒绝（4xx）后不再自动重试，留给用户处理。error 是当时界面语言的服务端原文，code/status 便于换语言后重新取文案。 */
   error?: string;
+  error_code?: string;
+  error_status?: number;
 }
 
 const DB = 'note-web';
@@ -83,7 +85,7 @@ export function flush(): Promise<void> {
           if (e instanceof NetworkError) break;
           if (e instanceof ApiError && e.status === 401) break;
           if (e instanceof ApiError && e.status < 500) {
-            await tx('readwrite', (s) => s.put({ ...it, error: e.message }));
+            await tx('readwrite', (s) => s.put({ ...it, error: e.message, error_code: e.code, error_status: e.status }));
             continue;
           }
           break;
@@ -103,7 +105,7 @@ export function flush(): Promise<void> {
 export async function retry(clientId: string) {
   const it = items.find((i) => i.client_id === clientId);
   if (!it) return;
-  await tx('readwrite', (s) => s.put({ ...it, error: undefined }));
+  await tx('readwrite', (s) => s.put({ ...it, error: undefined, error_code: undefined, error_status: undefined }));
   await flush();
 }
 

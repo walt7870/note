@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { useData } from '../lib/data';
+import { t } from '../i18n';
 
 interface Props {
   value: string[];
@@ -10,22 +11,22 @@ interface Props {
 }
 
 /** 标签输入：回车或逗号添加，可从已有标签中补全。 */
-export function TagInput({ value, onChange, label = '标签', compact }: Props) {
+export function TagInput({ value, onChange, label = t('tag.input.label'), compact }: Props) {
   const [text, setText] = useState('');
   const { tags } = useData();
   const listId = useId();
   const add = (raw: string) => {
-    const parts = raw.split(/[,，\s]+/).map((s) => s.trim().replace(/^#/, '')).filter(Boolean);
+    const parts = raw.split(/[,，\s]+/).map((s) => s.trim().replace(/^#/, '')).filter(Boolean); // i18n-ok 中英文逗号都能分隔标签
     if (!parts.length) return;
     onChange([...new Set([...value, ...parts])]);
     setText('');
   };
   return (
     <div className={`tag-input ${compact ? 'tag-input-compact' : ''}`}>
-      {value.map((t) => (
-        <span key={t} className="chip chip-accent chip-removable">
-          <span className="chip-text">{t}</span>
-          <button type="button" className="chip-x" aria-label={`移除标签 ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}>
+      {value.map((tg) => (
+        <span key={tg} className="chip chip-accent chip-removable">
+          <span className="chip-text">{tg}</span>
+          <button type="button" className="chip-x" aria-label={t('tag.input.remove', { tag: tg })} onClick={() => onChange(value.filter((x) => x !== tg))}>
             <X size={12} />
           </button>
         </span>
@@ -33,12 +34,12 @@ export function TagInput({ value, onChange, label = '标签', compact }: Props) 
       <input
         className="tag-input-field"
         aria-label={label}
-        placeholder={value.length ? '+ 标签' : '添加标签，回车确认'}
+        placeholder={value.length ? t('tag.input.more') : t('tag.input.placeholder')}
         value={text}
         list={listId}
         onChange={(e) => {
           const v = e.target.value;
-          if (/[,，]$/.test(v)) add(v);
+          if (/[,，]$/.test(v)) add(v); // i18n-ok 中文逗号也触发添加
           else setText(v);
         }}
         onKeyDown={(e) => {
@@ -54,8 +55,8 @@ export function TagInput({ value, onChange, label = '标签', compact }: Props) 
         onBlur={() => add(text)}
       />
       <datalist id={listId}>
-        {(tags ?? []).filter((t) => !value.includes(t.name)).map((t) => (
-          <option key={t.name} value={t.name} />
+        {(tags ?? []).filter((tg) => !value.includes(tg.name)).map((tg) => (
+          <option key={tg.name} value={tg.name} />
         ))}
       </datalist>
     </div>

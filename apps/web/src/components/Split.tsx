@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { t } from '../i18n';
 
 /** 列表 + 详情。宽屏并排；窄屏只显示其一，有详情时显示详情。 */
 export function Split({ list, detail, hasDetail, empty, wide }: { list: ReactNode; detail: ReactNode; hasDetail: boolean; empty?: ReactNode; wide?: boolean }) {
   return (
     <div className={`split ${hasDetail ? 'has-detail' : ''} ${wide ? 'split-wide' : ''}`}>
       <section className="split-list">{list}</section>
-      <section className="split-detail">{hasDetail ? detail : <div className="detail-empty">{empty ?? <p className="muted">选择左侧一条笔记查看</p>}</div>}</section>
+      <section className="split-detail">{hasDetail ? detail : <div className="detail-empty">{empty ?? <p className="muted">{t('shell.split.empty')}</p>}</div>}</section>
     </div>
   );
 }
@@ -40,7 +41,7 @@ export function EmptyState({ icon, title, desc, children, compact }: { icon?: Re
 /** 列表加载骨架：形状接近真实行，避免加载完成时跳动。 */
 export function ListSkeleton({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="list-skeleton" aria-busy="true" aria-label="正在加载">
+    <div className="list-skeleton" aria-busy="true" aria-label={t('common.loading')}>
       {Array.from({ length: rows }, (_, i) => (
         <div className="sk-row" key={i}>
           <span className="skeleton sk-icon" />
@@ -60,13 +61,13 @@ export function ListState({ error, onRetry, loading, empty }: { error?: string |
       <div className="list-error" role="alert">
         <AlertCircle size={18} aria-hidden />
         <div>
-          <p className="list-error-t">加载失败</p>
+          <p className="list-error-t">{t('common.loadFailed')}</p>
           <p className="muted">{error}</p>
         </div>
         {onRetry && (
           <button className="btn btn-small" onClick={onRetry}>
             <RefreshCw size={14} aria-hidden />
-            重试
+            {t('common.retry')}
           </button>
         )}
       </div>

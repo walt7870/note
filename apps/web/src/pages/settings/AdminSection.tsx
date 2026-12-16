@@ -8,7 +8,7 @@ import { EmptyState } from '../../components/Split';
 import { useToast } from '../../components/Toast';
 import { fullTime, relTime } from '../../lib/format';
 import { displayName, getUser, initialOf } from '../../lib/settings';
-import { formatBytes } from '../../lib/images';
+import { fmtBytes, fmtDate, t } from '../../i18n';
 import { StorageBar } from './AccountSection';
 import { CopyButton, Row, SectionHead, Segmented } from './parts';
 
@@ -23,24 +23,24 @@ export function AdminSection() {
   );
 }
 
-function LoadError({ what, error, retry }: { what: string; error: string; retry: () => void }) {
+function LoadError({ title, error, retry }: { title: string; error: string; retry: () => void }) {
   return (
     <div className="list-error" role="alert">
       <AlertCircle size={18} aria-hidden />
       <div>
-        <p className="list-error-t">{what}加载失败</p>
+        <p className="list-error-t">{title}</p>
         <p className="muted">{error}</p>
       </div>
       <button className="btn btn-small" onClick={retry}>
         <RefreshCw size={14} aria-hidden />
-        重试
+        {t('common.retry')}
       </button>
     </div>
   );
 }
 
 const Skeleton = () => (
-  <div className="table-skeleton" aria-busy="true" aria-label="正在加载">
+  <div className="table-skeleton" aria-busy="true" aria-label={t('common.loading')}>
     {[0, 1, 2].map((i) => (
       <span key={i} className="skeleton skeleton-line" />
     ))}
@@ -49,9 +49,9 @@ const Skeleton = () => (
 
 // ---------------- 注册方式 ----------------
 const REG_TEXT: Record<Registration, string> = {
-  invite: '凭邀请码注册：登录页显示「用邀请码注册」，只有拿到邀请链接或邀请码的人能注册。',
-  open: '开放注册：任何人都能用邮箱注册（仍需验证邮箱）。填了有效邀请码也会计入使用次数。',
-  closed: '关闭注册：登录页不显示注册入口，已有账号不受影响。',
+  invite: t('settings.reg.inviteDesc'),
+  open: t('settings.reg.openDesc'),
+  closed: t('settings.reg.closedDesc'),
 };
 
 function RegistrationBlock() {
@@ -82,7 +82,7 @@ function RegistrationBlock() {
       setName(v.site_name);
       toast({ text: msg });
     } catch (e) {
-      setSaveError('保存失败：' + errorMessage(e));
+      setSaveError(t('settings.saveFailed', { error: errorMessage(e) }));
     } finally {
       setSaving(false);
     }
@@ -90,39 +90,43 @@ function RegistrationBlock() {
 
   return (
     <section className="settings-section" aria-labelledby="reg-h">
-      <SectionHead id="reg-h" title="注册与站点">
-        这里的设置对整个站点生效。
+      <SectionHead id="reg-h" title={t('settings.reg.title')}>
+        {t('settings.reg.desc')}
       </SectionHead>
       {error ? (
-        <LoadError what="站点设置" error={error} retry={load} />
+        <LoadError title={t('settings.reg.loadFailed')} error={error} retry={load} />
       ) : !s ? (
         <Skeleton />
       ) : (
         <div className="set-block">
-          <Row label="注册方式">
+          <Row label={t('settings.reg.mode')}>
             <Segmented<Registration>
-              label="注册方式"
+              label={t('settings.reg.mode')}
               value={s.registration}
-              onChange={(v) => v !== s.registration && !saving && void save({ registration: v }, v === 'closed' ? '已关闭注册' : v === 'open' ? '已改为开放注册' : '已改为凭邀请码注册')}
+              onChange={(v) =>
+                v !== s.registration &&
+                !saving &&
+                void save({ registration: v }, v === 'closed' ? t('settings.reg.closedDone') : v === 'open' ? t('settings.reg.openDone') : t('settings.reg.inviteDone'))
+              }
               options={[
-                { value: 'invite', label: '凭邀请码' },
-                { value: 'open', label: '开放注册' },
-                { value: 'closed', label: '关闭' },
+                { value: 'invite', label: t('settings.reg.invite') },
+                { value: 'open', label: t('settings.reg.open') },
+                { value: 'closed', label: t('settings.reg.closed') },
               ]}
             />
             <p className="hint">{REG_TEXT[s.registration]}</p>
           </Row>
-          <Row label="站点名称" htmlFor="site-name" hint="显示在登录页标题和邮件里。">
+          <Row label={t('settings.reg.siteName')} htmlFor="site-name" hint={t('settings.reg.siteNameHint')}>
             <form
               className="inline-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (name.trim() && name.trim() !== s.site_name) void save({ site_name: name.trim() }, '站点名称已保存');
+                if (name.trim() && name.trim() !== s.site_name) void save({ site_name: name.trim() }, t('settings.reg.siteNameSaved'));
               }}
             >
               <input id="site-name" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
               <button className="btn btn-primary" type="submit" disabled={!name.trim() || name.trim() === s.site_name} aria-disabled={saving}>
-                保存
+                {t('common.save')}
               </button>
             </form>
           </Row>
@@ -147,7 +151,12 @@ function inviteState(i: Invite): InviteState {
   if (Date.parse(i.expires_at) < Date.now()) return 'expired';
   return 'active';
 }
-const STATE_LABEL: Record<InviteState, string> = { active: '有效', used_up: '已用完', expired: '已过期', revoked: '已作废' };
+const STATE_LABEL: Record<InviteState, string> = {
+  active: t('settings.invites.state.active'),
+  used_up: t('settings.invites.state.usedUp'),
+  expired: t('settings.invites.state.expired'),
+  revoked: t('settings.invites.state.revoked'),
+};
 
 /** 邀请链接以当前网页地址为准（服务端返回的 invite_url 依赖 NOTE_PUBLIC_URL 配置，开发环境可能不同）。 */
 function inviteLink(i: Invite) {
@@ -176,10 +185,10 @@ function InvitesBlock() {
     try {
       await api.revokeInvite(revoke.id);
       setItems((xs) => xs?.map((x) => (x.id === revoke.id ? { ...x, revoked_at: new Date().toISOString(), status: 'revoked' as const } : x)) ?? xs);
-      toast({ text: `邀请码 ${revoke.code} 已作废` });
+      toast({ text: t('settings.invites.revoked', { code: revoke.code }) });
       setRevoke(null);
     } catch (e) {
-      setRevokeError('作废失败：' + errorMessage(e));
+      setRevokeError(t('settings.invites.revokeFailed', { error: errorMessage(e) }));
     } finally {
       setBusy(false);
     }
@@ -193,33 +202,33 @@ function InvitesBlock() {
     <section className="settings-section" aria-labelledby="inv-h">
       <SectionHead
         id="inv-h"
-        title="邀请码"
+        title={t('settings.invites.title')}
         actions={
           <button className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus size={15} aria-hidden />
-            生成邀请码
+            {t('settings.invites.create')}
           </button>
         }
       >
-        把邀请链接发给对方，打开后会自动填好邀请码。
+        {t('settings.invites.desc')}
       </SectionHead>
       {error ? (
-        <LoadError what="邀请码" error={error} retry={load} />
+        <LoadError title={t('settings.invites.loadFailed')} error={error} retry={load} />
       ) : !items ? (
         <Skeleton />
       ) : items.length === 0 ? (
         <div className="panel-empty">
-          <EmptyState compact icon={<Ticket size={22} />} title="还没有邀请码" desc="生成一个，把链接发给要邀请的人。">
+          <EmptyState compact icon={<Ticket size={22} />} title={t('settings.invites.emptyTitle')} desc={t('settings.invites.emptyDesc')}>
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
               <Plus size={15} aria-hidden />
-              生成邀请码
+              {t('settings.invites.create')}
             </button>
           </EmptyState>
         </div>
       ) : (
         <>
           {shown.length === 0 ? (
-            <p className="muted panel-note">没有有效的邀请码。</p>
+            <p className="muted panel-note">{t('settings.invites.noneActive')}</p>
           ) : (
             <ul className="data-list">
               {shown.map((i) => {
@@ -233,31 +242,31 @@ function InvitesBlock() {
                         {i.note && <span className="data-note">{i.note}</span>}
                       </p>
                       <p className="data-meta">
-                        <span className="num">
-                          已用 {i.used_count}/{i.max_uses}
+                        <span className="num">{t('settings.invites.usedCount', { used: i.used_count, max: i.max_uses })}</span>
+                        <span title={fullTime(i.expires_at)}>
+                          {st === 'expired' ? t('settings.invites.expiredAt', { time: relTime(i.expires_at) }) : t('settings.invites.validUntil', { date: fmtDate(i.expires_at) })}
                         </span>
-                        <span title={fullTime(i.expires_at)}>{st === 'expired' ? `${relTime(i.expires_at)}过期` : `${fullTime(i.expires_at).slice(0, 10)} 前有效`}</span>
-                        <span>创建于 {relTime(i.created_at)}</span>
+                        <span>{t('settings.createdAt', { time: relTime(i.created_at) })}</span>
                       </p>
                       {!!i.used_by?.length && (
                         <details className="used-by">
-                          <summary>新注册的账号（{i.used_by.length}）</summary>
+                          <summary>{t('settings.invites.usedBy', { count: i.used_by.length })}</summary>
                           <ul>
                             {i.used_by.map((u) => (
                               <li key={u.email + u.at}>
                                 <span>{u.email}</span>
-                                <span className="muted">{relTime(u.at)}注册</span>
+                                <span className="muted">{t('settings.invites.signedUpAt', { time: relTime(u.at) })}</span>
                               </li>
                             ))}
                           </ul>
-                          {i.used_count > i.used_by.length && <p className="hint">另有 {i.used_count - i.used_by.length} 次用已注册的邮箱提交，没有新建账号，也计入使用次数。</p>}
+                          {i.used_count > i.used_by.length && <p className="hint">{t('settings.invites.usedByExisting', { count: i.used_count - i.used_by.length })}</p>}
                         </details>
                       )}
                     </div>
                     {st === 'active' && (
                       <div className="data-actions">
-                        <CopyButton text={inviteLink(i)} className="btn btn-small" label="复制邀请链接" copiedLabel="链接已复制" />
-                        <button className="icon-btn icon-btn-sm" title="作废" aria-label={`作废邀请码 ${i.code}`} onClick={() => setRevoke(i)}>
+                        <CopyButton text={inviteLink(i)} className="btn btn-small" label={t('settings.invites.copyLink')} copiedLabel={t('settings.invites.linkCopied')} />
+                        <button className="icon-btn icon-btn-sm" title={t('settings.invites.revoke')} aria-label={t('settings.invites.revokeLabel', { code: i.code })} onClick={() => setRevoke(i)}>
                           <Ban size={15} />
                         </button>
                       </div>
@@ -269,7 +278,7 @@ function InvitesBlock() {
           )}
           {inactive.length > 0 && (
             <button className="text-link list-toggle" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
-              {showAll ? '只看有效的' : `显示已用完、过期和作废的（${inactive.length}）`}
+              {showAll ? t('settings.invites.showActive') : t('settings.invites.showInactive', { count: inactive.length })}
             </button>
           )}
         </>
@@ -283,9 +292,9 @@ function InvitesBlock() {
       />
       <ConfirmDialog
         open={!!revoke}
-        title="作废邀请码？"
-        message={revoke ? `作废后，${revoke.code} 和它的邀请链接不能再用来注册。已经用它注册的账号不受影响。` : ''}
-        confirmLabel="作废"
+        title={t('settings.invites.revokeTitle')}
+        message={revoke ? t('settings.invites.revokeMessage', { code: revoke.code }) : ''}
+        confirmLabel={t('settings.invites.revoke')}
         danger
         busy={busy}
         error={revokeError}
@@ -328,40 +337,47 @@ function CreateInviteDialog({ open, onClose, onCreated }: { open: boolean; onClo
       setCreated(inv);
       onCreated(inv);
     } catch (e) {
-      setError('生成失败：' + errorMessage(e));
+      setError(t('settings.invites.createFailed', { error: errorMessage(e) }));
     } finally {
       setBusy(false);
     }
   };
   if (created)
     return (
-      <Dialog open={open} title="邀请码已生成" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>完成</button>}>
-        <p className="dialog-message">
-          可以使用 {created.max_uses} 次，{fullTime(created.expires_at).slice(0, 10)} 前有效。把链接发给对方，打开后会自动填好邀请码。
-        </p>
+      <Dialog
+        open={open}
+        title={t('settings.invites.createdTitle')}
+        onClose={onClose}
+        footer={
+          <button className="btn btn-primary" onClick={onClose}>
+            {t('settings.done')}
+          </button>
+        }
+      >
+        <p className="dialog-message">{t('settings.invites.createdMessage', { count: created.max_uses, date: fmtDate(created.expires_at) })}</p>
         <div className="token-reveal">
           <code className="token-value invite-big">{created.code}</code>
-          <CopyButton text={created.code} className="btn" label="复制邀请码" />
+          <CopyButton text={created.code} className="btn" label={t('settings.invites.copyCode')} />
         </div>
         <div className="token-reveal">
           <code className="token-value">{inviteLink(created)}</code>
-          <CopyButton text={inviteLink(created)} className="btn btn-primary" label="复制邀请链接" copiedLabel="链接已复制" />
+          <CopyButton text={inviteLink(created)} className="btn btn-primary" label={t('settings.invites.copyLink')} copiedLabel={t('settings.invites.linkCopied')} />
         </div>
       </Dialog>
     );
   return (
     <Dialog
       open={open}
-      title="生成邀请码"
+      title={t('settings.invites.create')}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" type="submit" form="invite-form" disabled={usesBad || daysBad} aria-disabled={busy}>
             {busy && <span className="spinner spinner-xs" aria-hidden />}
-            生成
+            {t('settings.invites.generate')}
           </button>
         </>
       }
@@ -382,25 +398,25 @@ function CreateInviteDialog({ open, onClose, onCreated }: { open: boolean; onClo
         )}
         <div className="field-pair">
           <div className={`field ${usesBad ? 'has-error' : ''}`}>
-            <label htmlFor="inv-uses">可用次数</label>
+            <label htmlFor="inv-uses">{t('settings.invites.maxUses')}</label>
             <input id="inv-uses" className="input num" type="number" inputMode="numeric" min={1} max={100} value={uses} onChange={(e) => setUses(e.target.value)} aria-describedby="inv-uses-h" aria-invalid={usesBad || undefined} />
             <p id="inv-uses-h" className={usesBad ? 'field-error' : 'hint'}>
-              1–100 次
+              {t('settings.invites.maxUsesHint')}
             </p>
           </div>
           <div className={`field ${daysBad ? 'has-error' : ''}`}>
-            <label htmlFor="inv-days">有效天数</label>
+            <label htmlFor="inv-days">{t('settings.invites.days')}</label>
             <input id="inv-days" className="input num" type="number" inputMode="numeric" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} aria-describedby="inv-days-h" aria-invalid={daysBad || undefined} />
             <p id="inv-days-h" className={daysBad ? 'field-error' : 'hint'}>
-              1–90 天
+              {t('settings.invites.daysHint')}
             </p>
           </div>
         </div>
         <div className="field">
           <label htmlFor="inv-note">
-            备注 <span className="optional">可选</span>
+            {t('settings.invites.note')} <span className="optional">{t('settings.optional')}</span>
           </label>
-          <input id="inv-note" className="input" value={note} maxLength={60} placeholder="例如：组里同学" onChange={(e) => setNote(e.target.value)} />
+          <input id="inv-note" className="input" value={note} maxLength={60} placeholder={t('settings.invites.notePlaceholder')} onChange={(e) => setNote(e.target.value)} />
         </div>
       </form>
     </Dialog>
@@ -408,7 +424,17 @@ function CreateInviteDialog({ open, onClose, onCreated }: { open: boolean; onClo
 }
 
 // ---------------- 用户 ----------------
-type UserAction = { user: AdminUser; patch: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean }; title: string; message: string; confirm: string; danger?: boolean };
+type UserAction = {
+  user: AdminUser;
+  patch: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean };
+  title: string;
+  message: string;
+  /** 确认按钮文字 */
+  button: string;
+  /** 成功后的提示（整句，含邮箱） */
+  done: string;
+  danger?: boolean;
+};
 
 function UsersBlock() {
   const toast = useToast();
@@ -433,7 +459,7 @@ function UsersBlock() {
     try {
       const u = await api.patchUser(action.user.id, action.patch);
       setItems((xs) => xs?.map((x) => (x.id === u.id ? { ...x, ...u } : x)) ?? xs);
-      toast({ text: `${action.confirm}：${action.user.email}` });
+      toast({ text: action.done });
       setAction(null);
     } catch (e) {
       setActionError(errorMessage(e));
@@ -444,34 +470,66 @@ function UsersBlock() {
 
   return (
     <section className="settings-section" aria-labelledby="users-h">
-      <SectionHead id="users-h" title="用户">
-        停用后对方立即退出登录、不能再登录，数据保留；可以随时重新启用。
+      <SectionHead id="users-h" title={t('settings.users.title')}>
+        {t('settings.users.desc')}
       </SectionHead>
       {error ? (
-        <LoadError what="用户列表" error={error} retry={load} />
+        <LoadError title={t('settings.users.loadFailed')} error={error} retry={load} />
       ) : !items ? (
         <Skeleton />
       ) : items.length === 0 ? (
         <div className="panel-empty">
-          <EmptyState compact icon={<Users size={22} />} title="还没有其他用户" desc="生成邀请码，邀请别人注册。" />
+          <EmptyState compact icon={<Users size={22} />} title={t('settings.users.emptyTitle')} desc={t('settings.users.emptyDesc')} />
         </div>
       ) : (
         <ul className="data-list">
           {items.map((u) => {
             const self = u.id === me?.id;
             const lastAdmin = u.role === 'admin' && u.status === 'active' && admins <= 1;
+            const email = u.email;
             const menu = [
               u.role === 'admin'
-                ? { label: '取消管理员', icon: <ShieldOff size={16} />, disabled: lastAdmin, run: () => setAction({ user: u, patch: { role: 'member' }, title: '取消管理员？', message: `${u.email} 将变为普通成员，下次登录后不再看到「管理」。`, confirm: '已取消管理员' }) }
-                : { label: '设为管理员', icon: <Shield size={16} />, disabled: u.status !== 'active', run: () => setAction({ user: u, patch: { role: 'admin' }, title: '设为管理员？', message: `${u.email} 将能管理邀请码、用户、注册方式和站点外观。对方重新登录后生效。`, confirm: '已设为管理员' }) },
+                ? {
+                    label: t('settings.users.demote'),
+                    icon: <ShieldOff size={16} />,
+                    disabled: lastAdmin,
+                    run: () =>
+                      setAction({ user: u, patch: { role: 'member' }, title: t('settings.users.demoteTitle'), message: t('settings.users.demoteMessage', { email }), button: t('settings.users.demote'), done: t('settings.users.demoteDone', { email }) }),
+                  }
+                : {
+                    label: t('settings.users.promote'),
+                    icon: <Shield size={16} />,
+                    disabled: u.status !== 'active',
+                    run: () =>
+                      setAction({ user: u, patch: { role: 'admin' }, title: t('settings.users.promoteTitle'), message: t('settings.users.promoteMessage', { email }), button: t('settings.users.promote'), done: t('settings.users.promoteDone', { email }) }),
+                  },
               ...(!(u.email_verified ?? !!u.email_verified_at)
-                ? [{ label: '标记邮箱已验证', icon: <MailCheck size={16} />, run: () => setAction({ user: u, patch: { email_verified: true }, title: '标记邮箱已验证？', message: `确认 ${u.email} 确实属于对方后再标记。标记后对方可以直接登录。`, confirm: '已标记为已验证' }) }]
+                ? [
+                    {
+                      label: t('settings.users.verify'),
+                      icon: <MailCheck size={16} />,
+                      run: () =>
+                        setAction({ user: u, patch: { email_verified: true }, title: t('settings.users.verifyTitle'), message: t('settings.users.verifyMessage', { email }), button: t('settings.users.verify'), done: t('settings.users.verifyDone', { email }) }),
+                    },
+                  ]
                 : []),
-              { label: '调整图片空间', icon: <HardDrive size={16} />, run: () => setQuotaFor({ user: u, kind: 'images' }) },
-              { label: '调整文件空间', icon: <FolderOpen size={16} />, run: () => setQuotaFor({ user: u, kind: 'files' }) },
+              { label: t('settings.users.imageQuota'), icon: <HardDrive size={16} />, run: () => setQuotaFor({ user: u, kind: 'images' }) },
+              { label: t('settings.users.fileQuota'), icon: <FolderOpen size={16} />, run: () => setQuotaFor({ user: u, kind: 'files' }) },
               u.status === 'active'
-                ? { label: '停用账号', icon: <UserX size={16} />, danger: true, disabled: self || lastAdmin, run: () => setAction({ user: u, patch: { status: 'disabled' }, title: '停用账号？', message: `${u.email} 会立即退出所有设备、不能再登录。笔记数据保留，可以随时重新启用。`, confirm: '已停用', danger: true }) }
-                : { label: '重新启用', icon: <UserCheck size={16} />, run: () => setAction({ user: u, patch: { status: 'active' }, title: '重新启用账号？', message: `${u.email} 可以重新登录。`, confirm: '已启用' }) },
+                ? {
+                    label: t('settings.users.disable'),
+                    icon: <UserX size={16} />,
+                    danger: true,
+                    disabled: self || lastAdmin,
+                    run: () =>
+                      setAction({ user: u, patch: { status: 'disabled' }, title: t('settings.users.disableTitle'), message: t('settings.users.disableMessage', { email }), button: t('settings.users.disable'), done: t('settings.users.disableDone', { email }), danger: true }),
+                  }
+                : {
+                    label: t('settings.users.enable'),
+                    icon: <UserCheck size={16} />,
+                    run: () =>
+                      setAction({ user: u, patch: { status: 'active' }, title: t('settings.users.enableTitle'), message: t('settings.users.enableMessage', { email }), button: t('settings.users.enable'), done: t('settings.users.enableDone', { email }) }),
+                  },
             ];
             return (
               <li key={u.id} className={`data-row ${u.status === 'disabled' ? 'is-dim' : ''}`}>
@@ -481,30 +539,28 @@ function UsersBlock() {
                 <div className="data-main">
                   <p className="data-title">
                     <span className="user-row-name">{displayName(u)}</span>
-                    {self && <span className="chip chip-sm">我</span>}
-                    {u.role === 'admin' && <span className="chip chip-sm chip-accent">管理员</span>}
-                    {u.status === 'disabled' && <span className="chip chip-sm chip-danger">已停用</span>}
-                    {!(u.email_verified ?? !!u.email_verified_at) && <span className="chip chip-sm chip-warn">未验证邮箱</span>}
+                    {self && <span className="chip chip-sm">{t('settings.users.me')}</span>}
+                    {u.role === 'admin' && <span className="chip chip-sm chip-accent">{t('settings.role.admin')}</span>}
+                    {u.status === 'disabled' && <span className="chip chip-sm chip-danger">{t('settings.users.disabled')}</span>}
+                    {!(u.email_verified ?? !!u.email_verified_at) && <span className="chip chip-sm chip-warn">{t('settings.users.unverified')}</span>}
                   </p>
                   <p className="data-meta">
                     <span className="data-mail">{u.email}</span>
-                    <span>{u.last_login_at ? `最近登录 ${relTime(u.last_login_at)}` : '还没登录过'}</span>
-                    <span className="hide-xs">注册于 {fullTime(u.created_at).slice(0, 10)}</span>
+                    <span>{u.last_login_at ? t('settings.users.lastLogin', { time: relTime(u.last_login_at) }) : t('settings.users.neverLoggedIn')}</span>
+                    <span className="hide-xs">{t('settings.users.joined', { date: fmtDate(u.created_at) })}</span>
                     {u.storage && (
                       <span className={u.storage.used_bytes >= u.storage.quota_bytes * 0.95 ? 'text-danger' : undefined}>
-                        图片 {formatBytes(u.storage.used_bytes)} / {formatBytes(u.storage.quota_bytes)}
-                        {u.storage.custom ? '（单独设置）' : ''}
+                        {t(u.storage.custom ? 'settings.users.imagesUsageCustom' : 'settings.users.imagesUsage', { used: fmtBytes(u.storage.used_bytes), total: fmtBytes(u.storage.quota_bytes) })}
                       </span>
                     )}
                     {u.files_storage && (
                       <span className={u.files_storage.used_bytes >= u.files_storage.quota_bytes * 0.95 ? 'text-danger' : undefined}>
-                        文件 {formatBytes(u.files_storage.used_bytes)} / {formatBytes(u.files_storage.quota_bytes)}
-                        {u.files_storage.custom ? '（单独设置）' : ''}
+                        {t(u.files_storage.custom ? 'settings.users.filesUsageCustom' : 'settings.users.filesUsage', { used: fmtBytes(u.files_storage.used_bytes), total: fmtBytes(u.files_storage.quota_bytes) })}
                       </span>
                     )}
                   </p>
                 </div>
-                <Menu label={`${u.email} 的操作`} items={menu} />
+                <Menu label={t('settings.users.actionsLabel', { email: u.email })} items={menu} />
               </li>
             );
           })}
@@ -516,7 +572,7 @@ function UsersBlock() {
         onClose={() => setQuotaFor(null)}
         onSaved={(u) => {
           setItems((xs) => xs?.map((x) => (x.id === u.id ? { ...x, ...u } : x)) ?? xs);
-          toast({ text: `已调整${quotaFor?.kind === 'files' ? '文件' : '图片'}空间：${u.email}` });
+          toast({ text: t(quotaFor?.kind === 'files' ? 'settings.quota.filesSaved' : 'settings.quota.imagesSaved', { email: u.email }) });
           setQuotaFor(null);
         }}
       />
@@ -524,7 +580,7 @@ function UsersBlock() {
         open={!!action}
         title={action?.title ?? ''}
         message={action?.message ?? ''}
-        confirmLabel={action?.title.replace(/？$/, '') ?? ''}
+        confirmLabel={action?.button ?? ''}
         danger={action?.danger}
         busy={busy}
         error={actionError}
@@ -555,7 +611,7 @@ function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null;
   const save = async (reset: boolean) => {
     if (!user || busy) return;
     const n = Number(gb);
-    if (!reset && !(n >= 0.1 && n <= max)) return setErr(`请输入 0.1 到 ${max} 之间的数字（单位 GB）`);
+    if (!reset && !(n >= 0.1 && n <= max)) return setErr(t('settings.quota.range', { max }));
     setBusy(true);
     setErr(null);
     try {
@@ -570,20 +626,20 @@ function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null;
   return (
     <Dialog
       open={!!user}
-      title={kind === 'files' ? '调整文件空间' : '调整图片空间'}
+      title={kind === 'files' ? t('settings.users.fileQuota') : t('settings.users.imageQuota')}
       onClose={onClose}
       footer={
         <>
           {storage?.custom && (
             <button className="btn btn-ghost push-right" onClick={() => void save(true)} disabled={busy}>
-              恢复默认
+              {t('settings.quota.reset')}
             </button>
           )}
           <button className="btn" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" onClick={() => void save(false)} disabled={busy}>
-            {busy ? '保存中…' : '保存'}
+            {busy ? t('common.saving') : t('common.save')}
           </button>
         </>
       }
@@ -601,7 +657,7 @@ function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null;
         }}
       >
         <label className="field-label" htmlFor="quota-gb">
-          上限（GB）
+          {t('settings.quota.limit')}
         </label>
         <input
           id="quota-gb"
@@ -617,7 +673,7 @@ function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null;
           autoFocus
         />
         <p className="hint" id="quota-hint">
-          {kind === 'files' ? '调小不会删除已有文件，只是超出后不能再上传或转存。' : '调小不会删除已有图片，只是超出后不能再上传。'}
+          {kind === 'files' ? t('settings.quota.filesHint') : t('settings.quota.imagesHint')}
         </p>
         {err && (
           <p className="field-error" role="alert">

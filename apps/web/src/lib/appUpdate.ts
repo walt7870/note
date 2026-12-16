@@ -2,6 +2,7 @@
 // 旧壳没有这个插件时，所有函数都安全地什么也不做，界面退回「去下载」。
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { useSyncExternalStore } from 'react';
+import { t } from '../i18n';
 
 export interface AppUpdateInfo {
   shell_api: number;
@@ -53,7 +54,7 @@ export async function startAppUpdate() {
     const info = await AppUpdate.ready();
     if (info.pending_id) setPending(info.pending_id);
   } catch (e) {
-    console.warn('AppUpdate 不可用', e);
+    console.warn('AppUpdate unavailable', e);
   }
 }
 
@@ -73,7 +74,7 @@ export async function installApk(pkg: { file: string; sha256: string; version_co
 
 /** 界面版本的简短显示：构建日期 + git 短哈希。 */
 export function bundleLabel(id: string | null | undefined): string {
-  if (!id) return '未知';
+  if (!id) return t('update.bundle.unknown');
   const [at, sha] = id.split('-');
   const d = new Date(Number(at));
   if (Number.isNaN(d.getTime())) return id;

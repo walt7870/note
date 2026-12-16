@@ -1306,3 +1306,17 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .files-page .pane-head-actions { flex: 1; margin: 4px 0 0; }
   .files-page .pane-head-actions .btn { flex: 1; }
 }
+
+/* 语言切换：设置页用 .segmented；登录页等处用紧凑的文字链样式 */
+.lang-switch.is-compact { display: inline-flex; align-items: center; gap: 2px; color: var(--text-3); font-size: var(--fs-s); }
+.lang-switch.is-compact svg { margin-right: 4px; }
+.lang-switch.is-compact button { min-height: 32px; padding: 0 8px; border-radius: var(--r-m); color: var(--text-3); }
+.lang-switch.is-compact button:hover { color: var(--text); background: var(--hover); }
+.lang-switch.is-compact button.is-on { color: var(--text); font-weight: 500; }
+@media (max-width: 480px) {
+  .login-foot .lang-switch { flex-basis: 100%; justify-content: center; }
+  .login-foot .sep:has(+ .lang-switch) { display: none; }
+}
+@media (pointer: coarse) {
+  .lang-switch.is-compact button { min-height: 44px; }
+}

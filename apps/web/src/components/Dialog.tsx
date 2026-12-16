@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { t } from '../i18n';
 
 interface Props {
   open: boolean;
@@ -40,7 +41,7 @@ export function Dialog({ open, title, onClose, children, footer, wide, required 
           <header className="dialog-head">
             <h2 id={titleId}>{title}</h2>
             {!required && (
-              <button className="icon-btn icon-btn-sm" aria-label="关闭" onClick={onClose}>
+              <button className="icon-btn icon-btn-sm" aria-label={t('common.close')} onClick={onClose}>
                 <X size={17} />
               </button>
             )}
@@ -74,10 +75,10 @@ export function ConfirmDialog({ open, title, message, confirmLabel, danger, busy
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} disabled={busy} onClick={onConfirm}>
-            {busy ? '处理中…' : confirmLabel}
+            {busy ? t('shell.dialog.working') : confirmLabel}
           </button>
         </>
       }
@@ -127,10 +128,10 @@ export function PromptDialog({ open, title, label, initial = '', confirmLabel, p
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" disabled={busy} onClick={submit}>
-            {busy ? '处理中…' : confirmLabel}
+            {busy ? t('shell.dialog.working') : confirmLabel}
           </button>
         </>
       }

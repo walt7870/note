@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ChevronRight, Folder } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { FileList } from '../api/types';
+import { t } from '../i18n';
 import { ListSkeleton } from './Split';
 
 export interface FolderListing {
@@ -33,7 +34,7 @@ export function useFolderListing(at: string | null, enabled: boolean): FolderLis
     };
   }, [at, enabled, tick]);
   const ready = !!list && (list.folder ?? null) === at;
-  const destName = ready && list.path.length ? list.path[list.path.length - 1].name : '全部文件';
+  const destName = ready && list.path.length ? list.path[list.path.length - 1].name : t('files.all');
   return { list, err, ready, destName, reload: () => setTick((t) => t + 1) };
 }
 
@@ -43,9 +44,9 @@ export function FolderBrowser({ at, onAt, listing, exclude }: { at: string | nul
   const folders = useMemo(() => list?.items.filter((f) => f.kind === 'folder' && f.id !== exclude) ?? [], [list, exclude]);
   return (
     <>
-      <nav className="fcrumbs fcrumbs-sm" aria-label="目标位置">
+      <nav className="fcrumbs fcrumbs-sm" aria-label={t('files.browser.label')}>
         <button type="button" className={`fcrumb ${at === null ? 'is-on' : ''}`} onClick={() => onAt(null)}>
-          全部文件
+          {t('files.all')}
         </button>
         {list?.path.map((p) => (
           <span key={p.id} className="fcrumb-wrap">
@@ -57,7 +58,7 @@ export function FolderBrowser({ at, onAt, listing, exclude }: { at: string | nul
         ))}
       </nav>
       {!list && !err && <ListSkeleton rows={3} />}
-      {list && folders.length === 0 && <p className="muted move-empty">这里没有子文件夹</p>}
+      {list && folders.length === 0 && <p className="muted move-empty">{t('files.browser.noSubfolders')}</p>}
       {folders.length > 0 && (
         <ul className="move-folders">
           {folders.map((f) => (
@@ -76,7 +77,7 @@ export function FolderBrowser({ at, onAt, listing, exclude }: { at: string | nul
           <AlertCircle size={15} aria-hidden />
           {err}
           <button type="button" className="btn btn-sm" onClick={listing.reload}>
-            重试
+            {t('common.retry')}
           </button>
         </p>
       )}

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { editorExtensions } from './editorExtensions';
 import { PromptDialog } from './Dialog';
+import { t } from '../i18n';
 
 interface Props {
   initialMarkdown: string;
@@ -66,7 +67,7 @@ export function Editor({ initialMarkdown, editable, onUserChange, onReady, onUpl
         ed.chain().focus().setImage({ src: url, alt: f.name }).run();
       }
     } catch (e) {
-      onUploadError?.((e as Error).message || '图片上传失败');
+      onUploadError?.((e as Error).message || t('editor.uploadFailed'));
     } finally {
       setUploading(false);
     }
@@ -80,7 +81,7 @@ export function Editor({ initialMarkdown, editable, onUserChange, onReady, onUpl
     immediatelyRender: true,
     shouldRerenderOnTransaction: false,
     editorProps: {
-      attributes: { class: 'prose editor-surface', 'aria-label': '正文', spellcheck: 'false' },
+      attributes: { class: 'prose editor-surface', 'aria-label': t('editor.bodyAria'), spellcheck: 'false' },
       handlePaste: (_view, event) => {
         const files = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
         if (!files.length || !uploadRef.current || !editorRef.current) return false;
@@ -141,71 +142,71 @@ export function Editor({ initialMarkdown, editable, onUserChange, onReady, onUpl
   if (!editor) return null;
   const c = () => editor.chain().focus();
   const tools: { key: string; label: string; icon: React.ReactNode; on?: boolean; run: () => void; sep?: boolean }[] = [
-    { key: 'h1', label: '一级标题', icon: <Heading1 size={17} />, on: active?.h1, run: () => c().toggleHeading({ level: 1 }).run() },
-    { key: 'h2', label: '二级标题', icon: <Heading2 size={17} />, on: active?.h2, run: () => c().toggleHeading({ level: 2 }).run() },
-    { key: 'h3', label: '三级标题', icon: <Heading3 size={17} />, on: active?.h3, run: () => c().toggleHeading({ level: 3 }).run() },
-    { key: 'b', sep: true, label: '加粗', icon: <Bold size={17} />, on: active?.bold, run: () => c().toggleBold().run() },
-    { key: 'i', label: '斜体', icon: <Italic size={17} />, on: active?.italic, run: () => c().toggleItalic().run() },
-    { key: 's', label: '删除线', icon: <Strikethrough size={17} />, on: active?.strike, run: () => c().toggleStrike().run() },
-    { key: 'code', label: '行内代码', icon: <Code size={17} />, on: active?.code, run: () => c().toggleCode().run() },
-    { key: 'ul', sep: true, label: '无序列表', icon: <List size={17} />, on: active?.bullet, run: () => c().toggleBulletList().run() },
-    { key: 'ol', label: '有序列表', icon: <ListOrdered size={17} />, on: active?.ordered, run: () => c().toggleOrderedList().run() },
-    { key: 'task', label: '任务列表', icon: <ListTodo size={17} />, on: active?.task, run: () => c().toggleTaskList().run() },
-    { key: 'quote', label: '引用', icon: <Quote size={17} />, on: active?.quote, run: () => c().toggleBlockquote().run() },
-    { key: 'cb', label: '代码块', icon: <SquareCode size={17} />, on: active?.codeBlock, run: () => c().toggleCodeBlock().run() },
+    { key: 'h1', label: t('editor.tool.h1'), icon: <Heading1 size={17} />, on: active?.h1, run: () => c().toggleHeading({ level: 1 }).run() },
+    { key: 'h2', label: t('editor.tool.h2'), icon: <Heading2 size={17} />, on: active?.h2, run: () => c().toggleHeading({ level: 2 }).run() },
+    { key: 'h3', label: t('editor.tool.h3'), icon: <Heading3 size={17} />, on: active?.h3, run: () => c().toggleHeading({ level: 3 }).run() },
+    { key: 'b', sep: true, label: t('editor.tool.bold'), icon: <Bold size={17} />, on: active?.bold, run: () => c().toggleBold().run() },
+    { key: 'i', label: t('editor.tool.italic'), icon: <Italic size={17} />, on: active?.italic, run: () => c().toggleItalic().run() },
+    { key: 's', label: t('editor.tool.strike'), icon: <Strikethrough size={17} />, on: active?.strike, run: () => c().toggleStrike().run() },
+    { key: 'code', label: t('editor.tool.code'), icon: <Code size={17} />, on: active?.code, run: () => c().toggleCode().run() },
+    { key: 'ul', sep: true, label: t('editor.tool.bulletList'), icon: <List size={17} />, on: active?.bullet, run: () => c().toggleBulletList().run() },
+    { key: 'ol', label: t('editor.tool.orderedList'), icon: <ListOrdered size={17} />, on: active?.ordered, run: () => c().toggleOrderedList().run() },
+    { key: 'task', label: t('editor.tool.taskList'), icon: <ListTodo size={17} />, on: active?.task, run: () => c().toggleTaskList().run() },
+    { key: 'quote', label: t('editor.tool.quote'), icon: <Quote size={17} />, on: active?.quote, run: () => c().toggleBlockquote().run() },
+    { key: 'cb', label: t('editor.tool.codeBlock'), icon: <SquareCode size={17} />, on: active?.codeBlock, run: () => c().toggleCodeBlock().run() },
     {
       key: 'link',
       sep: true,
-      label: active?.link ? '移除链接' : '插入链接',
+      label: active?.link ? t('editor.tool.unlink') : t('editor.tool.link'),
       icon: active?.link ? <Unlink size={17} /> : <Link2 size={17} />,
       on: active?.link,
       run: () => (active?.link ? c().extendMarkRange('link').unsetLink().run() : setLinkOpen(true)),
     },
     {
       key: 'table',
-      label: '插入表格',
+      label: t('editor.tool.table'),
       icon: <Table2 size={17} />,
       on: active?.table,
       run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
   ];
   if (onUploadImage) {
-    tools.push({ key: 'img', label: uploading ? '图片上传中' : '插入图片', icon: <ImagePlus size={17} />, run: () => fileRef.current?.click() });
+    tools.push({ key: 'img', label: uploading ? t('editor.tool.imageUploading') : t('editor.tool.image'), icon: <ImagePlus size={17} />, run: () => fileRef.current?.click() });
   }
 
   const toolbar = editable && (
-    <div className="editor-toolbar" role="toolbar" aria-label="格式">
-      {tools.map((t) => (
-        <Fragment key={t.key}>
-          {t.sep && <span className="tool-sep" aria-hidden />}
+    <div className="editor-toolbar" role="toolbar" aria-label={t('editor.toolbarAria')}>
+      {tools.map((tool) => (
+        <Fragment key={tool.key}>
+          {tool.sep && <span className="tool-sep" aria-hidden />}
           <button
             type="button"
-            className={`icon-btn tool-btn ${t.on ? 'is-on' : ''}`}
-            aria-label={t.label}
-            aria-pressed={t.on ?? undefined}
-            title={t.label}
-            disabled={t.key === 'img' && uploading}
+            className={`icon-btn tool-btn ${tool.on ? 'is-on' : ''}`}
+            aria-label={tool.label}
+            aria-pressed={tool.on ?? undefined}
+            title={tool.label}
+            disabled={tool.key === 'img' && uploading}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={t.run}
+            onClick={tool.run}
           >
-            {t.icon}
+            {tool.icon}
           </button>
         </Fragment>
       ))}
       {active?.table && (
         <span className="toolbar-group">
           <span className="tool-sep" aria-hidden />
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().addRowAfter().run()}>加行</button>
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().addColumnAfter().run()}>加列</button>
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteRow().run()}>删行</button>
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteColumn().run()}>删列</button>
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteTable().run()}>删表格</button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().addRowAfter().run()}>{t('editor.table.addRow')}</button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().addColumnAfter().run()}>{t('editor.table.addColumn')}</button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteRow().run()}>{t('editor.table.deleteRow')}</button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteColumn().run()}>{t('editor.table.deleteColumn')}</button>
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => c().deleteTable().run()}>{t('editor.table.delete')}</button>
         </span>
       )}
       {uploading && (
         <span className="toolbar-note" role="status">
           <span className="spinner" aria-hidden />
-          图片上传中…
+          {t('editor.uploading')}
         </span>
       )}
       <input
@@ -229,11 +230,11 @@ export function Editor({ initialMarkdown, editable, onUserChange, onReady, onUpl
       <EditorContent editor={editor} />
       <PromptDialog
         open={linkOpen}
-        title="插入链接"
-        label="链接地址"
+        title={t('editor.link.title')}
+        label={t('editor.link.label')}
         placeholder="https://"
         initial=""
-        confirmLabel="确定"
+        confirmLabel={t('common.ok')}
         onClose={() => setLinkOpen(false)}
         onSubmit={(v) => {
           setLinkOpen(false);

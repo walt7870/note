@@ -1,5 +1,6 @@
 import { ArrowUpCircle, BookOpen, ChevronRight, FolderOpen, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
 import { Menu } from '../components/Menu';
+import { t } from '../i18n';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
 import { refreshSpaces, useData } from '../lib/data';
 import { href, navigate } from '../lib/router';
@@ -15,25 +16,25 @@ export function SpacesPage() {
   return (
     <div className="single-page">
       <div className="page-wrap">
-        <PaneHeader title="知识库" sub={spaces ? `${spaces.length} 个知识库` : undefined}>
+        <PaneHeader title={t('space.list.title')} sub={spaces ? t('space.list.count', { count: spaces.length }) : undefined}>
           <Menu
             className="show-compact avatar-menu"
-            label={user ? `账号与设置：${displayName(user)}` : '账号与设置'}
+            label={user ? t('space.accountOf', { name: displayName(user) }) : t('space.account')}
             trigger={
               <span className="avatar" aria-hidden>
                 {initialOf(user)}
               </span>
             }
             items={[
-              { label: '账号与设置', icon: <Settings size={16} />, run: () => navigate('/settings/account') },
+              { label: t('space.account'), icon: <Settings size={16} />, run: () => navigate('/settings/account') },
               inShell()
-                ? { label: '检查更新', icon: <ArrowUpCircle size={16} />, run: () => navigate('/settings/clients') }
-                : { label: '下载客户端', icon: <Smartphone size={16} />, run: () => navigate('/settings/clients') },
+                ? { label: t('space.checkUpdates'), icon: <ArrowUpCircle size={16} />, run: () => navigate('/settings/clients') }
+                : { label: t('space.getApps'), icon: <Smartphone size={16} />, run: () => navigate('/settings/clients') },
             ]}
           />
           <button className="btn btn-primary" onClick={actions.create}>
             <Plus size={15} aria-hidden />
-            新建知识库
+            {t('space.new')}
           </button>
         </PaneHeader>
         {!spaces || spaces.length === 0 ? (
@@ -42,10 +43,10 @@ export function SpacesPage() {
             onRetry={() => void refreshSpaces()}
             loading={!spaces && !error}
             empty={
-              <EmptyState icon={<BookOpen size={26} />} title="还没有知识库" desc="按主题建几个知识库，再把收件箱里的内容归进去。">
+              <EmptyState icon={<BookOpen size={26} />} title={t('space.empty.title')} desc={t('space.empty.desc')}>
                 <button className="btn btn-primary" onClick={actions.create}>
                   <Plus size={15} aria-hidden />
-                  新建知识库
+                  {t('space.new')}
                 </button>
               </EmptyState>
             }
@@ -61,16 +62,16 @@ export function SpacesPage() {
                   <span className="card-main">
                     <span className="card-title">{s.name}</span>
                     <span className="card-sub">
-                      {s.note_count} 篇{s.description ? `，${s.description}` : ''}
+                      {s.description ? t('space.noteCountDesc', { count: s.note_count, desc: s.description }) : t('space.noteCount', { count: s.note_count })}
                     </span>
                   </span>
                   <ChevronRight size={16} aria-hidden className="card-chev" />
                 </a>
                 <Menu
-                  label={`「${s.name}」的操作`}
+                  label={t('space.actionsOf', { name: s.name })}
                   items={[
-                    { label: '改名', icon: <Pencil size={16} />, run: () => actions.rename(s) },
-                    { label: '删除知识库', icon: <Trash2 size={16} />, danger: true, run: () => actions.remove(s) },
+                    { label: t('space.renameShort'), icon: <Pencil size={16} />, run: () => actions.rename(s) },
+                    { label: t('space.delete'), icon: <Trash2 size={16} />, danger: true, run: () => actions.remove(s) },
                   ]}
                 />
               </li>
@@ -85,25 +86,25 @@ export function SpacesPage() {
                 <FolderOpen size={18} aria-hidden />
               </span>
               <span className="card-main">
-                <span className="card-title">文件</span>
-                <span className="card-sub">上传、转存和下载任意文件</span>
+                <span className="card-title">{t('space.filesCard.title')}</span>
+                <span className="card-sub">{t('space.filesCard.desc')}</span>
               </span>
               <ChevronRight size={16} aria-hidden className="card-chev" />
             </a>
           </li>
         </ul>
-        <h2 className="section-title">标签</h2>
+        <h2 className="section-title">{t('space.tags')}</h2>
         {tags && tags.length > 0 ? (
           <div className="tag-cloud">
-            {tags.map((t) => (
-              <a key={t.name} className="chip chip-link" href={href(`/tag/${encodeURIComponent(t.name)}`)}>
-                <span className="chip-text">#{t.name}</span>
-                <span className="n num">{t.count}</span>
+            {tags.map((tag) => (
+              <a key={tag.name} className="chip chip-link" href={href(`/tag/${encodeURIComponent(tag.name)}`)}>
+                <span className="chip-text">#{tag.name}</span>
+                <span className="n num">{tag.count}</span>
               </a>
             ))}
           </div>
         ) : (
-          <p className="muted">还没有标签。在笔记上添加标签后会出现在这里。</p>
+          <p className="muted">{t('space.noTags')}</p>
         )}
         {actions.dialogs}
       </div>

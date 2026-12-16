@@ -3,7 +3,9 @@ import { AlertCircle, BookOpen, ChevronRight, FileText, Hash, Inbox, Link2, Mail
 import { api, ApiError, errorMessage, NetworkError } from '../api/client';
 import { defaultBaseUrl, getBaseUrl, lastEmail, normalizeBaseUrl, saveSession } from '../lib/settings';
 import { refreshSiteTheme } from '../lib/theme';
-import { AuthShell, EMAIL_RE, PasswordInput, useAuthConfig, useCooldown } from './auth/AuthShell';
+import { AuthShell, EMAIL_RE, PasswordInput, customSiteName, useAuthConfig, useCooldown } from './auth/AuthShell';
+import { t } from '../i18n';
+import { rich } from '../i18n/rich';
 
 const isMobile = () => window.matchMedia('(max-width: 699px)').matches;
 
@@ -60,17 +62,17 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
     try {
       base = normalizeBaseUrl(server);
     } catch {
-      failServer('服务器地址格式不对，例如 https://www.niuwancheng.cn/note/api/v1');
+      failServer(t('auth.login.badServer'));
       return;
     }
     const mail = email.trim();
     if (!EMAIL_RE.test(mail)) {
-      setEmailError(mail ? '邮箱格式不正确，例如 name@example.com' : '请输入邮箱');
+      setEmailError(mail ? t('auth.emailInvalid') : t('auth.emailRequired'));
       emailRef.current?.focus();
       return;
     }
     if (!password) {
-      setError('请输入密码');
+      setError(t('auth.login.pwRequired'));
       pwRef.current?.focus();
       return;
     }
@@ -82,15 +84,15 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
       onLogin();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        setError('邮箱或密码不正确，请重新输入');
+        setError(t('auth.login.wrong'));
         requestAnimationFrame(() => pwRef.current?.select());
       } else if (e instanceof ApiError && e.code === 'email_not_verified') {
         setUnverified(mail);
         setResent('idle');
-      } else if (e instanceof ApiError && e.code === 'account_disabled') setError('这个账号已被管理员停用。如有疑问请联系管理员');
-      else if (e instanceof ApiError && e.status === 429) setError('尝试次数太多，请过几分钟再试');
-      else if (e instanceof ApiError && e.status === 404) failServer('这个地址上没有找到笔记服务，请检查服务器地址');
-      else if (e instanceof NetworkError) failServer('连不上这个服务器，请检查网络或服务器地址');
+      } else if (e instanceof ApiError && e.code === 'account_disabled') setError(t('auth.login.disabled'));
+      else if (e instanceof ApiError && e.status === 429) setError(t('auth.login.rateLimited'));
+      else if (e instanceof ApiError && e.status === 404) failServer(t('auth.login.noService'));
+      else if (e instanceof NetworkError) failServer(t('auth.login.unreachable'));
       else if (e instanceof ApiError && e.status < 500) setError(errorMessage(e));
       else failServer(errorMessage(e));
     } finally {
@@ -114,16 +116,19 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
 
   return (
     <AuthShell
-      title={config?.site_name || '笔记'}
-      sub="把刷到的、想到的、学到的，收进一个地方。"
+      title={customSiteName(config?.site_name) ?? t('app.name')}
+      sub={t('auth.login.sub')}
       backdrop={<LoginBackdrop />}
       foot={
         canRegister ? (
           <>
-            还没有账号？
-            <a className="text-link" href="#/register">
-              {config.registration === 'invite' ? '用邀请码注册' : '注册'}
-            </a>
+            {rich('auth.login.noAccount', {
+              link: (
+                <a className="text-link" href="#/register">
+                  {config.registration === 'invite' ? t('auth.login.signUpInvite') : t('auth.signUp')}
+                </a>
+              ),
+            })}
           </>
         ) : undefined
       }
@@ -139,31 +144,29 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
         {expired && (
           <p className="banner banner-warn" role="status">
             <AlertCircle size={16} aria-hidden />
-            <span className="banner-text">登录已过期，请重新登录。</span>
+            <span className="banner-text">{t('auth.login.expired')}</span>
           </p>
         )}
         {unverified && (
           <div className="banner banner-warn" role="alert">
             <MailWarning size={16} aria-hidden />
             <div className="banner-text">
-              <strong>邮箱还没有验证。</strong>
+              <strong>{t('auth.login.unverified')}</strong>
               {resent === 'sent' ? (
-                <span>
-                  验证邮件已重新发送到 <b className="mono-inline">{unverified}</b>，点开邮件里的链接后再登录。没收到可以看看垃圾邮件。
-                </span>
+                <span>{rich('auth.login.resent', { email: <b className="mono-inline">{unverified}</b> })}</span>
               ) : resent === 'error' ? (
-                <span>发送失败，请检查网络后重试。</span>
+                <span>{t('auth.sendFailed')}</span>
               ) : (
-                <span>请点开注册时收到的验证邮件里的链接。</span>
+                <span>{t('auth.login.openLink')}</span>
               )}
               <button type="button" className="link-btn banner-link" onClick={() => void resend()} disabled={resent === 'busy' || cooldown.left > 0}>
-                {resent === 'busy' ? '正在发送…' : cooldown.left ? `${cooldown.left} 秒后可再次发送` : resent === 'sent' ? '再发一次' : '重新发送验证邮件'}
+                {resent === 'busy' ? t('auth.sending') : cooldown.left ? t('auth.resendIn', { count: cooldown.left }) : resent === 'sent' ? t('auth.login.sendAgain') : t('auth.resendVerification')}
               </button>
             </div>
           </div>
         )}
         <div className={`field ${emailError ? 'has-error' : ''}`}>
-          <label htmlFor="login-email">邮箱</label>
+          <label htmlFor="login-email">{t('auth.email')}</label>
           <input
             id="login-email"
             ref={emailRef}
@@ -191,9 +194,9 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
         </div>
         <div className={`field ${error ? 'has-error' : ''}`}>
           <div className="label-row">
-            <label htmlFor="login-pw">密码</label>
+            <label htmlFor="login-pw">{t('auth.password')}</label>
             <a className="label-link" href="#/forgot">
-              忘记密码？
+              {t('auth.login.forgot')}
             </a>
           </div>
           <PasswordInput
@@ -218,26 +221,26 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
         </div>
         <button type="submit" className="btn btn-primary btn-block" aria-disabled={busy}>
           {busy && <span className="spinner" aria-hidden />}
-          <span>{busy ? '正在登录…' : '登录'}</span>
+          <span>{busy ? t('auth.login.signingIn') : t('auth.signIn')}</span>
           {!busy && (
             <span className="k" aria-hidden>
-              回车
+              {t('auth.login.enterKey')}
             </span>
           )}
         </button>
         {config?.sso_url && (
           <a className="btn btn-block sso-login" href={config.sso_url}>
-            使用统一账号登录
+            {t('auth.login.sso')}
           </a>
         )}
         <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.target as HTMLDetailsElement).open)}>
           <summary>
             <Server size={15} aria-hidden />
-            高级设置
+            {t('auth.login.advanced')}
             <ChevronRight size={15} className="chev" aria-hidden />
           </summary>
           <div className={`field ${serverError ? 'has-error' : ''}`}>
-            <label htmlFor="login-srv">服务器地址</label>
+            <label htmlFor="login-srv">{t('auth.login.server')}</label>
             <input
               id="login-srv"
               ref={srvRef}
@@ -270,10 +273,10 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
               </p>
             ) : (
               <p id="login-srv-hint" className="hint">
-                一般不用改，连接自建服务器时再填写。
+                {t('auth.login.serverHint')}
                 {server.replace(/\/+$/, '') !== defaultBaseUrl().replace(/\/+$/, '') && (
                   <button type="button" className="link-btn" onClick={() => setServer(defaultBaseUrl().replace(/\/+$/, ''))}>
-                    恢复默认地址
+                    {t('auth.login.resetServer')}
                   </button>
                 )}
               </p>
@@ -287,7 +290,7 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
 
 /** 登录页背景：淡化的产品界面局部（用主题变量画，随模板变化），纯装饰，读屏忽略。 */
 function LoginBackdrop() {
-  const rows = ['大模型推理优化的 7 个技巧', 'Zotero 论文阅读流', 'RAG 召回率排查清单', 'vLLM Block Manager', '从零实现 PagedAttention'];
+  const rows = [t('auth.backdrop.row1'), t('auth.backdrop.row2'), t('auth.backdrop.row3'), t('auth.backdrop.row4'), t('auth.backdrop.row5')];
   return (
     <div className="login-backdrop" aria-hidden inert>
       <div className="lb-window">
@@ -322,11 +325,11 @@ function LoginBackdrop() {
             <i className="lb-bar lb-strong" style={{ width: 64 }} />
             <i className="lb-bar" style={{ width: 96 }} />
           </div>
-          {rows.map((t, i) => (
-            <div className={`lb-row ${i === 1 ? 'is-on' : ''}`} key={t}>
+          {rows.map((row, i) => (
+            <div className={`lb-row ${i === 1 ? 'is-on' : ''}`} key={row}>
               <Link2 size={14} />
               <span>
-                <b>{t}</b>
+                <b>{row}</b>
                 <i className="lb-bar" style={{ width: 60 + ((i * 23) % 50) }} />
               </span>
             </div>
@@ -338,7 +341,7 @@ function LoginBackdrop() {
             <i className="lb-bar" style={{ width: 160 }} />
           </div>
           <div className="lb-article">
-            <b className="lb-title">KV Cache 学习笔记</b>
+            <b className="lb-title">{t('auth.backdrop.doc')}</b>
             {[100, 92, 97, 60].map((w, i) => (
               <i className="lb-line" key={i} style={{ width: `${w}%` }} />
             ))}

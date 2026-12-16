@@ -1,6 +1,6 @@
 // 侧栏共享数据：知识库与标签列表，修改后各页面调用 refresh。
 import { useSyncExternalStore } from 'react';
-import { api } from '../api/client';
+import { api, errorMessage } from '../api/client';
 import type { Space, TagCount } from '../api/types';
 
 interface State {
@@ -23,7 +23,7 @@ export async function refreshSpaces() {
   try {
     set({ spaces: await api.listSpaces(), error: null });
   } catch (e) {
-    set({ error: (e as Error).message });
+    set({ error: errorMessage(e) });
   }
 }
 export async function refreshTags() {

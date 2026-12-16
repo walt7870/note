@@ -17,6 +17,20 @@
       (function () {
         try {
           var d = document.documentElement;
+          // 界面语言（与 src/i18n/core.ts 同规则）：cookie nwc_lang > 本地设置 > 浏览器语言 > 中文
+          var lm = /(?:^|;\s*)nwc_lang=(zh|en)(?:;|$)/.exec(document.cookie);
+          var lg = (lm && lm[1]) || localStorage.getItem('note.lang');
+          if (lg !== 'zh' && lg !== 'en') {
+            lg = 'zh';
+            var nl = navigator.languages || [navigator.language];
+            for (var j = 0; j < nl.length; j++) {
+              var x = String(nl[j]).toLowerCase();
+              if (x === 'zh' || x.indexOf('zh-') === 0) break;
+              if (x === 'en' || x.indexOf('en-') === 0) { lg = 'en'; break; }
+            }
+          }
+          d.lang = lg === 'en' ? 'en' : 'zh-CN';
+          if (lg === 'en') document.title = 'Note';
           var m = localStorage.getItem('note.themeMode');
           if (m === 'light' || m === 'dark') d.setAttribute('data-theme', m);
           var css = localStorage.getItem('note.theme.css');

@@ -15,8 +15,8 @@ import { fullTime, relTime } from '../lib/format';
 import {
   cancelUpload, clearFinishedUploads, enqueueUploads, fileGroup, hostOf, onUploadDone, openFileUrl, retryUpload, useUploads, type UploadTask,
 } from '../lib/files';
-import { canShareFiles, cancelShare, shareCancelled, shareFile } from '../lib/fileShare';
-import { formatBytes } from '../lib/images';
+import { canShareFiles, cancelShare, shareCancelled, shareErrorMessage, shareFile } from '../lib/fileShare';
+import { fmtBytes, fmtNumber, t } from '../i18n';
 import { href, navigate, type Route } from '../lib/router';
 
 const ICONS: Record<ReturnType<typeof fileGroup>, ReactNode> = {
@@ -86,18 +86,18 @@ export function FilesPage({ route }: { route: Route }) {
   // 上传完成：刷新当前列表
   useEffect(() => onUploadDone(() => void load()), [load]);
 
-  const folderName = data?.path.length ? data.path[data.path.length - 1].name : '全部文件';
+  const folderName = data?.path.length ? data.path[data.path.length - 1].name : t('files.all');
   const upload = (files: File[]) => {
     if (!files.length) return;
     const max = data?.usage.max_file_bytes;
     const tooBig = max ? files.filter((f) => f.size > max) : [];
     if (tooBig.length) {
-      toast({ tone: 'error', text: `${tooBig.length} 个文件超过单个上限 ${formatBytes(max!)}，没有上传` });
+      toast({ tone: 'error', text: t('files.tooBig', { count: tooBig.length, max: fmtBytes(max!) }) });
     }
     enqueueUploads(
       files.filter((f) => !tooBig.includes(f)),
       q ? null : folderId,
-      q ? '全部文件' : folderName,
+      q ? t('files.all') : folderName,
     );
   };
 
@@ -144,9 +144,9 @@ export function FilesPage({ route }: { route: Route }) {
     if (!f.download_url) return;
     try {
       await navigator.clipboard.writeText(resolveAssetUrl(f.download_url));
-      toast({ text: '已复制下载链接，7 天内有效，拿到链接的人都能下载' });
+      toast({ text: t('files.copiedLink') });
     } catch {
-      toast({ tone: 'error', text: '复制失败，请在预览里长按链接复制' });
+      toast({ tone: 'error', text: t('files.copyFailed') });
     }
   };
 
@@ -161,25 +161,25 @@ export function FilesPage({ route }: { route: Route }) {
       setSending(null);
     } catch (e) {
       if (shareCancelled(e)) setSending(null);
-      else setSending({ item: f, phase: 'error', received: 0, total: 0, error: errorMessage(e) });
+      else setSending({ item: f, phase: 'error', received: 0, total: 0, error: shareErrorMessage(e) });
     }
   };
   const canSend = canShareFiles();
 
   const menuFor = (f: FileItem): (MenuItem | false)[] => [
-    f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: '预览', icon: <Eye size={16} />, run: () => open(f) },
-    f.kind === 'file' && f.status === 'ready' && { label: '下载', icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
-    canSend && f.kind === 'file' && f.status === 'ready' && { label: '发送到…', icon: <Send size={16} />, run: () => void send(f) },
-    f.kind === 'file' && f.status === 'ready' && { label: '复制下载链接', icon: <Copy size={16} />, run: () => void copyLink(f) },
-    f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: '重新转存', icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
-    f.status !== 'importing' && { label: '改名', icon: <Pencil size={16} />, run: () => setDialog({ kind: 'rename', item: f }) },
-    f.status !== 'importing' && { label: '移动到…', icon: <ArrowRightLeft size={16} />, run: () => setDialog({ kind: 'move', item: f }) },
-    { label: f.status === 'importing' ? '取消转存' : '删除', icon: <Trash2 size={16} />, danger: true, run: () => setDialog({ kind: 'delete', item: f }) },
+    f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: t('files.menu.preview'), icon: <Eye size={16} />, run: () => open(f) },
+    f.kind === 'file' && f.status === 'ready' && { label: t('common.download'), icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
+    canSend && f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.send'), icon: <Send size={16} />, run: () => void send(f) },
+    f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.copyLink'), icon: <Copy size={16} />, run: () => void copyLink(f) },
+    f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: t('files.menu.reimport'), icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
+    f.status !== 'importing' && { label: t('files.menu.rename'), icon: <Pencil size={16} />, run: () => setDialog({ kind: 'rename', item: f }) },
+    f.status !== 'importing' && { label: t('files.menu.move'), icon: <ArrowRightLeft size={16} />, run: () => setDialog({ kind: 'move', item: f }) },
+    { label: f.status === 'importing' ? t('files.menu.cancelImport') : t('common.delete'), icon: <Trash2 size={16} />, danger: true, run: () => setDialog({ kind: 'delete', item: f }) },
   ];
 
   const submitSearch = (v: string) => {
-    const t = v.trim();
-    navigate(t ? `/files?q=${encodeURIComponent(t)}` : folderId ? `/files/${folderId}` : '/files', true);
+    const term = v.trim();
+    navigate(term ? `/files?q=${encodeURIComponent(term)}` : folderId ? `/files/${folderId}` : '/files', true);
   };
 
   const here = uploads.filter((u) => u.state !== 'done' || u.parentId === (q ? null : folderId));
@@ -206,26 +206,26 @@ export function FilesPage({ route }: { route: Route }) {
     >
       <div className="page-wrap page-wide">
         <PaneHeader
-          title="文件"
+          title={t('files.title')}
           sub={
             data
-              ? `${formatBytes(data.usage.used_bytes)} / ${formatBytes(data.usage.quota_bytes)} · ${data.usage.count} 个文件`
+              ? t('files.sub', { used: fmtBytes(data.usage.used_bytes), quota: fmtBytes(data.usage.quota_bytes), count: data.usage.count })
               : undefined
           }
         >
           <button className="btn" onClick={() => setDialog({ kind: 'import' })}>
             <Link2 size={15} aria-hidden />
-            <span className="hide-xs">从链接转存</span>
-            <span className="show-compact">转存</span>
+            <span className="hide-xs">{t('files.import')}</span>
+            <span className="show-compact">{t('files.importShort')}</span>
           </button>
-          <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!!q} title={q ? '搜索结果里不能新建文件夹' : undefined}>
+          <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!!q} title={q ? t('files.newFolderNoSearch') : undefined}>
             <FolderPlus size={15} aria-hidden />
-            <span className="hide-xs">新建文件夹</span>
-            <span className="show-compact">文件夹</span>
+            <span className="hide-xs">{t('files.newFolder')}</span>
+            <span className="show-compact">{t('files.newFolderShort')}</span>
           </button>
           <button className="btn btn-primary" onClick={() => fileInput.current?.click()}>
             <Upload size={15} aria-hidden />
-            上传
+            {t('files.upload')}
           </button>
           <input
             ref={fileInput}
@@ -240,13 +240,13 @@ export function FilesPage({ route }: { route: Route }) {
         </PaneHeader>
 
         <div className="files-bar">
-          <nav className="fcrumbs" aria-label="当前位置">
+          <nav className="fcrumbs" aria-label={t('files.crumbs')}>
             {q ? (
-              <span className="fcrumb is-on">搜索「{q}」</span>
+              <span className="fcrumb is-on">{t('files.searchCrumb', { q })}</span>
             ) : (
               <>
                 <a className={`fcrumb ${!folderId ? 'is-on' : ''}`} href={href('/files')} aria-current={!folderId ? 'page' : undefined}>
-                  全部文件
+                  {t('files.all')}
                 </a>
                 {data?.path.map((p, i) => (
                   <span key={p.id} className="fcrumb-wrap">
@@ -275,13 +275,13 @@ export function FilesPage({ route }: { route: Route }) {
             <input
               className="input input-sm"
               type="search"
-              placeholder="按名称搜索全部文件"
-              aria-label="按名称搜索全部文件"
+              placeholder={t('files.searchPlaceholder')}
+              aria-label={t('files.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             {q && (
-              <button type="button" className="icon-btn icon-btn-xs" aria-label="清除搜索" title="清除搜索" onClick={() => submitSearch('')}>
+              <button type="button" className="icon-btn icon-btn-xs" aria-label={t('files.clearSearch')} title={t('files.clearSearch')} onClick={() => submitSearch('')}>
                 <X size={15} />
               </button>
             )}
@@ -296,29 +296,29 @@ export function FilesPage({ route }: { route: Route }) {
           <ListSkeleton rows={6} />
         ) : data.items.length === 0 ? (
           q ? (
-            <EmptyState icon={<Search size={26} />} title={`没有找到名称包含「${q}」的文件`}>
+            <EmptyState icon={<Search size={26} />} title={t('files.noMatch', { q })}>
               <button className="btn" onClick={() => submitSearch('')}>
-                清除搜索
+                {t('files.clearSearch')}
               </button>
             </EmptyState>
           ) : (
             <EmptyState
               icon={<FolderOpen size={26} />}
-              title={folderId ? '这个文件夹是空的' : '还没有文件'}
-              desc="上传本机文件，或粘贴一个下载链接让服务器转存过来。电脑上也可以直接把文件拖进这个页面。"
+              title={folderId ? t('files.emptyFolder') : t('files.empty')}
+              desc={t('files.emptyDesc')}
             >
               <button className="btn btn-primary" onClick={() => fileInput.current?.click()}>
                 <Upload size={15} aria-hidden />
-                上传文件
+                {t('files.uploadFiles')}
               </button>
               <button className="btn" onClick={() => setDialog({ kind: 'import' })}>
                 <Link2 size={15} aria-hidden />
-                从链接转存
+                {t('files.import')}
               </button>
             </EmptyState>
           )
         ) : (
-          <ul className="file-list" aria-label={q ? '搜索结果' : folderName}>
+          <ul className="file-list" aria-label={q ? t('files.results') : folderName}>
             {data.items.map((f) => (
               <FileRow key={f.id} f={f} onOpen={() => open(f)} menu={menuFor(f)} onRetry={() => void retryImport(f)} />
             ))}
@@ -328,9 +328,7 @@ export function FilesPage({ route }: { route: Route }) {
         {data && (
           <div className="files-foot">
             <StorageBar s={data.usage} kind="files" />
-            <p className="hint">
-              单个文件最大 {formatBytes(data.usage.max_file_bytes)}。下载链接 7 天内有效，HTML、SVG 等网页类文件只能下载或按文本查看。
-            </p>
+            <p className="hint">{t('files.footHint', { max: fmtBytes(data.usage.max_file_bytes) })}</p>
           </div>
         )}
       </div>
@@ -339,17 +337,17 @@ export function FilesPage({ route }: { route: Route }) {
         <div className="drop-overlay is-over" aria-hidden>
           <div className="drop-card">
             <Upload size={28} aria-hidden />
-            <p className="drop-t">松手上传到「{q ? '全部文件' : folderName}」</p>
+            <p className="drop-t">{t('files.dropTo', { name: q ? t('files.all') : folderName })}</p>
           </div>
         </div>
       )}
 
       <PromptDialog
         open={dialog?.kind === 'folder'}
-        title="新建文件夹"
-        label="名称"
-        placeholder="例如：合同"
-        confirmLabel="新建"
+        title={t('files.newFolder')}
+        label={t('files.nameLabel')}
+        placeholder={t('files.newFolderPlaceholder')}
+        confirmLabel={t('files.create')}
         busy={busy}
         error={dialogErr}
         onClose={closeDialog}
@@ -362,10 +360,10 @@ export function FilesPage({ route }: { route: Route }) {
       />
       <PromptDialog
         open={dialog?.kind === 'rename'}
-        title={dialog?.kind === 'rename' && dialog.item.kind === 'folder' ? '重命名文件夹' : '重命名文件'}
-        label="名称"
+        title={dialog?.kind === 'rename' && dialog.item.kind === 'folder' ? t('files.renameFolder') : t('files.renameFile')}
+        label={t('files.nameLabel')}
         initial={dialog?.kind === 'rename' ? dialog.item.name : ''}
-        confirmLabel="保存"
+        confirmLabel={t('common.save')}
         busy={busy}
         error={dialogErr}
         onClose={closeDialog}
@@ -373,38 +371,38 @@ export function FilesPage({ route }: { route: Route }) {
           void run(async () => {
             if (dialog?.kind !== 'rename') return;
             const r = await api.patchFile(dialog.item.id, { name });
-            if (r.name !== name) toast({ text: `同名文件已存在，已改为「${r.name}」` });
+            if (r.name !== name) toast({ text: t('files.renamedDup', { name: r.name }) });
             await load();
           })
         }
       />
       <ImportDialog
         open={dialog?.kind === 'import'}
-        folderName={q ? '全部文件' : folderName}
+        folderName={q ? t('files.all') : folderName}
         busy={busy}
         error={dialogErr}
         onClose={closeDialog}
         onSubmit={(url, name) =>
           void run(async () => {
             await api.importFile({ url, name: name || undefined, parent_id: q ? null : folderId });
-            toast({ text: '已开始转存，完成后会出现在列表里' });
+            toast({ text: t('files.importStarted') });
             await load();
           })
         }
       />
       <ConfirmDialog
         open={dialog?.kind === 'delete'}
-        title={dialog?.kind === 'delete' && dialog.item.kind === 'folder' ? '删除文件夹' : dialog?.kind === 'delete' && dialog.item.status === 'importing' ? '取消转存' : '删除文件'}
+        title={dialog?.kind === 'delete' && dialog.item.kind === 'folder' ? t('files.delete.folderTitle') : dialog?.kind === 'delete' && dialog.item.status === 'importing' ? t('files.menu.cancelImport') : t('files.delete.fileTitle')}
         message={
           dialog?.kind === 'delete'
             ? dialog.item.kind === 'folder'
-              ? `「${dialog.item.name}」和里面的全部文件都会被删除，不能恢复。`
+              ? t('files.delete.folderMsg', { name: dialog.item.name })
               : dialog.item.status === 'importing'
-                ? `停止转存「${dialog.item.name}」，已下载的部分会被丢弃。`
-                : `「${dialog.item.name}」会被删除，不能恢复。之前复制的下载链接也会失效。`
+                ? t('files.delete.importMsg', { name: dialog.item.name })
+                : t('files.delete.fileMsg', { name: dialog.item.name })
             : ''
         }
-        confirmLabel={dialog?.kind === 'delete' && dialog.item.status === 'importing' ? '取消转存' : '删除'}
+        confirmLabel={dialog?.kind === 'delete' && dialog.item.status === 'importing' ? t('files.menu.cancelImport') : t('common.delete')}
         danger
         busy={busy}
         error={dialogErr}
@@ -422,7 +420,7 @@ export function FilesPage({ route }: { route: Route }) {
         onClose={() => setDialog(null)}
         onMoved={(dest) => {
           setDialog(null);
-          toast({ text: `已移到「${dest}」` });
+          toast({ text: t('files.movedTo', { name: dest }) });
           void load();
         }}
       />
@@ -453,27 +451,27 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
   const host = hostOf(f.source_url);
   const label =
     f.kind === 'folder'
-      ? `打开文件夹 ${f.name}`
+      ? t('files.row.openFolder', { name: f.name })
       : f.status === 'ready'
         ? f.preview && f.preview !== 'pdf'
-          ? `预览 ${f.name}`
+          ? t('files.row.preview', { name: f.name })
           : f.preview === 'pdf'
-            ? `打开 ${f.name}`
-            : `下载 ${f.name}`
+            ? t('files.row.open', { name: f.name })
+            : t('files.row.download', { name: f.name })
         : f.name;
   let meta: ReactNode;
-  if (f.kind === 'folder') meta = <span>文件夹 · {relTime(f.updated_at)}</span>;
+  if (f.kind === 'folder') meta = <span>{t('files.row.folder', { time: relTime(f.updated_at) })}</span>;
   else if (f.status === 'importing') {
     const p = f.progress;
     meta = (
       <span className="file-progress-text">
         <Loader2 size={13} aria-hidden className="spin" />
-        正在从 {host || '链接'} 转存
+        {host ? t('files.row.importingFrom', { host }) : t('files.row.importingLink')}
         {p && p.received > 0 && (
           <span className="num">
             {' '}
-            · {formatBytes(p.received)}
-            {p.total ? ` / ${formatBytes(p.total)}` : ''}
+            · {fmtBytes(p.received)}
+            {p.total ? ` / ${fmtBytes(p.total)}` : ''}
           </span>
         )}
       </span>
@@ -482,15 +480,15 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
     meta = (
       <span className="text-danger file-error">
         <AlertCircle size={13} aria-hidden />
-        转存失败：{f.error ?? '未知原因'}
+        {t('files.row.importFailed', { error: f.error ?? t('files.row.unknownReason') })}
       </span>
     );
   } else
     meta = (
       <>
-        <span className="num">{formatBytes(f.size ?? 0)}</span>
+        <span className="num">{fmtBytes(f.size ?? 0)}</span>
         <span title={fullTime(f.updated_at)}>{relTime(f.updated_at)}</span>
-        {host && <span className="file-host">来自 {host}</span>}
+        {host && <span className="file-host">{t('files.row.from', { host })}</span>}
       </>
     );
   const p = f.status === 'importing' ? f.progress : undefined;
@@ -505,7 +503,7 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
           </span>
           <span className="file-meta">{meta}</span>
           {ratio !== null && (
-            <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={`${f.name} 转存进度`}>
+            <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={t('files.row.importProgress', { name: f.name })}>
               <span style={{ width: `${ratio * 100}%` }} />
             </span>
           )}
@@ -515,70 +513,74 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
       {f.status === 'failed' && f.source_url && (
         <button className="btn btn-small hide-xs" onClick={onRetry}>
           <RefreshCw size={14} aria-hidden />
-          重新转存
+          {t('files.menu.reimport')}
         </button>
       )}
-      <Menu label={`「${f.name}」的操作`} items={menu} />
+      <Menu label={t('files.actionsOf', { name: f.name })} items={menu} />
     </li>
   );
 }
 
 function UploadPanel({ tasks }: { tasks: UploadTask[] }) {
-  const active = tasks.filter((t) => t.state === 'uploading' || t.state === 'queued');
-  const failed = tasks.filter((t) => t.state === 'failed');
+  const active = tasks.filter((u) => u.state === 'uploading' || u.state === 'queued');
+  const failed = tasks.filter((u) => u.state === 'failed');
   return (
-    <section className="upload-panel" aria-label="上传">
+    <section className="upload-panel" aria-label={t('files.upload.label')}>
       <header className="upload-head">
         <strong>
-          {active.length > 0 ? `正在上传 ${active.length} 个` : ''}
-          {active.length > 0 && failed.length > 0 ? '，' : ''}
-          {failed.length > 0 ? `${failed.length} 个失败` : ''}
+          {active.length > 0 && failed.length > 0
+            ? t('files.upload.activeAndFailed', { active: active.length, failed: failed.length })
+            : active.length > 0
+              ? t('files.upload.active', { count: active.length })
+              : failed.length > 0
+                ? t('files.upload.failedCount', { count: failed.length })
+                : ''}
         </strong>
         {active.length === 0 && (
           <button className="btn btn-ghost btn-small" onClick={clearFinishedUploads}>
-            清除
+            {t('files.upload.clear')}
           </button>
         )}
       </header>
       <ul className="upload-list">
-        {tasks.map((t) => {
-          const ratio = t.file.size ? Math.min(t.sent / t.file.size, 1) : t.state === 'uploading' ? 0 : 1;
+        {tasks.map((u) => {
+          const ratio = u.file.size ? Math.min(u.sent / u.file.size, 1) : u.state === 'uploading' ? 0 : 1;
           return (
-            <li key={t.key} className={`upload-item is-${t.state}`}>
-              <span className="upload-name" title={t.name}>
-                {t.name}
+            <li key={u.key} className={`upload-item is-${u.state}`}>
+              <span className="upload-name" title={u.name}>
+                {u.name}
               </span>
               <span className="upload-meta">
-                {t.state === 'queued' && '排队中'}
-                {t.state === 'uploading' && (
+                {u.state === 'queued' && t('files.upload.queued')}
+                {u.state === 'uploading' && (
                   <span className="num">
-                    {formatBytes(t.sent)} / {formatBytes(t.file.size)}
+                    {fmtBytes(u.sent)} / {fmtBytes(u.file.size)}
                   </span>
                 )}
-                {t.state === 'failed' && (
+                {u.state === 'failed' && (
                   <span className="text-danger">
                     <AlertCircle size={13} aria-hidden />
-                    {t.error}
+                    {u.error}
                   </span>
                 )}
-                <span className="muted hide-xs"> → {t.folderName}</span>
+                <span className="muted hide-xs"> → {u.folderName}</span>
               </span>
-              {t.state === 'uploading' && (
-                <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={`${t.name} 上传进度`}>
+              {u.state === 'uploading' && (
+                <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={t('files.upload.progress', { name: u.name })}>
                   <span style={{ width: `${ratio * 100}%` }} />
                 </span>
               )}
               <span className="upload-actions">
-                {t.state === 'failed' && (
-                  <button className="btn btn-small" onClick={() => retryUpload(t.key)}>
-                    重试
+                {u.state === 'failed' && (
+                  <button className="btn btn-small" onClick={() => retryUpload(u.key)}>
+                    {t('common.retry')}
                   </button>
                 )}
                 <button
                   className="icon-btn icon-btn-xs"
-                  aria-label={t.state === 'failed' ? `移除 ${t.name}` : `取消上传 ${t.name}`}
-                  title={t.state === 'failed' ? '移除' : '取消上传'}
-                  onClick={() => cancelUpload(t.key)}
+                  aria-label={u.state === 'failed' ? t('files.upload.removeName', { name: u.name }) : t('files.upload.cancelName', { name: u.name })}
+                  title={u.state === 'failed' ? t('files.upload.remove') : t('files.upload.cancel')}
+                  onClick={() => cancelUpload(u.key)}
                 >
                   <X size={15} />
                 </button>
@@ -606,22 +608,22 @@ function ImportDialog({
   }, [open]);
   const submit = () => {
     const u = url.trim();
-    if (!/^https?:\/\/\S+$/i.test(u)) return setLocalErr('请填写 http:// 或 https:// 开头的下载链接');
+    if (!/^https?:\/\/\S+$/i.test(u)) return setLocalErr(t('files.import.badUrl'));
     onSubmit(u, name.trim());
   };
   const err = localErr ?? error;
   return (
     <Dialog
       open={open}
-      title="从链接转存"
+      title={t('files.import')}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" onClick={submit} disabled={busy}>
-            {busy ? '提交中…' : '开始转存'}
+            {busy ? t('files.import.submitting') : t('files.import.start')}
           </button>
         </>
       }
@@ -633,7 +635,7 @@ function ImportDialog({
         }}
       >
         <label className="field-label" htmlFor="import-url">
-          下载链接
+          {t('files.import.url')}
         </label>
         <input
           id="import-url"
@@ -651,11 +653,11 @@ function ImportDialog({
           autoFocus
         />
         <label className="field-label" htmlFor="import-name">
-          保存为（可选）
+          {t('files.import.saveAs')}
         </label>
-        <input id="import-name" className="input" placeholder="不填就用对方提供的文件名" value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="import-name" className="input" placeholder={t('files.import.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
         <p className="hint" id="import-hint">
-          服务器在后台下载，保存到「{folderName}」，关掉页面也会继续。需要登录才能下载的链接无法转存。
+          {t('files.import.hint', { folder: folderName })}
         </p>
         {err && (
           <p className="field-error" role="alert">
@@ -698,16 +700,16 @@ function MoveDialog({ item, onClose, onMoved }: { item: FileItem | null; onClose
   return (
     <Dialog
       open={!!item}
-      title={item ? `移动「${item.name}」` : '移动'}
+      title={item ? t('files.move.title', { name: item.name }) : t('files.move.titleShort')}
       onClose={() => !busy && onClose()}
       footer={
         <>
           <button className="btn" onClick={onClose} disabled={busy}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" onClick={() => void move()} disabled={busy || !ready || !!same}>
             <FolderInput size={15} aria-hidden />
-            {busy ? '移动中…' : same ? '已在这里' : `移到「${destName}」`}
+            {busy ? t('files.move.moving') : same ? t('files.move.here') : t('files.move.to', { name: destName })}
           </button>
         </>
       }
@@ -738,21 +740,21 @@ function SendDialog({ state, onCancel, onRetry, onClose }: { state: SendState | 
   return (
     <Dialog
       open={!!state}
-      title={state ? `发送「${state.item.name}」` : '发送'}
+      title={state ? t('files.send.title', { name: state.item.name }) : t('files.send.short')}
       onClose={() => (downloading ? onCancel() : onClose())}
       footer={
         downloading ? (
           <button className="btn" onClick={onCancel}>
-            取消
+            {t('common.cancel')}
           </button>
         ) : (
           <>
             <button className="btn" onClick={onClose}>
-              关闭
+              {t('common.close')}
             </button>
             <button className="btn btn-primary" onClick={onRetry}>
               <RefreshCw size={15} aria-hidden />
-              重试
+              {t('common.retry')}
             </button>
           </>
         )
@@ -760,12 +762,12 @@ function SendDialog({ state, onCancel, onRetry, onClose }: { state: SendState | 
     >
       {downloading ? (
         <div className="send-progress" role="status" aria-live="polite">
-          <p>先下载到手机，完成后选择要发给的应用（如微信）。</p>
-          <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label="下载进度">
+          <p>{t('files.send.intro')}</p>
+          <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={t('files.send.progress')}>
             <span style={{ width: `${pct ?? 0}%` }} />
           </span>
           <p className="muted num">
-            {pct === null ? `已下载 ${formatBytes(state!.received)}` : `${formatBytes(state!.received)} / ${formatBytes(state!.total)} · ${pct}%`}
+            {pct === null ? t('files.send.received', { size: fmtBytes(state!.received) }) : `${fmtBytes(state!.received)} / ${fmtBytes(state!.total)} · ${fmtNumber(pct)}%`}
           </p>
         </div>
       ) : (
@@ -790,7 +792,7 @@ function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClo
     let live = true;
     api
       .fileText(item.id)
-      .then((t) => live && setText(t))
+      .then((r) => live && setText(r))
       .catch((e) => live && setErr(errorMessage(e)));
     return () => {
       live = false;
@@ -800,25 +802,25 @@ function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClo
   return (
     <Dialog
       open={!!item}
-      title={item?.name ?? '预览'}
+      title={item?.name ?? t('files.preview.title')}
       wide
       onClose={onClose}
       footer={
         item && (
           <>
-            <span className="muted push-right num">{formatBytes(item.size ?? 0)}</span>
+            <span className="muted push-right num">{fmtBytes(item.size ?? 0)}</span>
             <button className="btn" onClick={onClose}>
-              关闭
+              {t('common.close')}
             </button>
             {onSend && (
               <button className="btn" onClick={() => onSend(item)}>
                 <Send size={15} aria-hidden />
-                发送
+                {t('files.send.short')}
               </button>
             )}
             <button className="btn btn-primary" onClick={() => openFileUrl(item.download_url!, false)}>
               <Download size={15} aria-hidden />
-              下载
+              {t('common.download')}
             </button>
           </>
         )
@@ -838,7 +840,7 @@ function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClo
         ) : (
           <>
             <pre className="file-preview-text">{text.text}</pre>
-            {text.truncated && <p className="hint">文件较大，这里只显示开头一部分，完整内容请下载。</p>}
+            {text.truncated && <p className="hint">{t('files.preview.truncated')}</p>}
           </>
         ))}
     </Dialog>

@@ -13,6 +13,9 @@ import { bumpNotes, useData } from '../lib/data';
 import { navigate, type Route } from '../lib/router';
 import { useNoteList } from '../lib/useNoteList';
 import type { Location } from '../components/LocationPicker';
+import { t } from '../i18n';
+
+type BatchAction = 'move' | 'tags' | 'archive' | 'trash';
 
 const APP_ORDER: App[] = ['wechat', 'xhs', 'bilibili', 'zhihu', 'douyin', 'weibo', 'youtube', 'github', 'juejin', 'csdn', 'sspai', 'web', 'manual', 'agent', 'import'];
 
@@ -77,50 +80,51 @@ export function InboxPage({ route }: { route: Route }) {
 
   const chosen = (list.items ?? []).filter((n) => selected.has(n.id));
 
-  const runBatch = async (verb: string, fn: (n: NoteSummary) => Promise<unknown>) => {
+  const runBatch = async (action: BatchAction, fn: (n: NoteSummary) => Promise<unknown>) => {
     setBatchError(null);
-    const failed: string[] = [];
+    const failed: { id: string; text: string }[] = [];
     for (let i = 0; i < chosen.length; i++) {
-      setBusy(`正在${verb} ${i + 1}/${chosen.length}`);
+      setBusy(t(`inbox.batch.progress.${action}` as const, { done: i + 1, total: chosen.length }));
       try {
         await fn(chosen[i]);
       } catch (e) {
-        failed.push(`「${chosen[i].title}」：${errorMessage(e)}`);
+        failed.push({ id: chosen[i].id, text: t('inbox.batch.failedItem', { title: chosen[i].title || t('list.untitled'), error: errorMessage(e) }) });
       }
     }
     setBusy(null);
     bumpNotes();
     const ok = chosen.length - failed.length;
     if (failed.length) {
-      setBatchError(`${ok} 条已${verb}，${failed.length} 条失败，仍保持选中，可重试。\n${failed.slice(0, 3).join('\n')}`);
-      setSelected(new Set(chosen.filter((n) => failed.some((f) => f.startsWith(`「${n.title}」`))).map((n) => n.id)));
+      const summary = t(`inbox.batch.partial.${action}` as const, { ok, failed: failed.length });
+      setBatchError([summary, ...failed.slice(0, 3).map((f) => f.text)].join('\n'));
+      setSelected(new Set(failed.map((f) => f.id)));
       return false;
     }
     setSelected(new Set());
     setSelecting(false);
-    toast({ text: `已${verb} ${ok} 条` });
+    toast({ text: t(`inbox.batch.done.${action}` as const, { count: ok }) });
     return true;
   };
 
   const doMove = async (loc: Location) => {
-    const name = spaces?.find((s) => s.id === loc.space_id)?.name ?? '知识库';
-    const ok = await runBatch('归入', (n) => api.moveNote(n.id, loc));
+    const name = spaces?.find((s) => s.id === loc.space_id)?.name ?? t('inbox.defaultSpace');
+    const ok = await runBatch('move', (n) => api.moveNote(n.id, loc));
     if (ok) {
       setBatch(null);
-      toast({ text: `已归入「${name}」`, action: { label: '打开', run: () => navigate(`/space/${loc.space_id}`) } });
+      toast({ text: t('inbox.movedTo', { name }), action: { label: t('inbox.open'), run: () => navigate(`/space/${loc.space_id}`) } });
     }
   };
   const doTags = async () => {
     if (!batchTags.length) return;
-    const ok = await runBatch('加标签', (n) => patchWithRetry(n, (cur) => ({ tags: [...new Set([...cur.tags, ...batchTags])], version: cur.version })));
+    const ok = await runBatch('tags', (n) => patchWithRetry(n, (cur) => ({ tags: [...new Set([...cur.tags, ...batchTags])], version: cur.version })));
     if (ok) {
       setBatch(null);
       setBatchTags([]);
     }
   };
-  const doArchive = () => runBatch('归档', (n) => patchWithRetry(n, (cur) => ({ status: 'archived', version: cur.version })));
+  const doArchive = () => runBatch('archive', (n) => patchWithRetry(n, (cur) => ({ status: 'archived', version: cur.version })));
   const doTrash = async () => {
-    const ok = await runBatch('移到回收站', (n) => api.deleteNote(n.id));
+    const ok = await runBatch('trash', (n) => api.deleteNote(n.id));
     if (ok) setBatch(null);
   };
 
@@ -130,13 +134,13 @@ export function InboxPage({ route }: { route: Route }) {
   const total = all.items ? `${all.items.length}${all.next ? '+' : ''}` : null;
   const listPane = (
     <>
-      <PaneHeader title="收件箱" sub={total ? (all.items!.length ? `${total} 条待整理` : '没有待整理的内容') : undefined}>
+      <PaneHeader title={t('inbox.title')} sub={total ? (all.items!.length ? t('inbox.sub.count', { n: total }) : t('inbox.sub.empty')) : undefined}>
         {!!list.items?.length && (
           <button
             className={`icon-btn ${selectMode ? 'is-on' : ''}`}
-            aria-label={selectMode ? '退出多选' : '多选'}
+            aria-label={selectMode ? t('inbox.select.exit') : t('inbox.select.enter')}
             aria-pressed={selectMode}
-            title={selectMode ? '退出多选' : '多选'}
+            title={selectMode ? t('inbox.select.exit') : t('inbox.select.enter')}
             onClick={() => (selectMode ? exitSelect() : setSelecting(true))}
           >
             <ListChecks size={18} />
@@ -144,13 +148,13 @@ export function InboxPage({ route }: { route: Route }) {
         )}
         <a className="btn" href="#/share">
           <ClipboardPaste size={15} aria-hidden />
-          粘贴链接
+          {t('inbox.pasteLink')}
         </a>
       </PaneHeader>
       {(counts.size > 0 || app) && (
-        <div className="chips" role="tablist" aria-label="按来源筛选">
+        <div className="chips" role="tablist" aria-label={t('inbox.filter.aria')}>
           <a role="tab" aria-selected={!app} className={`fchip ${!app ? 'is-on' : ''}`} href="#/inbox">
-            全部 {all.items && <span className="n">{total}</span>}
+            {t('inbox.filter.all')} {all.items && <span className="n">{total}</span>}
           </a>
           {APP_ORDER.filter((k) => counts.has(k) || k === app).map((k) => (
             <a key={k} role="tab" aria-selected={app === k} className={`fchip ${app === k ? 'is-on' : ''}`} href={`#/inbox?app=${k}`}>
@@ -161,7 +165,7 @@ export function InboxPage({ route }: { route: Route }) {
       )}
       {list.items && list.items.length > 0 && (
         <div className={`batch-bar ${selectMode ? 'is-on' : ''}`}>
-          <label className="row-check" title="全选">
+          <label className="row-check" title={t('inbox.selectAll')}>
             <input
               type="checkbox"
               checked={allChecked}
@@ -169,35 +173,35 @@ export function InboxPage({ route }: { route: Route }) {
                 if (el) el.indeterminate = selected.size > 0 && !allChecked;
               }}
               onChange={(e) => setSelected(e.target.checked ? new Set(list.items!.map((n) => n.id)) : new Set())}
-              aria-label="全选"
+              aria-label={t('inbox.selectAll')}
             />
           </label>
           {selected.size === 0 ? (
-            <span className="batch-hint">{selectMode ? '点选要处理的内容' : '勾选多条后可批量归入、加标签或归档'}</span>
+            <span className="batch-hint">{selectMode ? t('inbox.batch.hintSelecting') : t('inbox.batch.hint')}</span>
           ) : (
             <>
-              <span className="batch-count num">已选 {selected.size}</span>
+              <span className="batch-count num">{t('inbox.batch.selected', { count: selected.size })}</span>
               <div className="batch-actions">
                 <button className="btn btn-small btn-primary" disabled={!!busy} onClick={() => setBatch('move')}>
                   <FolderInput size={15} aria-hidden />
-                  归入
+                  {t('inbox.batch.move')}
                 </button>
                 <button className="btn btn-small" disabled={!!busy} onClick={() => setBatch('tags')}>
                   <Tags size={15} aria-hidden />
-                  <span className="hide-xs">标签</span>
+                  <span className="hide-xs">{t('inbox.batch.tags')}</span>
                 </button>
-                <button className="btn btn-small" disabled={!!busy} onClick={() => void doArchive()} aria-label="归档所选" title="归档所选">
+                <button className="btn btn-small" disabled={!!busy} onClick={() => void doArchive()} aria-label={t('inbox.batch.archiveAria')} title={t('inbox.batch.archiveAria')}>
                   <Archive size={15} aria-hidden />
-                  <span className="hide-xs">归档</span>
+                  <span className="hide-xs">{t('inbox.batch.archive')}</span>
                 </button>
-                <button className="icon-btn icon-btn-sm" disabled={!!busy} onClick={() => setBatch('trash')} aria-label="删除所选" title="删除所选">
+                <button className="icon-btn icon-btn-sm" disabled={!!busy} onClick={() => setBatch('trash')} aria-label={t('inbox.batch.trashAria')} title={t('inbox.batch.trashAria')}>
                   <Trash2 size={16} aria-hidden />
                 </button>
               </div>
             </>
           )}
           {selectMode && (
-            <button className="icon-btn icon-btn-sm batch-exit" onClick={exitSelect} aria-label="退出多选" title="退出多选">
+            <button className="icon-btn icon-btn-sm batch-exit" onClick={exitSelect} aria-label={t('inbox.select.exit')} title={t('inbox.select.exit')}>
               <X size={16} />
             </button>
           )}
@@ -214,7 +218,7 @@ export function InboxPage({ route }: { route: Route }) {
           <AlertCircle size={16} aria-hidden />
           <span className="banner-text pre-line">{batchError}</span>
           <button className="btn btn-small" onClick={() => setBatchError(null)}>
-            知道了
+            {t('inbox.gotIt')}
           </button>
         </div>
       )}
@@ -226,19 +230,19 @@ export function InboxPage({ route }: { route: Route }) {
             loading={!list.items && !list.error}
             empty={
               app ? (
-                <EmptyState icon={<Inbox size={26} />} title={`没有来自${APP_LABELS[app as App] ?? app}的待整理内容`} desc="其他来源可能还有。">
+                <EmptyState icon={<Inbox size={26} />} title={t('inbox.empty.appTitle', { app: APP_LABELS[app as App] ?? app })} desc={t('inbox.empty.appDesc')}>
                   <a className="btn" href="#/inbox">
-                    查看全部来源
+                    {t('inbox.empty.allSources')}
                   </a>
                 </EmptyState>
               ) : (
-                <EmptyState icon={<Inbox size={26} />} title="收件箱清空了" desc="在其他应用里点「分享」选择笔记，或复制链接后回到这里粘贴。">
+                <EmptyState icon={<Inbox size={26} />} title={t('inbox.empty.title')} desc={t('inbox.empty.desc')}>
                   <a className="btn btn-primary btn-lg" href="#/share">
                     <ClipboardPaste size={17} aria-hidden />
-                    粘贴链接
+                    {t('inbox.pasteLink')}
                   </a>
                   <a className="text-link" href="#/memo">
-                    写一条速记
+                    {t('inbox.empty.writeMemo')}
                   </a>
                 </EmptyState>
               )
@@ -280,15 +284,15 @@ export function InboxPage({ route }: { route: Route }) {
         )}
         {list.next && (
           <button className="btn load-more" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
-            {list.loadingMore ? '正在加载…' : '加载更多'}
+            {list.loadingMore ? t('common.loading') : t('list.loadMore')}
           </button>
         )}
       </div>
 
       <MoveDialog
         open={batch === 'move'}
-        title={`把 ${chosen.length} 条归入知识库`}
-        confirmLabel="归入"
+        title={t('inbox.moveDialog.title', { count: chosen.length })}
+        confirmLabel={t('inbox.batch.move')}
         busy={!!busy}
         progress={busy}
         error={batchError}
@@ -300,7 +304,7 @@ export function InboxPage({ route }: { route: Route }) {
       />
       <Dialog
         open={batch === 'tags'}
-        title={`给 ${chosen.length} 条加标签`}
+        title={t('inbox.tagsDialog.title', { count: chosen.length })}
         onClose={() => {
           setBatch(null);
           setBatchError(null);
@@ -308,34 +312,34 @@ export function InboxPage({ route }: { route: Route }) {
         footer={
           <>
             <button className="btn" onClick={() => setBatch(null)}>
-              取消
+              {t('common.cancel')}
             </button>
             <button className="btn btn-primary" disabled={!!busy || !batchTags.length} onClick={() => void doTags()}>
-              {busy ?? '添加'}
+              {busy ?? t('inbox.tagsDialog.add')}
             </button>
           </>
         }
       >
-        <p className="hint">新标签追加到每条笔记，已有标签保留。</p>
+        <p className="hint">{t('inbox.tagsDialog.hint')}</p>
         <TagInput value={batchTags} onChange={setBatchTags} />
         {batchError && <p className="field-error pre-line">{batchError}</p>}
       </Dialog>
       <Dialog
         open={batch === 'trash'}
-        title={`把 ${chosen.length} 条移到回收站？`}
+        title={t('inbox.trashDialog.title', { count: chosen.length })}
         onClose={() => setBatch(null)}
         footer={
           <>
             <button className="btn" onClick={() => setBatch(null)}>
-              取消
+              {t('common.cancel')}
             </button>
             <button className="btn btn-danger" disabled={!!busy} onClick={() => void doTrash()}>
-              {busy ?? '移到回收站'}
+              {busy ?? t('inbox.trashDialog.confirm')}
             </button>
           </>
         }
       >
-        <p className="dialog-message">移到回收站后不再出现在收件箱和搜索结果中。</p>
+        <p className="dialog-message">{t('inbox.trashDialog.message')}</p>
         {batchError && <p className="field-error pre-line">{batchError}</p>}
       </Dialog>
     </>
@@ -345,8 +349,8 @@ export function InboxPage({ route }: { route: Route }) {
     <Split
       hasDetail={!!openId}
       list={listPane}
-      empty={<EmptyState compact icon={<Inbox size={24} />} title="选择一条内容" desc="查看、编辑，或归入知识库。" />}
-      detail={openId && <NoteView id={openId} onBack={() => navigate(app ? `/inbox?app=${app}` : '/inbox')} backLabel="收件箱" />}
+      empty={<EmptyState compact icon={<Inbox size={24} />} title={t('inbox.detail.title')} desc={t('inbox.detail.desc')} />}
+      detail={openId && <NoteView id={openId} onBack={() => navigate(app ? `/inbox?app=${app}` : '/inbox')} backLabel={t('inbox.title')} />}
     />
   );
 }

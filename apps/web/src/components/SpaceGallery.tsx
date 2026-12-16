@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Images } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { GalleryImage } from '../api/types';
+import { t } from '../i18n';
 import { thumbSrc } from '../lib/images';
 import { href } from '../lib/router';
 import { Lightbox } from './Gallery';
@@ -49,8 +50,8 @@ export function SpaceGallery({ spaceId, spaceName, onBack }: { spaceId: string; 
     <div className="note-view">
       <div className="doc-bar">
         <BackButton onBack={onBack} label={spaceName} />
-        <h2 className="gallery-title">图库</h2>
-        {items && <span className="muted num">{items.length}{next ? '+' : ''} 张</span>}
+        <h2 className="gallery-title">{t('gallery.title')}</h2>
+        {items && <span className="muted num">{t(next ? 'gallery.countMore' : 'gallery.count', { count: items.length })}</span>}
       </div>
       <div className="doc-scroll">
         <div className="gallery-wrap">
@@ -59,14 +60,14 @@ export function SpaceGallery({ spaceId, spaceName, onBack }: { spaceId: string; 
               error={error}
               onRetry={() => void load()}
               loading={!items && !error}
-              empty={<EmptyState icon={<Images size={26} />} title="这个知识库里还没有图片" desc="在文档里插入图片，或把带图的收藏归入这里，图片会集中显示在图库。" />}
+              empty={<EmptyState icon={<Images size={26} />} title={t('gallery.empty.title')} desc={t('gallery.empty.desc')} />}
             />
           ) : (
             <>
               <ul className="gallery-grid">
                 {items.map((a, i) => (
                   <li key={a.id}>
-                    <button type="button" className="img-tile" onClick={() => setOpen(i)} aria-label={`查看图片，来自「${a.note_title || '无标题'}」`}>
+                    <button type="button" className="img-tile" onClick={() => setOpen(i)} aria-label={t('gallery.viewFrom', { title: a.note_title || t('note.untitled') })}>
                       <img src={thumbSrc(a)} alt="" loading="lazy" decoding="async" />
                     </button>
                   </li>
@@ -80,7 +81,7 @@ export function SpaceGallery({ spaceId, spaceName, onBack }: { spaceId: string; 
               {next && (
                 <div className="gallery-more">
                   <button className="btn" onClick={() => void loadMore()} disabled={more}>
-                    {more ? '加载中…' : '加载更多'}
+                    {more ? t('common.loading') : t('gallery.loadMore')}
                   </button>
                 </div>
               )}
@@ -97,7 +98,7 @@ export function SpaceGallery({ spaceId, spaceName, onBack }: { spaceId: string; 
             const g = a as GalleryImage;
             return (
               <a href={href(`/space/${spaceId}/${g.note_id}`)} onClick={() => setOpen(null)}>
-                {g.note_title || '无标题'}
+                {g.note_title || t('note.untitled')}
               </a>
             );
           }}

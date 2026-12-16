@@ -5,59 +5,36 @@ import type {
   Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
 } from './types';
 
-const STATUS_TEXT: Record<number, string> = {
-  400: '提交的内容有误，请检查后重试',
-  401: '登录已过期，请重新登录',
-  403: '当前登录没有执行此操作的权限',
-  404: '内容不存在或已被删除',
-  409: '内容已在别处被修改',
-  413: '文件太大，单张图片最大 20 MB',
-  429: '操作太频繁，请稍后再试',
-  501: '服务端未开启此功能',
-  502: '上游服务暂时不可用，请稍后重试',
-};
+import { lang, locale, t, type Key } from '../i18n/index.ts';
 
-// 按错误码给出用户可读的说明，优先于服务端原文（原文可能带内部配置名）。
-const CODE_TEXT: Record<string, string> = {
-  login_disabled: '服务端还没有设置登录密码，暂时无法登录',
-  move_cycle: '不能移动到它自己或它的子目录里',
-  classifier_not_configured: '未配置分类服务',
-  classifier_failed: '分类服务暂时不可用，请稍后重试',
-  invalid_credentials: '邮箱或密码不正确',
-  email_not_verified: '邮箱还没有验证，请先点开验证邮件里的链接',
-  account_disabled: '这个账号已被管理员停用',
-  invalid_invite: '邀请码无效、已用完或已过期',
-  registration_closed: '本站暂不开放注册',
-  invalid_email: '邮箱格式不正确',
-  invalid_token: '链接无效或已经使用过',
-  token_expired: '链接已过期',
-  wrong_password: '当前密码不正确',
-  rate_limited: '尝试次数太多，请稍后再试',
-  last_admin: '至少要保留一个管理员',
-  cannot_disable_self: '不能停用自己的账号',
-  mail_disabled: '本站没有配置邮件服务，暂时无法找回密码，请联系管理员',
-  invalid_scope: '权限范围不正确，只能从读取、登记使用、写入中选择',
-  too_many_tokens: '令牌太多了（最多 50 个），请先吊销不用的',
-  invalid_password: '密码不符合规则：6–128 个字符',
-  payload_too_large: '文件太大，单张图片最大 20 MB',
-  too_many_attachments: '这条笔记的图片已经到上限（50 张）',
-  unsupported_type: '只能上传图片（JPEG、PNG、GIF、WebP、AVIF、HEIC、BMP）',
-  too_many_transfers: '同时进行的上传和转存太多，请等前面的完成',
-  blocked_url: '这个地址不允许转存（内网或保留地址）',
-  insufficient_storage: '服务器磁盘空间不足，暂时不能接收文件，请联系管理员',
-  storage_failed: '文件存储暂时不可用，请稍后重试',
-  not_ready: '文件还没有准备好',
-  length_required: '上传失败：无法确定文件大小，请重试',
-};
+const STATUSES = new Set([400, 401, 403, 404, 409, 413, 429, 501, 502]);
 
-const hasCjk = (s: string) => /[㐀-鿿]/.test(s);
+const hasCjk = (s: string) => /[\u3400-\u9fff]/.test(s);
+
+/** 请求头里的界面语言：服务端据此返回中文或英文的错误说明。 */
+export const ACCEPT_LANGUAGE = lang === 'en' ? 'en' : `${locale},zh;q=0.9`;
+
+/** 按错误码给出用户可读的说明，优先于服务端原文（原文可能带内部配置名）。 */
+function codeText(code: string | undefined): string {
+  if (!code) return '';
+  const key = `error.code.${code}` as Key;
+  const s = t(key);
+  return s === key ? '' : s;
+}
+
+/** 服务端原文能否直接给用户看：语言与界面一致，且不像内部配置名。 */
+function usableServerMessage(msg: string): boolean {
+  if (!msg || /[A-Z_]{6,}/.test(msg)) return false;
+  // 英文原文里引号内可能是用户数据（如文件夹名），不算语言不一致
+  return lang === 'zh' ? hasCjk(msg) : !hasCjk(msg.replace(/"[^"]*"|“[^”]*”/g, ''));
+}
 
 /** 把失败响应转成 ApiError（fetch 与 XHR 共用）。 */
 export function apiErrorFrom(status: number, data: unknown): ApiError {
   const err = (data as { error?: { code?: string; message?: string } } | null)?.error;
   const serverMsg = err?.message ?? '';
-  const fallback = STATUS_TEXT[status] ?? (status >= 500 ? '服务暂时不可用，请稍后重试' : '请求失败，请重试');
-  const msg = (err?.code && CODE_TEXT[err.code]) || (hasCjk(serverMsg) && !/[A-Z_]{6,}/.test(serverMsg) ? serverMsg : '') || fallback;
+  const fallback = STATUSES.has(status) ? t(`error.status.${status}` as Key) : status >= 500 ? t('error.unavailable') : t('error.requestFailed');
+  const msg = codeText(err?.code) || (usableServerMessage(serverMsg) ? serverMsg : '') || fallback;
   return new ApiError(status, err?.code ?? String(status), msg, data);
 }
 
@@ -76,7 +53,7 @@ export class ApiError extends Error {
 /** 请求没有到达服务端（断网、地址错误、跨域被拒）。 */
 export class NetworkError extends Error {
   constructor() {
-    super('无法连接服务器，请检查网络或服务器地址');
+    super(t('error.network'));
   }
 }
 
@@ -109,7 +86,7 @@ export function buildUrl(path: string, query?: RequestOptions['query'], baseUrl 
 }
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<{ data: T; status: number }> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', 'Accept-Language': ACCEPT_LANGUAGE };
   const token = getToken();
   if (opts.auth !== false && token) headers.Authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
@@ -264,7 +241,7 @@ export function handleUnauthorized() {
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError || e instanceof NetworkError) return e.message;
-  return '操作失败，请重试';
+  return t('error.generic');
 }
 
 export type { NoteSummary };

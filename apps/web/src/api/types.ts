@@ -1,4 +1,5 @@
 // 与 docs/API.md「数据类型」一节一一对应，改接口先改文档。
+import { t } from '../i18n';
 export type Kind = 'memo' | 'clip' | 'doc' | 'folder';
 export type Status = 'inbox' | 'filed' | 'archived' | 'trash';
 export type Visibility = 'private' | 'blog-candidate';
@@ -159,35 +160,35 @@ export interface SharePayload {
 }
 
 export const APP_LABELS: Record<App, string> = {
-  wechat: '微信',
-  xhs: '小红书',
-  bilibili: 'B站',
-  zhihu: '知乎',
-  douyin: '抖音',
-  weibo: '微博',
-  youtube: 'YouTube',
-  github: 'GitHub',
-  juejin: '掘金',
-  csdn: 'CSDN',
-  sspai: '少数派',
-  web: '网页',
-  manual: '手动',
-  agent: '助手',
-  import: '导入',
+  wechat: t('srcApp.wechat'),
+  xhs: t('srcApp.xhs'),
+  bilibili: t('srcApp.bilibili'),
+  zhihu: t('srcApp.zhihu'),
+  douyin: t('srcApp.douyin'),
+  weibo: t('srcApp.weibo'),
+  youtube: t('srcApp.youtube'),
+  github: t('srcApp.github'),
+  juejin: t('srcApp.juejin'),
+  csdn: t('srcApp.csdn'),
+  sspai: t('srcApp.sspai'),
+  web: t('srcApp.web'),
+  manual: t('srcApp.manual'),
+  agent: t('srcApp.agent'),
+  import: t('srcApp.import'),
 };
 
 export const KIND_LABELS: Record<Kind, string> = {
-  memo: '速记',
-  clip: '收藏',
-  doc: '文档',
-  folder: '目录',
+  memo: t('kind.memo'),
+  clip: t('kind.clip'),
+  doc: t('kind.doc'),
+  folder: t('kind.folder'),
 };
 
 export const STATUS_LABELS: Record<Status, string> = {
-  inbox: '收件箱',
-  filed: '已归类',
-  archived: '已归档',
-  trash: '回收站',
+  inbox: t('list.status.inbox'),
+  filed: t('list.status.filed'),
+  archived: t('list.status.archived'),
+  trash: t('list.status.trash'),
 };
 
 // ---- 多用户与账号（v1） ----

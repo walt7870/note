@@ -7,12 +7,14 @@ import { EmptyState } from '../../components/Split';
 import { useToast } from '../../components/Toast';
 import { fullTime, relTime } from '../../lib/format';
 import { getBaseUrl } from '../../lib/settings';
+import { t } from '../../i18n';
+import { rich } from '../../i18n/rich';
 import { CopyButton, SectionHead } from './parts';
 
 const SCOPES: { value: TokenScope; label: string; desc: string }[] = [
-  { value: 'read', label: '读取', desc: '检索、查看笔记和知识库' },
-  { value: 'usage', label: '登记使用', desc: '记录某条笔记被哪篇文章、哪个视频用作素材' },
-  { value: 'write', label: '写入', desc: '新建速记、修改和整理笔记' },
+  { value: 'read', label: t('settings.tokens.scope.read'), desc: t('settings.tokens.scope.readDesc') },
+  { value: 'usage', label: t('settings.tokens.scope.usage'), desc: t('settings.tokens.scope.usageDesc') },
+  { value: 'write', label: t('settings.tokens.scope.write'), desc: t('settings.tokens.scope.writeDesc') },
 ];
 const scopeList = (s: ApiTokenInfo['scopes']) => (Array.isArray(s) ? s : String(s).split(',').filter(Boolean)) as TokenScope[];
 const scopeLabel = (s: string) => SCOPES.find((x) => x.value === s)?.label ?? s;
@@ -39,10 +41,10 @@ export function TokensSection() {
     try {
       await api.revokeToken(revoke.id);
       setItems((xs) => xs?.filter((x) => x.id !== revoke.id) ?? xs);
-      toast({ text: `已吊销「${revoke.name}」，使用它的工具会立即失去访问权限` });
+      toast({ text: t('settings.tokens.revoked', { name: revoke.name }) });
       setRevoke(null);
     } catch (e) {
-      setRevokeError('吊销失败：' + errorMessage(e));
+      setRevokeError(t('settings.tokens.revokeFailed', { error: errorMessage(e) }));
     } finally {
       setRevoking(false);
     }
@@ -52,66 +54,66 @@ export function TokensSection() {
     <section className="settings-section" aria-labelledby="tokens-h">
       <SectionHead
         id="tokens-h"
-        title="API 令牌"
+        title={t('settings.tokens.title')}
         actions={
           <button className="btn btn-primary" onClick={() => setCreating(true)}>
             <Plus size={15} aria-hidden />
-            新建令牌
+            {t('settings.tokens.new')}
           </button>
         }
       >
-        给 note 命令行、Claude Code / Codex 的 MCP 或自己的脚本使用。令牌只能访问你自己的笔记，权限按下面勾选的范围限制。
+        {t('settings.tokens.desc')}
       </SectionHead>
 
       {error ? (
         <div className="list-error" role="alert">
           <AlertCircle size={18} aria-hidden />
           <div>
-            <p className="list-error-t">令牌列表加载失败</p>
+            <p className="list-error-t">{t('settings.tokens.loadFailed')}</p>
             <p className="muted">{error}</p>
           </div>
           <button className="btn btn-small" onClick={load}>
             <RefreshCw size={14} aria-hidden />
-            重试
+            {t('common.retry')}
           </button>
         </div>
       ) : !items ? (
-        <div className="table-skeleton" aria-busy="true" aria-label="正在加载">
+        <div className="table-skeleton" aria-busy="true" aria-label={t('common.loading')}>
           {[0, 1].map((i) => (
             <span key={i} className="skeleton skeleton-line" />
           ))}
         </div>
       ) : items.length === 0 ? (
         <div className="panel-empty">
-          <EmptyState compact icon={<KeyRound size={22} />} title="还没有令牌" desc="需要让命令行或 AI 工具读取笔记时，新建一个。">
+          <EmptyState compact icon={<KeyRound size={22} />} title={t('settings.tokens.emptyTitle')} desc={t('settings.tokens.emptyDesc')}>
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
               <Plus size={15} aria-hidden />
-              新建令牌
+              {t('settings.tokens.new')}
             </button>
           </EmptyState>
         </div>
       ) : (
         <ul className="data-list">
-          {items.map((t) => (
-            <li key={t.id} className="data-row">
+          {items.map((tk) => (
+            <li key={tk.id} className="data-row">
               <span className="tile tile-sm" aria-hidden>
                 <KeyRound size={16} />
               </span>
               <div className="data-main">
-                <p className="data-title">{t.name}</p>
+                <p className="data-title">{tk.name}</p>
                 <p className="data-meta">
-                  {scopeList(t.scopes).map((s) => (
+                  {scopeList(tk.scopes).map((s) => (
                     <span key={s} className={`chip chip-sm ${s === 'write' ? 'chip-warn' : ''}`}>
                       {scopeLabel(s)}
                     </span>
                   ))}
-                  <span title={fullTime(t.created_at)}>创建于 {relTime(t.created_at)}</span>
-                  <span>{t.last_used_at ? `最近使用 ${relTime(t.last_used_at)}` : '还没用过'}</span>
+                  <span title={fullTime(tk.created_at)}>{t('settings.tokens.createdAt', { time: relTime(tk.created_at) })}</span>
+                  <span>{tk.last_used_at ? t('settings.tokens.lastUsed', { time: relTime(tk.last_used_at) }) : t('settings.tokens.neverUsed')}</span>
                 </p>
               </div>
-              <button className="btn btn-ghost btn-danger-text" onClick={() => setRevoke(t)} aria-label={`吊销「${t.name}」`}>
+              <button className="btn btn-ghost btn-danger-text" onClick={() => setRevoke(tk)} aria-label={t('settings.tokens.revokeLabel', { name: tk.name })}>
                 <Trash2 size={15} aria-hidden />
-                <span className="hide-xs">吊销</span>
+                <span className="hide-xs">{t('settings.tokens.revoke')}</span>
               </button>
             </li>
           ))}
@@ -123,13 +125,13 @@ export function TokensSection() {
       <CreateTokenDialog
         open={creating}
         onClose={() => setCreating(false)}
-        onCreated={(t) => setItems((xs) => [t, ...(xs ?? [])])}
+        onCreated={(tk) => setItems((xs) => [tk, ...(xs ?? [])])}
       />
       <ConfirmDialog
         open={!!revoke}
-        title="吊销令牌？"
-        message={revoke ? `「${revoke.name}」会立即失效，使用它的命令行或 MCP 需要换成新令牌。这一步不能撤销。` : ''}
-        confirmLabel="吊销"
+        title={t('settings.tokens.revokeTitle')}
+        message={revoke ? t('settings.tokens.revokeMessage', { name: revoke.name }) : ''}
+        confirmLabel={t('settings.tokens.revoke')}
         danger
         busy={revoking}
         error={revokeError}
@@ -151,28 +153,31 @@ function Guide({ token }: { token?: string }) {
   const mcpWrite = 'claude mcp add -s user note -e NOTE_MCP_WRITE=1 -- note-mcp';
   return (
     <div className="guide">
-      <h3 className="set-h">怎么使用</h3>
+      <h3 className="set-h">{t('settings.tokens.guide.title')}</h3>
       <ol className="guide-steps">
         <li>
           <p>
-            <b>配置 note 命令行。</b>运行下面的命令，按提示粘贴{token ? '刚才的' : ''}令牌（输入不显示）。配置保存在 <code>~/.config/note/config.json</code>。
+            {rich(token ? 'settings.tokens.guide.cliBodyNew' : 'settings.tokens.guide.cliBody', {
+              title: <b>{t('settings.tokens.guide.cliTitle')}</b>,
+              path: <code>~/.config/note/config.json</code>,
+            })}
           </p>
           <CodeLine text={login} />
           <p className="hint">
-            令牌不要直接写在命令参数里，会留在 shell 历史中。也可以用环境变量 <code>NOTE_BASE_URL</code>、<code>NOTE_TOKEN</code>，它们优先于配置文件。运行 <code>note status</code> 检查是否连上。
+            {rich('settings.tokens.guide.cliHint', { baseUrl: <code>NOTE_BASE_URL</code>, token: <code>NOTE_TOKEN</code>, status: <code>note status</code> })}
           </p>
         </li>
         <li>
           <p>
-            <b>注册 MCP。</b>note-mcp 会读取上一步的配置，不需要在注册命令里写令牌。
+            {rich('settings.tokens.guide.mcpBody', { title: <b>{t('settings.tokens.guide.mcpTitle')}</b> })}
           </p>
           <CodeLine text={mcp} />
-          <p className="hint">让 AI 代记速记时，令牌要勾选「写入」，并改用：</p>
+          <p className="hint">{t('settings.tokens.guide.mcpWrite')}</p>
           <CodeLine text={mcpWrite} />
-          <p className="hint">Codex 的写法是 <code>codex mcp add note -- note-mcp</code>。</p>
+          <p className="hint">{rich('settings.tokens.guide.codex', { cmd: <code>codex mcp add note -- note-mcp</code> })}</p>
         </li>
       </ol>
-      <p className="hint guide-scope">建议：AI 日常检索和登记选「读取 + 登记使用」；只读脚本选「读取」；只有需要写入时才勾「写入」。</p>
+      <p className="hint guide-scope">{t('settings.tokens.guide.scopeTip')}</p>
     </div>
   );
 }
@@ -181,7 +186,7 @@ function CodeLine({ text }: { text: string }) {
   return (
     <div className="code-line">
       <code>{text}</code>
-      <CopyButton text={text} className="btn btn-ghost btn-small" label="复制" />
+      <CopyButton text={text} className="btn btn-ghost btn-small" label={t('common.copy')} />
     </div>
   );
 }
@@ -208,19 +213,19 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
 
   const submit = async () => {
     if (busy) return;
-    if (!name.trim()) return setNameError('给令牌起个名字，方便以后认出它，例如「MacBook 上的 Claude」');
-    if (!scopes.size) return setError('至少勾选一项权限');
+    if (!name.trim()) return setNameError(t('settings.tokens.nameRequired'));
+    if (!scopes.size) return setError(t('settings.tokens.scopeRequired'));
     setBusy(true);
     setError(null);
     try {
       const order: TokenScope[] = ['read', 'usage', 'write'];
-      const t = await api.createToken(name.trim(), order.filter((s) => scopes.has(s)));
-      setCreated(t);
-      const { token, ...info } = t;
+      const tk = await api.createToken(name.trim(), order.filter((s) => scopes.has(s)));
+      setCreated(tk);
+      const { token, ...info } = tk;
       void token;
       onCreated(info);
     } catch (e) {
-      setError('创建失败：' + errorMessage(e));
+      setError(t('settings.tokens.createFailed', { error: errorMessage(e) }));
     } finally {
       setBusy(false);
     }
@@ -236,7 +241,7 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
     return (
       <Dialog
         open={open}
-        title="令牌已创建"
+        title={t('settings.tokens.createdTitle')}
         onClose={close}
         wide
         required={!ack}
@@ -244,10 +249,10 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
           <>
             <label className="ack">
               <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-              我已复制并保存好令牌
+              {t('settings.tokens.ack')}
             </label>
             <button className="btn btn-primary" onClick={onClose} disabled={!ack}>
-              完成
+              {t('settings.done')}
             </button>
           </>
         }
@@ -255,18 +260,18 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
         <div className="banner banner-warn token-warn">
           <ShieldAlert size={16} aria-hidden />
           <span className="banner-text">
-            <strong>令牌只显示这一次。</strong>关闭后无法再次查看；弄丢了就吊销它，再新建一个。不要把它发到聊天或提交进仓库。
+            {rich('settings.tokens.onceBody', { title: <strong>{t('settings.tokens.onceTitle')}</strong> })}
           </span>
         </div>
         <div className="token-reveal">
-          <span className="sr-only">令牌「{created.name}」的值</span>
+          <span className="sr-only">{t('settings.tokens.valueLabel', { name: created.name })}</span>
           <code className="token-value" tabIndex={0}>
             {created.token}
           </code>
-          <CopyButton text={created.token} className="btn btn-primary" label="复制令牌" />
+          <CopyButton text={created.token} className="btn btn-primary" label={t('settings.tokens.copyToken')} />
         </div>
         <p className="token-scopes">
-          权限：
+          {t('settings.tokens.scopesLabel')}
           {scopeList(created.scopes).map((s) => (
             <span key={s} className={`chip chip-sm ${s === 'write' ? 'chip-warn' : ''}`}>
               {scopeLabel(s)}
@@ -280,16 +285,16 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
   return (
     <Dialog
       open={open}
-      title="新建 API 令牌"
+      title={t('settings.tokens.newTitle')}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" type="submit" form="token-form" aria-disabled={busy}>
             {busy && <span className="spinner spinner-xs" aria-hidden />}
-            {busy ? '正在创建…' : '创建'}
+            {busy ? t('settings.tokens.creating') : t('settings.tokens.create')}
           </button>
         </>
       }
@@ -309,14 +314,14 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
           </div>
         )}
         <div className={`field ${nameError ? 'has-error' : ''}`}>
-          <label htmlFor="token-name">名称</label>
+          <label htmlFor="token-name">{t('settings.tokens.name')}</label>
           <input
             id="token-name"
             className="input"
             value={name}
             maxLength={60}
             autoFocus
-            placeholder="例如：MacBook 上的 Claude Code"
+            placeholder={t('settings.tokens.namePlaceholder')}
             onChange={(e) => {
               setName(e.target.value);
               setNameError(null);
@@ -332,7 +337,7 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
           )}
         </div>
         <fieldset className="field scope-set">
-          <legend className="field-label">权限</legend>
+          <legend className="field-label">{t('settings.tokens.scopes')}</legend>
           {SCOPES.map((s) => (
             <label key={s.value} className={`scope-opt ${scopes.has(s.value) ? 'is-on' : ''}`}>
               <input
