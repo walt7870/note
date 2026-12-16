@@ -15,6 +15,7 @@
 - CORS：允许 `https://localhost`、`capacitor://localhost`、`http://localhost`、`http://localhost:5173`、`http://127.0.0.1:5173`、Tauri 桌面端的 `http://tauri.localhost`、`https://tauri.localhost`、`tauri://localhost`，以及 `NOTE_CORS_ORIGINS` 中追加的来源。
 - 时间统一为 ISO 8601 UTC 字符串；id 为 ULID 字符串。
 - 错误：`{error: {code, message}}`，HTTP 状态码 400/401/403/404/409/413/501。
+- 语言：`message` 按请求头 `Accept-Language` 返回中文或英文（按 q 值取第一个 `zh*` / `en*`，都没有时为中文）；`code`、状态码与其余字段不随语言变化，客户端应按 `code` 判断。注册验证、重置密码等邮件按触发请求的语言发送。浏览器直接打开的服务端页面（如 `GET /auth/sso` 的失败页）先看 cookie `nwc_lang`（`zh` / `en`），再看 `Accept-Language`。服务端存库的文字（如文件转存失败原因 `error`）读出时按语言翻译。
 
 ## 数据类型
 

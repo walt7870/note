@@ -104,8 +104,20 @@ pub fn json_response(status: u16, value: &Value) -> Response {
     res
 }
 
+impl ApiError {
+    /// 按语言翻译 message 后的响应体（中文时与 [`ApiError::body`] 相同）。
+    pub fn body_in(&self, lang: crate::i18n::Lang) -> Value {
+        let mut v = self.body();
+        if let std::borrow::Cow::Owned(m) = crate::i18n::tr(lang, &self.message) {
+            v["error"]["message"] = Value::String(m);
+        }
+        v
+    }
+}
+
 impl IntoResponse for ApiError {
+    /// 语言取自当前请求（见 `i18n::lang_mw`）；数据库闭包里构造的错误也在这里统一翻译。
     fn into_response(self) -> Response {
-        json_response(self.status, &self.body())
+        json_response(self.status, &self.body_in(crate::i18n::current()))
     }
 }

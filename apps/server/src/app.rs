@@ -576,6 +576,19 @@ async fn import_collection(
         .await?;
     rep.errors = errors;
     let mut v = rep.to_json();
+    // 逐条的说明文字按请求语言翻译（结构与 code 不变）
+    let lang = crate::i18n::current();
+    for key in ["conflicts", "errors"] {
+        if let Some(list) = v[key].as_array_mut() {
+            for item in list {
+                if let Some(m) = item["message"].as_str() {
+                    if let std::borrow::Cow::Owned(t) = crate::i18n::tr(lang, m) {
+                        item["message"] = json!(t);
+                    }
+                }
+            }
+        }
+    }
     v["app"] = json!(site.app);
     Ok(ok_json(200, &v))
 }
@@ -1796,6 +1809,8 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
     let app = Router::new()
         .nest(&api_prefix, api)
         .fallback(web_fallback)
+        // 最外层：判定界面语言（接口错误、统一账号登录页、邮件等按它选择中文或英文）
+        .layer(middleware::from_fn(crate::i18n::lang_mw))
         .with_state(st.clone());
     Ok((app, st))
 }

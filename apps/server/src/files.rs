@@ -524,7 +524,8 @@ pub fn is_text(mime: &str) -> bool {
 
 // ───────────────────────────── JSON ─────────────────────────────
 
-fn file_json(st: &St, f: &FileRow) -> Value {
+/// `lang`：失败原因（存库的是中文原文）按请求语言翻译后返回。
+fn file_json(st: &St, f: &FileRow, lang: crate::i18n::Lang) -> Value {
     let mut v = json!({
         "id": f.id,
         "kind": f.kind,
@@ -540,7 +541,7 @@ fn file_json(st: &St, f: &FileRow) -> Value {
         v["backend"] = json!(f.backend);
         v["source_url"] = json!(f.source_url);
         if let Some(e) = &f.error {
-            v["error"] = json!(e);
+            v["error"] = json!(crate::i18n::tr(lang, e));
         }
         if f.status == "importing" {
             if let Some((got, total)) = st.files.0.progress_of(&f.id) {
@@ -757,6 +758,7 @@ pub async fn list_files(
     headers: HeaderMap,
     RawQuery(raw): RawQuery,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "read").await?.user.id;
     let q = parse_query(raw.as_deref());
     let parent = q_first(&q, "parent_id")
@@ -795,7 +797,7 @@ pub async fn list_files(
             Ok(json!({
                 "folder": folder,
                 "path": breadcrumb(c, &uid, folder.as_deref())?,
-                "items": rows.iter().map(|f| file_json(&st2, f)).collect::<Vec<_>>(),
+                "items": rows.iter().map(|f| file_json(&st2, f, lang)).collect::<Vec<_>>(),
                 "usage": usage_json(c, &st2, &uid)?,
             }))
         })
@@ -817,6 +819,7 @@ pub async fn create_folder(
     headers: HeaderMap,
     body: Body,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let name = opt_str(&b, "name", MAX_NAME)?
@@ -836,7 +839,7 @@ pub async fn create_folder(
                 return Err(bad_request("文件夹层级过深"));
             }
             let f = insert_folder(c, &uid, parent.as_deref(), &name)?;
-            Ok(file_json(&st2, &f))
+            Ok(file_json(&st2, &f, lang))
         })
         .await?;
     Ok(ok_json(201, &v))
@@ -863,6 +866,7 @@ pub async fn upload_file(
     RawQuery(raw): RawQuery,
     body: Body,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let q = parse_query(raw.as_deref());
     let name = q_first(&q, "name")
@@ -912,7 +916,7 @@ pub async fn upload_file(
         ));
     }
     let row = finish_store(&st, &uid, target, &name, got, None).await?;
-    Ok(ok_json(201, &file_json(&st, &row)))
+    Ok(ok_json(201, &file_json(&st, &row, lang)))
 }
 
 /// 把收好的临时文件放进存储后端并写入记录。
@@ -989,6 +993,7 @@ pub async fn import_file(
     headers: HeaderMap,
     body: Body,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let url = opt_str(&b, "url", 4000)?
@@ -1063,7 +1068,7 @@ pub async fn import_file(
     tokio::spawn(async move {
         run_import(st2, uid, id, url, keep_name, reservation).await;
     });
-    Ok(ok_json(202, &file_json(&st, &row)))
+    Ok(ok_json(202, &file_json(&st, &row, lang)))
 }
 
 fn name_from_url(u: &url::Url) -> String {
@@ -1267,13 +1272,14 @@ pub async fn get_file_info(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "read").await?.user.id;
     let st2 = st.clone();
     let v = st
         .db
         .run(move |c| {
             let f = must_get(c, &uid, &id)?;
-            let mut v = file_json(&st2, &f);
+            let mut v = file_json(&st2, &f, lang);
             v["path"] = json!(breadcrumb(c, &uid, f.parent_id.as_deref())?);
             Ok(v)
         })
@@ -1288,6 +1294,7 @@ pub async fn patch_file(
     Path(id): Path<String>,
     body: Body,
 ) -> ApiResult<Response> {
+    let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
     let name = opt_str(&b, "name", MAX_NAME)?.map(|s| js_trim(&s).to_string());
@@ -1334,7 +1341,7 @@ pub async fn patch_file(
                 params![final_name, parent, now_iso(), f.id, uid],
             )?;
             let f = must_get(c, &uid, &f.id)?;
-            Ok(file_json(&st2, &f))
+            Ok(file_json(&st2, &f, lang))
         })
         .await?;
     Ok(ok_json(200, &v))
@@ -1673,14 +1680,17 @@ pub async fn file_text(
     ))
 }
 
+/// 服务重启时中断的转存的失败原因（存库为中文，读出时按语言翻译）。
+const RESTART_INTERRUPTED: &str = "服务重启，转存中断，请重新转存";
+
 /// 启动时：上次没跑完的转存标为失败，清理临时目录。
 pub async fn recover(st: &St) {
     let r = st
         .db
         .run(|c| {
             Ok(c.execute(
-                "UPDATE files SET status = 'failed', error = '服务重启，转存中断，请重新转存', updated_at = ? WHERE status = 'importing'",
-                [now_iso()],
+                "UPDATE files SET status = 'failed', error = ?, updated_at = ? WHERE status = 'importing'",
+                params![RESTART_INTERRUPTED, now_iso()],
             )?)
         })
         .await;

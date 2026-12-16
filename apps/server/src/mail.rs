@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::EnvSource;
+use crate::i18n::{Lang, fill};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TlsMode {
@@ -302,14 +303,22 @@ fn esc(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// 纯文本 + 简单 HTML（无外部资源、无追踪像素）。
+/// 纯文本 + 简单 HTML（无外部资源、无追踪像素）。文案来自语言包（`i18n/zh.rs`、`i18n/en.rs`）。
 fn compose(
+    lang: Lang,
     to: &str,
     site: &str,
     subject: &str,
     paras: &[&str],
     link: Option<(&str, &str)>,
 ) -> Mail {
+    let t = lang.texts();
+    // 站点名没改过（默认「笔记」）时，英文邮件用英文产品名
+    let site = if site == crate::users::DEFAULT_SITE_NAME {
+        t.default_site_name
+    } else {
+        site
+    };
     let mut text = String::new();
     let mut html = String::from(
         "<!DOCTYPE html><html><body style=\"font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;line-height:1.7;color:#17191c\">",
@@ -320,14 +329,15 @@ fn compose(
         html.push_str(&format!("<p>{}</p>", esc(p)));
     }
     if let Some((label, url)) = link {
-        text.push_str(&format!("{label}：\n{url}\n\n"));
+        text.push_str(&fill(t.mail_link_text, &[("label", label), ("url", url)]));
         html.push_str(&format!(
-            "<p><a href=\"{u}\">{l}</a></p><p style=\"color:#6b7280;font-size:13px\">如果按钮无法点击，请复制以下链接到浏览器打开：<br>{u}</p>",
+            "<p><a href=\"{u}\">{l}</a></p><p style=\"color:#6b7280;font-size:13px\">{fallback}</p>",
             u = esc(url),
-            l = esc(label)
+            l = esc(label),
+            fallback = fill(t.mail_link_fallback, &[("url", &esc(url))]),
         ));
     }
-    let footer = format!("—— {site}（此邮件由系统自动发送，请勿直接回复）");
+    let footer = fill(t.mail_footer, &[("site", site)]);
     text.push_str(&footer);
     text.push('\n');
     html.push_str(&format!(
@@ -336,52 +346,46 @@ fn compose(
     ));
     Mail {
         to: to.to_string(),
-        subject: format!("【{site}】{subject}"),
+        subject: fill(t.mail_subject, &[("site", site), ("subject", subject)]),
         text,
         html,
     }
 }
 
-pub fn verify_mail(to: &str, site: &str, link: &str) -> Mail {
+/// 注册验证邮件。`lang` 取触发发信的请求语言（默认中文）。
+pub fn verify_mail(lang: Lang, to: &str, site: &str, link: &str) -> Mail {
+    let t = lang.texts();
     compose(
+        lang,
         to,
         site,
-        "请验证你的邮箱",
-        &[
-            "你好，",
-            "你刚刚用这个邮箱注册了账号。请在 24 小时内点击下面的链接完成验证，验证后即可登录。",
-            "如果不是你本人操作，忽略这封邮件即可，账号不会被激活。",
-        ],
-        Some(("验证邮箱", link)),
+        t.verify_subject,
+        t.verify_paras,
+        Some((t.verify_button, link)),
     )
 }
 
-pub fn register_attempt_mail(to: &str, site: &str, login_hint: &str) -> Mail {
+pub fn register_attempt_mail(lang: Lang, to: &str, site: &str, login_hint: &str) -> Mail {
+    let t = lang.texts();
     compose(
+        lang,
         to,
         site,
-        "有人尝试用你的邮箱注册",
-        &[
-            "你好，",
-            "刚刚有人尝试用这个邮箱注册新账号，但这个邮箱已经有账号了，所以没有创建新账号。",
-            "如果是你本人：直接登录即可；忘记密码可以在登录页使用「找回密码」。如果邮箱还没验证，可以在登录页重新发送验证邮件。",
-            "如果不是你本人操作，忽略这封邮件即可，你的账号没有任何变化。",
-        ],
-        Some(("打开登录页", login_hint)),
+        t.attempt_subject,
+        t.attempt_paras,
+        Some((t.attempt_button, login_hint)),
     )
 }
 
-pub fn reset_mail(to: &str, site: &str, link: &str) -> Mail {
+pub fn reset_mail(lang: Lang, to: &str, site: &str, link: &str) -> Mail {
+    let t = lang.texts();
     compose(
+        lang,
         to,
         site,
-        "重置密码",
-        &[
-            "你好，",
-            "我们收到了重置这个账号密码的请求。请在 30 分钟内点击下面的链接设置新密码，链接只能使用一次。设置新密码后，所有已登录的设备都需要重新登录。",
-            "如果不是你本人操作，忽略这封邮件即可，密码不会改变。",
-        ],
-        Some(("重置密码", link)),
+        t.reset_subject,
+        t.reset_paras,
+        Some((t.reset_button, link)),
     )
 }
 
@@ -543,6 +547,7 @@ mod tests {
         })
         .unwrap();
         let mail = verify_mail(
+            Lang::Zh,
             "u@example.com",
             "笔记",
             "https://x.example/note/#/verify?token=abc",
@@ -564,11 +569,51 @@ mod tests {
 
     #[test]
     fn content() {
-        let m = reset_mail("a@b.co", "笔<记>", "https://x/#/reset?token=t&x=1");
+        let m = reset_mail(
+            Lang::Zh,
+            "a@b.co",
+            "笔<记>",
+            "https://x/#/reset?token=t&x=1",
+        );
         assert_eq!(m.subject, "【笔<记>】重置密码");
         assert!(m.text.contains("https://x/#/reset?token=t&x=1"));
         assert!(m.html.contains("token=t&amp;x=1"));
         assert!(m.html.contains("笔&lt;记&gt;"));
         assert!(!m.html.contains("<img"));
+    }
+
+    #[test]
+    fn content_zh_unchanged() {
+        // 中文邮件与改为语言包之前逐字相同
+        let m = verify_mail(Lang::Zh, "a@b.co", "笔记", "https://x/#/verify?token=t");
+        assert_eq!(m.subject, "【笔记】请验证你的邮箱");
+        assert_eq!(
+            m.text,
+            "你好，\n\n你刚刚用这个邮箱注册了账号。请在 24 小时内点击下面的链接完成验证，验证后即可登录。\n\n如果不是你本人操作，忽略这封邮件即可，账号不会被激活。\n\n验证邮箱：\nhttps://x/#/verify?token=t\n\n—— 笔记（此邮件由系统自动发送，请勿直接回复）\n"
+        );
+        assert!(m.html.contains(
+            "如果按钮无法点击，请复制以下链接到浏览器打开：<br>https://x/#/verify?token=t</p>"
+        ));
+    }
+
+    #[test]
+    fn content_en() {
+        let m = reset_mail(Lang::En, "a@b.co", "笔记", "https://x/#/reset?token=t&x=1");
+        assert_eq!(m.subject, "[Note] Reset your password");
+        assert!(
+            m.text
+                .contains("Reset password:\nhttps://x/#/reset?token=t&x=1\n")
+        );
+        assert!(
+            m.text
+                .ends_with("— Note (This is an automated message. Please don't reply.)\n")
+        );
+        assert!(
+            m.html
+                .contains("copy this link into your browser:<br>https://x/#/reset?token=t&amp;x=1")
+        );
+        // 自定义站点名保留原样
+        let m = verify_mail(Lang::En, "a@b.co", "团队笔记", "https://x/#/verify?token=t");
+        assert_eq!(m.subject, "[团队笔记] Verify your email");
     }
 }

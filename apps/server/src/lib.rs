@@ -13,6 +13,7 @@ pub mod downloads;
 pub mod enrich;
 pub mod errors;
 pub mod files;
+pub mod i18n;
 pub mod import_xhs;
 pub mod jsutil;
 pub mod mail;

@@ -140,6 +140,12 @@ pub async fn auth_config(State(st): State<St>) -> ApiResult<Response> {
         .db
         .run(|c| Ok((registration_mode(c)?, site_name(c)?)))
         .await?;
+    // 站点名没改过（默认「笔记」）时，英文界面显示英文产品名
+    let name = if name == crate::users::DEFAULT_SITE_NAME {
+        crate::i18n::current().texts().default_site_name.to_string()
+    } else {
+        name
+    };
     let mut body = json!({ "registration": registration, "site_name": name, "mail_enabled": st.mailer.enabled() });
     // 统一账号登录入口（NOTE_SSO_URL）：只接受 http(s) 地址或站内绝对路径，空则不返回该字段
     if let Some(u) = st.env.non_empty("NOTE_SSO_URL") {
@@ -215,15 +221,16 @@ pub async fn register(State(st): State<St>, req: Request) -> ApiResult<Response>
         })
         .await?;
     let site = st.db.run(|c| site_name(c)).await?;
+    let lang = crate::i18n::current();
     match outcome {
         RegisterOutcome::Created { email, token } => {
             let link = format!("{}#/verify?token={token}", link_base(&st));
-            send_mail(&st, verify_mail(&email, &site, &link));
+            send_mail(&st, verify_mail(lang, &email, &site, &link));
         }
         RegisterOutcome::Existing { email } => {
             send_mail(
                 &st,
-                register_attempt_mail(&email, &site, &format!("{}#/login", link_base(&st))),
+                register_attempt_mail(lang, &email, &site, &format!("{}#/login", link_base(&st))),
             );
         }
     }
@@ -289,8 +296,9 @@ pub async fn resend_verification(State(st): State<St>, req: Request) -> ApiResul
             .await?;
         if let Some(token) = token {
             let site = st.db.run(|c| site_name(c)).await?;
+            let lang = crate::i18n::current();
             let link = format!("{}#/verify?token={token}", link_base(&st));
-            send_mail(&st, verify_mail(&email, &site, &link));
+            send_mail(&st, verify_mail(lang, &email, &site, &link));
         }
     }
     Ok(ok_json(200, &json!({ "ok": true })))
@@ -406,9 +414,16 @@ fn sso_error(headers: &HeaderMap, e: ApiError) -> Response {
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
+    // 浏览器直接打开：语言先看 cookie nwc_lang，再看 Accept-Language（见 i18n::detect）
+    let lang = crate::i18n::current();
+    let t = lang.texts();
     let html = format!(
-        "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>统一账号登录</title><body style=\"font:16px/1.7 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem\"><h1 style=\"font-size:1.25rem\">无法使用统一账号登录</h1><p>{}</p><p><a href=\"./\">返回笔记登录页</a></p></body></html>",
-        esc(&e.message)
+        "<!doctype html><html lang=\"{}\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{}</title><body style=\"font:16px/1.7 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem\"><h1 style=\"font-size:1.25rem\">{}</h1><p>{}</p><p><a href=\"./\">{}</a></p></body></html>",
+        t.sso_html_lang,
+        esc(t.sso_title),
+        esc(t.sso_heading),
+        esc(&crate::i18n::tr(lang, &e.message)),
+        esc(t.sso_back),
     );
     let mut res = (
         axum::http::StatusCode::from_u16(e.status).unwrap_or(axum::http::StatusCode::FORBIDDEN),
@@ -565,8 +580,9 @@ pub async fn forgot_password(State(st): State<St>, req: Request) -> ApiResult<Re
             .await?;
         if let Some(token) = token {
             let site = st.db.run(|c| site_name(c)).await?;
+            let lang = crate::i18n::current();
             let link = format!("{}#/reset?token={token}", link_base(&st));
-            send_mail(&st, reset_mail(&email, &site, &link));
+            send_mail(&st, reset_mail(lang, &email, &site, &link));
         }
     }
     Ok(ok_json(200, &json!({ "ok": true })))
