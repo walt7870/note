@@ -1,16 +1,20 @@
 {
-  "version": "0.5.0",
-  "android_version_code": 5,
+  "version": "0.6.0",
+  "android_version_code": 6,
   "notes": [
-    "文件管理：服务器本地或 S3 存储，上传本机文件、粘贴链接让服务器转存，支持预览、下载和复制下载链接；CLI 与 MCP 也能读写文件",
-    "安卓：在「文件」里点「发送到…」，从系统分享面板选择微信、QQ、邮件等应用，直接把文件发出去",
-    "安卓：在微信等应用里把 PDF、Word、压缩包等文件「分享」或「用其他应用打开」到笔记，可选文件夹存进「文件」；图片也可选择存为笔记或存到文件",
-    "安卓 0.4.0 用户：界面会自动更新，但「发送到…」和接收文件需要安装 0.5.0"
+    "界面全面支持中文和英文：在「设置 → 外观 → 语言」或登录页底部切换，默认跟随浏览器或系统语言；日期、数字、文件大小按语言显示",
+    "网页版在 niuwancheng.cn 各站共用同一个语言选择，一处切换处处生效；服务器返回的错误说明、验证与重置密码邮件也跟随语言",
+    "浏览器扩展「笔记剪藏」支持中文和英文，在扩展设置页切换；英文名 Note Clipper",
+    "安卓：系统语言为英文时，应用名显示为 Note，分享菜单显示 Save to Note",
+    "Windows：托盘菜单和窗口标题跟随界面语言",
+    "官网和下载页新增英文版：/note/site/en/、/note/download/en/"
   ],
   "notes_en": [
-    "File management: store files on the server or in S3, upload from your device, or paste a link and let the server import it; preview, download, and copy download links. The CLI and MCP can read and write files too",
-    "Android: tap Send to… in Files and pick WeChat, QQ, email, or another app from the system share sheet to send the file directly",
-    "Android: share or \"Open with\" PDFs, Word docs, zips, and other files from WeChat and other apps to Note, then pick a folder to save them in Files; images can be saved as a note or to Files",
-    "Android 0.4.0 users: the interface updates automatically, but Send to… and receiving files require installing 0.5.0"
+    "Full English and Chinese interface: switch in Settings → Appearance → Language or at the bottom of the sign-in page. By default it follows your browser or system language, and dates, numbers, and file sizes are formatted to match",
+    "On the web, all niuwancheng.cn sites share one language choice, so switching once applies everywhere. Server error messages and verification and password-reset emails follow your language too",
+    "The Note Clipper browser extension now supports English and Chinese; switch in the extension's settings",
+    "Android: with an English system language, the app is named Note and the share menu shows Save to Note",
+    "Windows: the tray menu and window title follow the interface language",
+    "The website and download page are now available in English: /note/site/en/ and /note/download/en/"
   ]
 }
