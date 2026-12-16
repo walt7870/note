@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "笔记剪藏",
+    "description": "扩展名称"
+  },
+  "extDescription": {
+    "message": "把网页、文章、图片和截图一键收进你的笔记，并同步小红书、B 站、知乎、抖音的收藏。",
+    "description": "扩展描述（最多 132 个字符）"
+  },
+  "actionTitle": {
+    "message": "收藏到笔记（Alt+Shift+S）",
+    "description": "工具栏按钮的提示"
+  },
+  "commandClip": {
+    "message": "收藏当前页",
+    "description": "快捷键的说明"
+  }
+}

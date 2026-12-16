@@ -1,11 +1,15 @@
 // service worker：随手收藏（弹窗、右键菜单、快捷键共用），以及图片转存与截图。
 // 三个入口最终都调用 clipPage / clipLink / clipImage / clipScreenshot，便于测试和以后复用。
-/* global NoteClipper, NoteClipperApi, NoteClipperFiles */
+/* global NoteClipper, NoteClipperApi, NoteClipperFiles, NoteClipperI18n */
 (function (g) {
   'use strict';
   const { api, getSettings, webUrl, normalizeServer } = NoteClipperApi;
   const NC = NoteClipper;
+  const I18n = NoteClipperI18n;
+  const { t } = I18n;
   const MAX_IMAGES = 20;
+  // 来源设备：服务端存的数据（与安卓等客户端的取值并列），不随界面语言变化
+  const DEVICE = '浏览器扩展'; // i18n-ok
 
   function clipFiles() {
     return [
@@ -13,6 +17,7 @@
       'vendor/Readability-readerable.js',
       'vendor/turndown.js',
       'vendor/turndown-plugin-gfm.js',
+      ...NoteClipperFiles.i18n,
       'lib/registry.js',
       ...NoteClipperFiles.adapters,
       'content/extract.js',
@@ -25,10 +30,12 @@
     } catch (e) {
       throw new Error(
         /Cannot access|cannot be scripted|chrome:\/\/|edge:\/\/|webstore/i.test(String(e && e.message))
-          ? '这个页面不允许扩展读取（浏览器内部页面或应用商店），只能收藏链接'
-          : `读取页面失败：${e.message}`,
+          ? t('error.pageBlocked')
+          : t('error.readPage', { error: e.message }),
       );
     }
+    // 页面里的脚本与扩展用同一种界面语言（页面脚本读不到设置时也不会用错）
+    await inTab(tabId, (l) => globalThis.NoteClipperI18n && NoteClipperI18n.use(l), [I18n.lang]).catch(() => {});
   }
 
   async function inTab(tabId, func, args = []) {
@@ -163,7 +170,7 @@
         space_id: form.space_id || undefined,
         parent_id: form.parent_id || undefined,
         client_id,
-        source: { app: info.app, url: info.url, device: '浏览器扩展', meta: sourceMeta(info) },
+        source: { app: info.app, url: info.url, device: DEVICE, meta: sourceMeta(info) },
       },
     });
     let imageReport;
@@ -180,7 +187,7 @@
         title: linkText ? String(linkText).trim().slice(0, 200) || undefined : undefined,
         status: 'inbox',
         client_id: await NC.clipClientId('page', url),
-        source: { app: NC.detectApp(url), url: linkUrl, device: '浏览器扩展' },
+        source: { app: NC.detectApp(url), url: linkUrl, device: DEVICE },
       },
     });
     return result(status, data);
@@ -196,9 +203,10 @@
     } catch (e) {
       fetched = { ok: false, error: e.message };
     }
-    const title = `图片：${(info.title || NC.hostOf(pageUrl)).slice(0, 80)}`;
+    const title = t('note.imageTitle', { title: (info.title || NC.hostOf(pageUrl)).slice(0, 80) });
     const head = remark && remark.trim() ? remark.trim() + '\n\n' : '';
-    const tail = `\n\n来自 [${(info.title || pageUrl).replace(/[\[\]]/g, '')}](${pageUrl})\n\n原图：${srcUrl}`;
+    const link = `[${(info.title || pageUrl).replace(/[\[\]]/g, '')}](${pageUrl})`;
+    const tail = `\n\n${t('note.imageFrom', { link })}\n\n${t('note.imageOriginal', { url: srcUrl })}`;
     const { status, data } = await api('/notes', {
       json: {
         kind: 'clip',
@@ -206,7 +214,7 @@
         body_md: `${head}![](${srcUrl})${tail}`,
         status: 'inbox',
         client_id: await NC.clipClientId('img', srcUrl),
-        source: { app: info.app || NC.detectApp(pageUrl), url: info.url || pageUrl, device: '浏览器扩展', meta: { ...sourceMeta(info), image: /^https?:/.test(srcUrl) ? srcUrl : undefined } },
+        source: { app: info.app || NC.detectApp(pageUrl), url: info.url || pageUrl, device: DEVICE, meta: { ...sourceMeta(info), image: /^https?:/.test(srcUrl) ? srcUrl : undefined } },
       },
     });
     let image = { saved: 0, failed: 0 };
@@ -231,19 +239,19 @@
     const tab = await chrome.tabs.get(tabId);
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
     const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    const title = `截图：${(tab.title || NC.hostOf(tab.url || '') || '页面').slice(0, 80)}`;
+    const title = t('note.shotTitle', { title: (tab.title || NC.hostOf(tab.url || '') || t('note.shotFallback')).slice(0, 80) });
     const http = /^https?:/.test(tab.url || '');
     const { data } = await api('/notes', {
       json: {
         kind: 'clip',
         title,
-        body_md: (remark && remark.trim() ? remark.trim() + '\n\n' : '') + '（截图上传中）',
+        body_md: (remark && remark.trim() ? remark.trim() + '\n\n' : '') + t('note.shotUploading'),
         status: 'inbox',
-        source: http ? { app: NC.detectApp(tab.url), url: tab.url, device: '浏览器扩展', meta: { title: (tab.title || '').slice(0, 500) } } : { app: 'manual', device: '浏览器扩展' },
+        source: http ? { app: NC.detectApp(tab.url), url: tab.url, device: DEVICE, meta: { title: (tab.title || '').slice(0, 500) } } : { app: 'manual', device: DEVICE },
       },
     });
     const path = await upload(data.id, { b64, mime: 'image/png', url: 'screenshot.png' });
-    const body = (remark && remark.trim() ? remark.trim() + '\n\n' : '') + `![截图](${path})` + (http ? `\n\n页面：${tab.url}` : '');
+    const body = (remark && remark.trim() ? remark.trim() + '\n\n' : '') + `![${t('note.shotAlt')}](${path})` + (http ? `\n\n${t('note.shotPage', { url: tab.url })}` : '');
     await patchBody(data.id, () => body);
     return result(201, data, { images: { saved: 1, failed: 0 } });
   }

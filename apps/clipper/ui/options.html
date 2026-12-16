@@ -2,55 +2,70 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>笔记剪藏 · 设置</title>
+  <title data-i18n="options.title"></title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <main class="page">
-    <h1>笔记剪藏 · 设置</h1>
+    <h1 data-i18n="options.title"></h1>
+
+    <section class="card" aria-labelledby="h-lang">
+      <h2 id="h-lang" data-i18n="options.lang.heading"></h2>
+      <div class="field">
+        <label for="lang" data-i18n="options.lang.label"></label>
+        <select id="lang">
+          <option value="" data-i18n="options.lang.auto"></option>
+          <option value="zh" lang="zh-CN" data-i18n="lang.zh"></option>
+          <option value="en" lang="en" data-i18n="lang.en"></option>
+        </select>
+      </div>
+    </section>
 
     <section class="card" aria-labelledby="h-server">
-      <h2 id="h-server">笔记服务</h2>
+      <h2 id="h-server" data-i18n="options.server.heading"></h2>
       <form id="server-form" novalidate>
         <div class="field">
-          <label for="server">服务地址</label>
+          <label for="server" data-i18n="options.server.url"></label>
           <input type="url" id="server" placeholder="https://www.niuwancheng.cn/note/" autocomplete="url">
           <span class="field-error" id="server-error" hidden></span>
         </div>
         <div class="field">
-          <label for="token">个人 API 令牌</label>
+          <label for="token" data-i18n="options.token.label"></label>
           <input type="password" id="token" autocomplete="off" spellcheck="false">
-          <span class="muted small">在笔记网页「设置 → API 令牌」新建，勾选 <b>read</b> 和 <b>write</b>。令牌只保存在本机浏览器里，保存后不再显示。</span>
+          <span class="muted small" data-i18n-rich="options.token.help"><b data-slot="read">read</b><b data-slot="write">write</b></span>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="save-server" type="submit">保存</button>
-          <button class="btn" id="test" type="button">测试连接</button>
+          <button class="btn btn-primary" id="save-server" type="submit" data-i18n="options.save"></button>
+          <button class="btn" id="test" type="button" data-i18n="options.test"></button>
         </div>
         <div id="server-result" class="notice" role="status" aria-live="polite" hidden></div>
       </form>
     </section>
 
     <section class="card" aria-labelledby="h-sites">
-      <h2 id="h-sites">站点同步</h2>
-      <p class="muted small">启用某个站点时，浏览器会请求访问该网站的权限；同步时扩展在你已登录的网页里读取收藏，用你的令牌写进笔记。笔记服务不会拿到任何站点的 Cookie。</p>
+      <h2 id="h-sites" data-i18n="options.sites.heading"></h2>
+      <p class="muted small" data-i18n="options.sites.intro"></p>
       <ul id="sites" class="sites"></ul>
     </section>
 
     <section class="card" aria-labelledby="h-clip">
-      <h2 id="h-clip">随手收藏</h2>
+      <h2 id="h-clip" data-i18n="options.clip.heading"></h2>
       <ul class="plain">
-        <li>工具栏按钮或快捷键 <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>：收藏当前页，可改标题、选位置、加标签和备注。文章页默认保存正文，视频页默认不保存。</li>
-        <li>右键菜单：收藏此页、此链接、选中文字、此图片。</li>
-        <li>同一页面重复收藏不会新建条目。快捷键可在 <code id="shortcuts">chrome://extensions/shortcuts</code> 修改。</li>
+        <li data-i18n-rich="options.clip.toolbar"><span data-slot="keys"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span></li>
+        <li data-i18n="options.clip.menu"></li>
+        <li data-i18n-rich="options.clip.shortcuts"><code id="shortcuts" data-slot="shortcuts">chrome://extensions/shortcuts</code></li>
       </ul>
     </section>
 
     <section class="card" aria-labelledby="h-privacy">
-      <h2 id="h-privacy">隐私</h2>
-      <p class="small">扩展只在你点击收藏、启用的站点同步时读取页面，只把你选择保存的内容发到你自己填写的笔记服务。不收集浏览记录，不向任何第三方发送数据。</p>
+      <h2 id="h-privacy" data-i18n="options.privacy.heading"></h2>
+      <p class="small" data-i18n="options.privacy.text"></p>
     </section>
   </main>
+  <script src="../lib/i18n/zh.js"></script>
+  <script src="../lib/i18n/en.js"></script>
+  <script src="../lib/i18n/core.js"></script>
   <script src="../lib/registry.js"></script>
   <script src="../adapters/xhs.js"></script>
   <script src="../adapters/bilibili.js"></script>

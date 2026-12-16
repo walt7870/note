@@ -1,11 +1,12 @@
 // 工具栏弹窗：收藏当前页（标题、位置、标签、备注、正文、图片、截图）与站点同步列表。
-/* global send, timeAgo, syncSummary, syncSites, el */
+/* global I18n, t, send, syncSummary, syncSites, conflictLine, el */
 'use strict';
 
 const $ = (id) => document.getElementById(id);
 let tabId = null;
 let info = null;
 let settings = null;
+const MAX_IMAGES = 20; // 与 lib/clip.js 一致：单次最多转存的图片数
 
 function selectTab(which) {
   for (const t of ['clip', 'sync']) {
@@ -22,7 +23,7 @@ function showResult(kind, text, link) {
   box.textContent = text;
   if (link) {
     box.append(' ');
-    box.append(el('a', { href: link, target: '_blank', rel: 'noopener', text: '打开笔记' }));
+    box.append(el('a', { href: link, target: '_blank', rel: 'noopener', text: t('popup.openNote') }));
   }
 }
 
@@ -38,7 +39,7 @@ async function loadSpaces() {
 
 async function loadFolders(spaceId) {
   const sel = $('folder');
-  sel.replaceChildren(el('option', { value: '', text: '知识库根目录' }));
+  sel.replaceChildren(el('option', { value: '', text: t('popup.rootFolder') }));
   $('folder-field').hidden = !spaceId;
   if (!spaceId) return;
   const r = await send('spaces.tree', { id: spaceId });
@@ -64,8 +65,8 @@ async function initClip() {
   }
   info = r.info;
   $('clip-form').hidden = false;
-  $('site-chip').textContent = info.adapter_name === '通用网页' ? info.site || '网页' : info.adapter_name;
-  $('author-line').textContent = [info.author, info.published_at ? new Date(info.published_at).toLocaleDateString('zh-CN') : ''].filter(Boolean).join(' · ');
+  $('site-chip').textContent = info.adapter_id === 'web' ? info.site || t('popup.webpage') : info.adapter_name;
+  $('author-line').textContent = [info.author, info.published_at ? I18n.fmtDate(info.published_at) : ''].filter(Boolean).join(' · ');
   $('title').value = info.title || '';
   $('url-line').textContent = info.url;
   $('url-line').title = info.url;
@@ -77,7 +78,7 @@ async function initClip() {
   $('save-body').checked = !!info.save_body_default;
   if (info.images_capable && info.image_count > 0) {
     $('save-images-wrap').hidden = false;
-    $('image-count').textContent = `（${Math.min(info.image_count, 20)} 张${info.image_count > 20 ? '，最多 20' : ''}）`;
+    $('image-count').textContent = info.image_count > MAX_IMAGES ? t('popup.imageCountMax', { count: MAX_IMAGES, max: MAX_IMAGES }) : t('popup.imageCount', { count: info.image_count });
   }
   if (info.warning) showResult('warn', info.warning);
   $('title').focus();
@@ -89,7 +90,7 @@ async function onSave(e) {
   const btn = $('save');
   btn.disabled = true;
   $('shot').disabled = true;
-  btn.textContent = $('save-images').checked ? '正在收藏并转存图片…' : '正在收藏…';
+  btn.textContent = t($('save-images').checked ? 'popup.savingImages' : 'popup.saving');
   $('clip-result').hidden = true;
   const form = {
     title: $('title').value.trim(),
@@ -104,14 +105,14 @@ async function onSave(e) {
   const r = await send('clip.page', { tabId, form });
   btn.disabled = false;
   $('shot').disabled = false;
-  btn.textContent = '收藏';
-  if (!r.ok) return showResult('error', `收藏失败：${r.error}。填写的内容还在，可以重试。`);
-  let text = r.created ? '已收藏。' : '这一页已经收藏过，没有重复添加。';
+  btn.textContent = t('popup.save');
+  if (!r.ok) return showResult('error', t('popup.saveFailed', { error: String(r.error || '').replace(/[。.]$/, '') }));
+  let text = t(r.created ? 'popup.saved' : 'popup.duplicate');
   if (r.images && (r.images.saved || r.images.failed)) {
-    text += `图片转存 ${r.images.saved} 张`;
-    if (r.images.failed) text += `，${r.images.failed} 张没能转存（已保留原链接）`;
-    if (r.images.skipped) text += `，另有 ${r.images.skipped} 张超出单次上限`;
-    text += '。';
+    const parts = [t('popup.img.saved', { count: r.images.saved })];
+    if (r.images.failed) parts.push(t('popup.img.failed', { count: r.images.failed }));
+    if (r.images.skipped) parts.push(t('popup.img.skipped', { count: r.images.skipped }));
+    text = t('popup.result', { status: text, images: t('popup.img.report', { list: I18n.list(parts) }) });
   }
   showResult(r.images && r.images.failed ? 'warn' : 'ok', text, r.note_url);
 }
@@ -119,12 +120,12 @@ async function onSave(e) {
 async function onShot() {
   const btn = $('shot');
   btn.disabled = true;
-  btn.textContent = '正在截图…';
+  btn.textContent = t('popup.shooting');
   const r = await send('clip.screenshot', { tabId, remark: $('remark').value });
   btn.disabled = false;
-  btn.textContent = '截取可见区域';
-  if (!r.ok) return showResult('error', `截图失败：${r.error}`);
-  showResult('ok', '截图已保存为笔记。', r.note_url);
+  btn.textContent = t('popup.shot');
+  if (!r.ok) return showResult('error', t('popup.shotFailed', { error: r.error }));
+  showResult('ok', t('popup.shotSaved'), r.note_url);
 }
 
 // ---------- 站点同步 ----------
@@ -139,10 +140,10 @@ async function renderSites() {
     const run = running[a.id];
     const last = (s.lastSync || {})[a.id];
     const dot = el('span', { class: `status-dot ${run ? 'running' : last ? (last.ok ? 'ok' : 'error') : ''}`, 'aria-hidden': 'true' });
-    const status = run ? `${run.text || '同步中…'}` : cfg.enabled ? syncSummary(last) : '未启用：需要先授权访问该网站';
+    const status = run ? run.text || t('sync.running') : cfg.enabled ? syncSummary(last) : t('popup.site.disabled');
     const actions = el('div', { class: 'site-actions' });
     if (!cfg.enabled) {
-      actions.append(el('button', { class: 'btn btn-small', type: 'button', text: '去设置里启用', onclick: () => chrome.runtime.openOptionsPage() }));
+      actions.append(el('button', { class: 'btn btn-small', type: 'button', text: t('popup.site.enable'), onclick: () => chrome.runtime.openOptionsPage() }));
     } else {
       const auto = el('input', { type: 'checkbox', checked: !!cfg.auto });
       auto.addEventListener('change', async () => {
@@ -150,20 +151,20 @@ async function renderSites() {
         await send('site.set', { id: a.id, auto: auto.checked });
         auto.disabled = false;
       });
-      actions.append(el('label', { class: 'switch' }, auto, a.sync.navigates ? '打开网站时自动增量同步' : '打开网站时自动同步'));
+      actions.append(el('label', { class: 'switch' }, auto, t(a.sync.navigates ? 'sync.autoIncremental' : 'sync.auto')));
       if (run) {
-        actions.append(el('button', { class: 'btn btn-small', type: 'button', text: '停止', onclick: (e) => { e.target.disabled = true; send('sync.stop', { id: a.id }); } }));
+        actions.append(el('button', { class: 'btn btn-small', type: 'button', text: t('common.stop'), onclick: (e) => { e.target.disabled = true; send('sync.stop', { id: a.id }); } }));
       } else {
-        actions.append(el('button', { class: 'btn btn-small btn-primary', type: 'button', text: '立即同步', onclick: async (e) => { e.target.disabled = true; const r = await send('sync.run', { id: a.id }); if (!r.ok) e.target.disabled = false; } }));
+        actions.append(el('button', { class: 'btn btn-small btn-primary', type: 'button', text: t('sync.now'), onclick: async (e) => { e.target.disabled = true; const r = await send('sync.run', { id: a.id }); if (!r.ok) e.target.disabled = false; } }));
       }
     }
     const li = el('li', { class: 'site' },
-      el('div', { class: 'site-head' }, el('span', { class: 'site-name', text: a.name }), el('span', { class: 'muted small', text: `知识库「${a.sync.space}」` })),
+      el('div', { class: 'site-head' }, el('span', { class: 'site-name', text: a.name }), el('span', { class: 'muted small', text: t('popup.site.space', { space: a.sync.space }) })),
       el('div', { class: 'site-status' }, dot, status),
       actions);
-    const notes = last && cfg.enabled && !run ? [].concat(last.warnings || [], (last.conflicts || []).filter((c) => c.reason !== 'no_legacy_match').slice(0, 5).map((c) => `「${c.title}」：${c.message}`)) : [];
+    const notes = last && cfg.enabled && !run ? [].concat(last.warnings || [], (last.conflicts || []).filter((c) => c.reason !== 'no_legacy_match').slice(0, 5).map(conflictLine)) : [];
     if (notes.length) li.append(el('ul', { class: 'site-detail' }, ...notes.map((n) => el('li', { text: n }))));
-    if (last && last.space_url && !run && cfg.enabled) li.querySelector('.site-status').append(' ', el('a', { href: last.space_url, target: '_blank', rel: 'noopener', text: '查看' }));
+    if (last && last.space_url && !run && cfg.enabled) li.querySelector('.site-status').append(' ', el('a', { href: last.space_url, target: '_blank', rel: 'noopener', text: t('common.view') }));
     ul.append(li);
   }
 }
@@ -173,6 +174,10 @@ chrome.storage.onChanged.addListener((changes) => {
 });
 
 async function init() {
+  await I18n.init();
+  I18n.applyDom(document);
+  // 在设置页切换语言后，打开着的弹窗整页按新语言重来（表单还没提交，重新读取页面即可）
+  I18n.onChange(() => location.reload());
   $('open-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('go-setup').addEventListener('click', () => chrome.runtime.openOptionsPage());
   $('tab-clip').addEventListener('click', () => selectTab('clip'));
@@ -227,9 +232,10 @@ async function checkExtensionUpdate() {
     }
     if (!latest || !newer(latest, current)) return;
     const box = $('ext-update');
-    box.textContent = `笔记剪藏 ${latest} 可以更新了（当前 ${current}）。`;
-    box.append(el('a', { href: DOWNLOAD_PAGE, target: '_blank', rel: 'noopener', text: '下载新版' }));
-    box.append(el('span', { class: 'muted small', text: '解压覆盖原来的文件夹，再在扩展管理页点「重新加载」即可，设置和登录都会保留。' }));
+    await I18n.init();
+    box.textContent = t('popup.update.available', { latest, current });
+    box.append(el('a', { href: DOWNLOAD_PAGE, target: '_blank', rel: 'noopener', text: t('popup.update.download') }));
+    box.append(el('span', { class: 'muted small', text: t('popup.update.howto') }));
     box.hidden = false;
   } catch {
     /* 断网或发布页不可用：不打扰 */

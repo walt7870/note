@@ -18,7 +18,17 @@
    * }
    */
   function register(def) {
-    if (!def || !def.id) throw new Error('适配器缺少 id');
+    if (!def || !def.id) throw new Error('adapter id is required');
+    // 显示名按界面语言取语言包里的 site.<id>；语言包里没有时用适配器自己写的 name
+    const fallback = def.name;
+    Object.defineProperty(def, 'name', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const I = g.NoteClipperI18n;
+        return I && I.has('site.' + def.id) ? I.t('site.' + def.id) : fallback;
+      },
+    });
     const i = adapters.findIndex((a) => a.id === def.id);
     if (i >= 0) adapters[i] = def;
     else adapters.push(def);

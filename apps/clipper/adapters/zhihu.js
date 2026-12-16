@@ -7,6 +7,7 @@
 //   GET /api/v4/collections/<id>/items?offset=&limit=20 → data[]{created, content{type, id, url, title, question.title, author.name, excerpt}}
 //   接口失败时，在收藏夹详情页（/collection/<id>）退回读取页面结构。
 (function () {
+  const t = (key, params) => NoteClipperI18n.t(key, params);
   const API = 'https://www.zhihu.com/api/v4';
 
   function mapContent(c, created) {
@@ -37,7 +38,7 @@
       case 'pin':
         item_id = `pin_${id}`;
         url = `https://www.zhihu.com/pin/${id}`;
-        title = c.excerpt_title || c.excerpt || '想法';
+        title = c.excerpt_title || c.excerpt || '想法'; // i18n-ok：存到服务端的条目标题，不随界面语言变
         break;
       default:
         return null;
@@ -73,7 +74,7 @@
   async function paged(ctx, url, onPage) {
     for (let offset = 0; ; offset += 20) {
       const j = await ctx.fetchJson(`${url}${url.includes('?') ? '&' : '?'}offset=${offset}&limit=20`);
-      if (!j || !Array.isArray(j.data)) throw new Error('知乎接口的返回结构和预期不同（没有 data 数组），可能是知乎改版');
+      if (!j || !Array.isArray(j.data)) throw new Error(t('sync.zhihu.badShape'));
       const stop = onPage(j.data);
       if (stop || !j.paging || j.paging.is_end || !j.data.length) return;
       if (ctx.stopped()) return;
@@ -83,7 +84,7 @@
 
   NoteClipper.register({
     id: 'zhihu',
-    name: '知乎',
+    name: '知乎', // i18n-ok：显示名以语言包 site.<id> 为准，这里是缺键时的回退
     app: 'zhihu',
     hosts: ['zhihu.com'],
     permissions: ['https://www.zhihu.com/*', 'https://zhuanlan.zhihu.com/*'],
@@ -100,7 +101,7 @@
             url: `https://www.zhihu.com/question/${answer[1]}/answer/${answer[2]}`,
             title: dom.text(doc, ['h1.QuestionHeader-title']) || dom.meta(doc, 'og:title'),
             author: dom.text(item, ['.AuthorInfo-name', '.AuthorInfo meta[itemprop=name]']) || dom.attr(item, ['.AuthorInfo meta[itemprop="name"]'], 'content'),
-            site: '知乎',
+            site: '知乎', // i18n-ok：来源 meta 的站点名，存到服务端
             published_at: NoteClipper.toIso(dom.attr(item, ['meta[itemprop="dateCreated"]'], 'content')),
             contentRoot: dom.el(item, ['.RichContent-inner .RichText', '.RichText']),
           };
@@ -111,17 +112,17 @@
             url: `https://zhuanlan.zhihu.com/p/${article[1]}`,
             title: dom.text(doc, ['h1.Post-Title']) || dom.meta(doc, 'og:title'),
             author: dom.text(doc, ['.AuthorInfo-name', '.Post-Author .UserLink-link']),
-            site: '知乎专栏',
+            site: '知乎专栏', // i18n-ok：来源 meta 的站点名，存到服务端
             published_at: NoteClipper.toIso(dom.meta(doc, 'article:published_time')),
             image: dom.meta(doc, 'og:image'),
             contentRoot: dom.el(doc, ['.Post-RichText', '.RichText']),
           };
         }
-        return { site: '知乎' };
+        return { site: '知乎' }; // i18n-ok：来源 meta 的站点名，存到服务端
       },
     },
     sync: {
-      space: '知乎收藏',
+      space: '知乎收藏', // i18n-ok：服务端知识库的实际名称（collection.rs SITES）
       startUrl: 'https://www.zhihu.com/',
       tabMatch: 'https://www.zhihu.com/*',
       navigates: false,
@@ -134,10 +135,10 @@
         let complete = true;
         try {
           const me = await ctx.fetchJson(`${API}/me`);
-          if (!me || !me.url_token) throw new Error('知乎未登录：请先在 zhihu.com 登录');
+          if (!me || !me.url_token) throw new Error(t('sync.zhihu.notLoggedIn'));
           const folders = [];
           await paged(ctx, `${API}/people/${encodeURIComponent(me.url_token)}/collections`, (data) => {
-            for (const f of data) if (f && f.id) folders.push({ id: f.id, name: String(f.title || '').trim() || `收藏夹 ${f.id}` });
+            for (const f of data) if (f && f.id) folders.push({ id: f.id, name: String(f.title || '').trim() || `收藏夹 ${f.id}` }); // i18n-ok：目录名
           });
           for (const f of folders) {
             if (ctx.stopped() || items.size >= ctx.job.limit) {
@@ -154,7 +155,7 @@
                 albums[f.name].push(it.item_id);
                 if (!items.has(it.item_id)) items.set(it.item_id, it);
               }
-              ctx.progress(`收藏夹「${f.name}」：共读到 ${items.size} 条`, items.size);
+              ctx.progress(t('sync.progress.total', { label: t('sync.label.folder', { name: f.name }), count: items.size }), items.size);
               if (hitKnown) complete = false;
               return hitKnown || items.size >= ctx.job.limit;
             });
@@ -162,8 +163,8 @@
         } catch (e) {
           const fromDom = /\/collection\/\d+/.test(location.pathname) ? domItems(document) : [];
           if (!fromDom.length) throw e;
-          ctx.warn(`接口读取失败（${e.message}），已改为读取当前收藏夹页面上显示的 ${fromDom.length} 条`);
-          const name = NoteClipper.dom.text(document, ['.CollectionDetailPageHeader-title']) || '当前收藏夹';
+          ctx.warn(t('sync.zhihu.fromDom', { error: e.message, count: fromDom.length }));
+          const name = NoteClipper.dom.text(document, ['.CollectionDetailPageHeader-title']) || '当前收藏夹'; // i18n-ok：目录名
           albums[name] = fromDom.map((i) => i.item_id);
           for (const it of fromDom) items.set(it.item_id, it);
           complete = false;

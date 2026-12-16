@@ -1,0 +1,18 @@
+{
+  "extName": {
+    "message": "Note Clipper",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "Clip web pages, articles, images, and screenshots to Note, and sync your Xiaohongshu, Bilibili, Zhihu, and Douyin favorites.",
+    "description": "Extension description (max 132 characters)"
+  },
+  "actionTitle": {
+    "message": "Clip to Note (Alt+Shift+S)",
+    "description": "Toolbar button tooltip"
+  },
+  "commandClip": {
+    "message": "Clip current page",
+    "description": "Keyboard shortcut description"
+  }
+}

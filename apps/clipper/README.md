@@ -63,6 +63,17 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 - **节奏**：滚动与请求之间随机间隔 0.8–2 秒，单次最多 1000 条，可随时停止，已读到的照常保存。增量同步遇到上次已同步的条目就停；专辑每天最多完整读取一次。
 - **小红书旧数据**：之前从清单导入、没有链接的笔记，第一次同步时按标题（完全一致）对上，补上链接、封面和作者，正文换成新模板（你改过的正文不动）。标题重复对不上的会建新条目，并在结果里列出。网页版看不到的条目可用服务端命令 `note-server xhs-links <csv|json> --user <邮箱>` 按标题补链接（见 `docs/API.md`）。
 
+## 界面语言
+
+界面支持中文和英文（扩展的英文名为 Note Clipper）。
+
+- 选择顺序：设置页「语言」里的显式选择 > 浏览器界面语言 > 中文。显式选择存在本机扩展存储（`chrome.storage.local` 的 `uiLang`），选「跟随浏览器」即清除。
+- 切换后，设置页立即换语言；弹窗、右键菜单、工具栏按钮提示、站点页面上的同步面板与提示都跟着换。扩展管理页里的名称和描述来自 `_locales`，只跟随浏览器语言。
+- 请求笔记服务时带 `Accept-Language`（`zh-CN` 或 `en`）。错误说明优先按错误码换成语言包里的说法，服务端原文与界面语言不一致时不直接显示。
+- 收藏时生成的笔记标题与正文模板（如「截图：…」）按收藏时的界面语言写入；来源设备、知识库名、收藏夹目录名等存到服务端的数据不随语言变。上次同步结果里的说明按同步时的语言保存。
+
+文案都在 `lib/i18n/zh.js`、`lib/i18n/en.js`，代码只用键，缺键回退中文；`lib/i18n/core.js` 负责语言选择、查找与日期数字格式化。新增文案时两个语言包都要加，`node --test apps/clipper/tests/` 会检查两边键与占位符一致、代码里用到的键都存在、语言包以外没有写死的中文（与网页解析相关、存到服务端的中文在行尾标 `// i18n-ok`）。
+
 ## 隐私
 
 - 扩展只在你启用的站点和你主动点击的页面上运行。随手收藏用的是 `activeTab`：点击工具栏、右键菜单或快捷键时，才临时获得当前页面的访问权限。
@@ -81,12 +92,12 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 
 ## 新增适配器
 
-一个站点 = `adapters/<id>.js` 里一次 `NoteClipper.register({...})`。同一个文件会被 service worker（`importScripts`）、页面脚本和弹窗共同加载，所以只能用 `NoteClipper` 提供的工具，不能依赖 DOM 以外的环境。
+一个站点 = `adapters/<id>.js` 里一次 `NoteClipper.register({...})`。同一个文件会被 service worker（`importScripts`）、页面脚本和弹窗共同加载，所以只能用 `NoteClipper` 与 `NoteClipperI18n` 提供的工具，不能依赖 DOM 以外的环境。给用户看的提示（`ctx.progress`、`ctx.warn`、抛出的错误）用 `NoteClipperI18n.t('键', {参数})`，文案写进两个语言包。
 
 ```js
 NoteClipper.register({
-  id: 'example',               // 唯一 id
-  name: '示例站',
+  id: 'example',               // 唯一 id；显示名取语言包里的 site.<id>（中英都要加）
+  name: '示例站',               // 语言包缺 site.<id> 时的回退
   app: 'web',                  // 服务端的来源 app（types.rs 的 APPS），没有就用 web
   hosts: ['example.com'],      // 按域名层级匹配，决定哪个适配器处理当前页面
   permissions: [],             // 启用「同步」时要请求的主机权限，如 ['https://www.example.com/*']
@@ -136,7 +147,7 @@ const r = await NoteClipperSW.runSync('xhs', {
   limit,                // 可选：单次最多条数，默认 1000
 });
 // r：{ok, read, created, updated, matched_legacy, unchanged, conflicts, errors, legacy_remaining, warnings, stopped, at, trigger, mode}
-// 失败：{ok:false, error:'可以直接展示给用户的中文原因'}
+// 失败：{ok:false, error:'可以直接展示给用户的原因（按当前界面语言）'}
 ```
 
 - 同一站点同一时间只有一个任务，重复调用会拿到「正在同步」。
@@ -176,11 +187,13 @@ const r = await NoteClipperSW.runSync('xhs', {
 
 ## 开发与测试
 
+- **语言包检查**：`node --test apps/clipper/tests/`（不需要浏览器）。
 - **端到端测试**：Playwright 加载扩展的测试副本，对本地临时 note-server（端口 18978）走完整流程。
   - 先 `cargo build -p note-server`，再在装有 playwright 的目录运行：
     ```sh
     PLAYWRIGHT_DIR=<含 node_modules/playwright 的目录> node apps/clipper/tests/e2e.mjs [--shots <截图目录>] [--headed]
     ```
+  - 没有 Playwright 自带的 Chromium 时，可用本机正式版 Chrome：加 `NOTE_E2E_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`，测试改用 CDP `Extensions.loadUnpacked` 装入扩展（见上面「开发注意」第 1 条）。`PLAYWRIGHT_DIR` 里装 `playwright-core` 即可（在 `node_modules/playwright` 放一个指向它的链接）。
   - 权限弹窗、工具栏点击、右键菜单、快捷键无法由 Playwright 触发。测试副本直接授予主机权限，入口改为调用它们共用的函数：`NoteClipperSW.handleMenu`、`clip.clipPage`、`runSync`；弹窗页用 `?tabId=` 指定目标标签页。
 - **打包**：`apps/clipper/pack.sh` 生成 `apps/clipper/dist/note-clipper-<版本>.zip`。版本取仓库根目录 `release.json`；`dist/` 不进 git。
 - **发布**：`scripts/release-clients.sh` 会调用 `pack.sh`（`--skip-build` 时直接用已有 zip），核对 zip 内版本与 `release.json` 一致、带 `key`，再和 APK、Windows 安装包一起写进 SHA256SUMS、发布页、`manifest.json` 的 `extension` 字段和 GitHub release。zip 发布后，`apps/clipper` 里任何改动（包括本 README，它也打进了 zip）都要在 `release.json` 升版本，否则上传会因同版本内容不同被拒绝。

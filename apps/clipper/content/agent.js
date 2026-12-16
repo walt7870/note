@@ -9,6 +9,9 @@
   globalThis.__noteClipperAgent = true;
 
   const NC = NoteClipper;
+  const I18n = NoteClipperI18n;
+  const { t } = I18n;
+  I18n.init(); // 读设置页里的显式语言选择，读到前先用浏览器语言
   const adapter = NC.list().find((a) => a.sync && (a.hosts || []).some((d) => NC.hostMatches(location.hostname, d)));
   if (!adapter) return;
   const TAG = '__noteClipper';
@@ -109,14 +112,14 @@
         try {
           r = await fetch(url, { credentials: 'include' });
         } catch {
-          throw new Error('网络请求失败：请检查网络，或稍后再试');
+          throw new Error(t('sync.err.network'));
         }
-        if (r.status === 401 || r.status === 403) throw new Error(`站点拒绝访问（${r.status}）：请确认已登录`);
-        if (!r.ok) throw new Error(`站点接口返回 ${r.status}`);
+        if (r.status === 401 || r.status === 403) throw new Error(t('sync.err.siteDenied', { status: String(r.status) }));
+        if (!r.ok) throw new Error(t('sync.err.siteStatus', { status: String(r.status) }));
         try {
           return await r.json();
         } catch {
-          throw new Error('站点接口返回的不是 JSON，可能改版或触发了验证');
+          throw new Error(t('sync.err.notJson'));
         }
       },
       navigate(url, extra) {
@@ -126,13 +129,13 @@
   }
 
   async function collect(job) {
-    if (running) return { ok: false, error: '这个页面上已有同步在进行' };
+    if (running) return { ok: false, error: t('sync.err.pageBusy') };
     running = true;
     stopFlag = false;
     const warnings = [];
     const ctx = makeCtx(job, warnings);
     panel.open();
-    panel.progress(job.state && job.state.phase ? '继续读取…' : '开始读取收藏…', null);
+    panel.progress(t(job.state && job.state.phase ? 'panel.continue' : 'panel.start'), null);
     try {
       const r = (await adapter.sync.collect(ctx)) || {};
       return { ok: true, ...r, state: ctx.state, warnings, stopped: stopFlag };
@@ -208,17 +211,18 @@
       host.id = 'note-clipper-sync';
       root = host.attachShadow({ mode: 'open' });
       root.innerHTML = `<style>${CSS}</style><div class="wrap">
-        <div class="card" hidden role="region" aria-label="同步到笔记">
-          <div class="head"><span class="title">同步到笔记 · ${adapter.name}</span><button class="x" type="button" aria-label="收起">×</button></div>
+        <div class="card" hidden role="region">
+          <div class="head"><span class="title"></span><button class="x" type="button">×</button></div>
           <div class="status" aria-live="polite"></div>
           <div class="body"></div>
-          <div class="row"><button class="stop" type="button">停止</button></div>
+          <div class="row"><button class="stop" type="button"></button></div>
         </div>
-        <button class="fab" type="button">同步到笔记</button></div>`;
+        <button class="fab" type="button"></button></div>`;
+      relabel();
       (document.body || document.documentElement).appendChild(host);
       root.querySelector('.fab').addEventListener('click', () => {
         open();
-        progress('正在准备…', null);
+        progress(t('panel.preparing'), null);
         send({ type: 'sync.start', adapterId: adapter.id }).then((r) => {
           if (r && r.ok === false) fail(r.error);
         });
@@ -230,6 +234,20 @@
         send({ type: 'sync.stop', adapterId: adapter.id });
         stopping();
       });
+    }
+    let fabKey = 'panel.fab';
+    /** 固定文字按当前语言填写（创建时与切换语言后）。进度、结果文字由下一次更新带来。 */
+    function relabel() {
+      if (!root) return;
+      root.querySelector('.card').setAttribute('aria-label', t('panel.region'));
+      root.querySelector('.title').textContent = t('panel.title', { site: adapter.name });
+      root.querySelector('.x').setAttribute('aria-label', t('panel.collapse'));
+      root.querySelector('.stop').textContent = t('common.stop');
+      root.querySelector('.fab').textContent = t(fabKey);
+    }
+    function setFab(key) {
+      fabKey = key;
+      root.querySelector('.fab').textContent = t(key);
     }
     function el(sel) {
       ensure();
@@ -247,14 +265,18 @@
       const b = el('.body');
       b.textContent = '';
       if (count != null) {
+        // 「已读取 {count} 条」：数字单独加粗，文案整句来自语言包
         const s = document.createElement('div');
-        s.innerHTML = '已读取 <span class="count"></span> 条';
-        s.querySelector('.count').textContent = String(count);
+        const [before, after = ''] = t('panel.readCount').split('{count}');
+        const c = document.createElement('span');
+        c.className = 'count';
+        c.textContent = I18n.fmtNumber(count);
+        s.append(before, c, after);
         b.appendChild(s);
       }
     }
     function stopping() {
-      el('.status').textContent = '正在停止，已读到的条目仍会保存…';
+      el('.status').textContent = t('panel.stopping');
       el('.stop').disabled = true;
     }
     function fail(text) {
@@ -264,45 +286,46 @@
       el('.err').textContent = text;
       el('.stop').hidden = true;
       el('.fab').hidden = false;
-      el('.fab').textContent = '重新同步';
+      setFab('panel.retry');
     }
     function done(r) {
       open();
       el('.stop').hidden = true;
       el('.fab').hidden = false;
-      el('.fab').textContent = '再次同步';
-      if (!r || r.ok === false) return fail((r && r.error) || '同步失败');
-      el('.status').textContent = r.stopped ? '已停止，已读到的条目已保存' : '同步完成';
+      setFab('panel.again');
+      if (!r || r.ok === false) return fail((r && r.error) || t('panel.failed'));
+      el('.status').textContent = t(r.stopped ? 'panel.stopped' : 'panel.done');
       const amb = (r.conflicts || []).filter((c) => c.reason !== 'no_legacy_match');
       const unmatched = (r.conflicts || []).filter((c) => c.reason === 'no_legacy_match');
       const b = el('.body');
       b.innerHTML = '<div class="grid"></div>';
       const g = b.querySelector('.grid');
+      // [行, 数量, 为 0 时也显示]
       const rows = [
-        ['读取', r.read],
-        ['新增', r.created],
-        ['更新', r.updated],
-        ['对上旧数据', r.matched_legacy],
-        ['无变化', r.unchanged],
-        ['标题重复，未对上', amb.length],
-        ['没有对应的旧数据', unmatched.length],
-        ['失败', (r.errors || []).length],
+        ['read', r.read, true],
+        ['created', r.created, true],
+        ['updated', r.updated, true],
+        ['matched', r.matched_legacy],
+        ['unchanged', r.unchanged],
+        ['ambiguous', amb.length],
+        ['unmatched', unmatched.length],
+        ['failed', (r.errors || []).length],
       ];
-      for (const [k, v] of rows) {
-        if (v == null || (v === 0 && !['读取', '新增', '更新'].includes(k))) continue;
+      for (const [k, v, always] of rows) {
+        if (v == null || (v === 0 && !always)) continue;
         const a = document.createElement('span');
-        a.textContent = k;
+        a.textContent = t('panel.row.' + k);
         const c = document.createElement('span');
-        c.textContent = String(v);
+        c.textContent = I18n.fmtNumber(v);
         g.append(a, c);
       }
       // 「标题重复」需要用户处理，逐条列出；「没有对应的旧数据」是正常情况（新收藏），只列前几条
       const notes = [].concat(
         r.warnings || [],
-        amb.slice(0, 20).map((c) => `「${c.title}」：${c.message}`),
-        unmatched.slice(0, 3).map((c) => `「${c.title}」：${c.message}`),
-        unmatched.length > 3 ? [`另有 ${unmatched.length - 3} 条新收藏同样没有对应的旧数据，已按新条目建`] : [],
-        (r.errors || []).slice(0, 20).map((e) => e.message),
+        amb.slice(0, 20).map(conflictLine),
+        unmatched.slice(0, 3).map(conflictLine),
+        unmatched.length > 3 ? [t('panel.moreUnmatched', { count: unmatched.length - 3 })] : [],
+        (r.errors || []).slice(0, 20).map(itemError),
       );
       if (notes.length) {
         const ul = document.createElement('ul');
@@ -319,7 +342,7 @@
         a.href = r.space_url;
         a.target = '_blank';
         a.rel = 'noopener';
-        a.textContent = '在笔记中查看';
+        a.textContent = t('panel.view');
         const p = document.createElement('div');
         p.style.marginTop = '8px';
         p.appendChild(a);
@@ -334,8 +357,21 @@
       if (!show && card.hidden) host.style.display = 'none';
       else host.style.display = '';
     }
-    return { open, progress, stopping, done, fail, showFab };
+    return { open, progress, stopping, done, fail, showFab, relabel };
   })();
+
+  /** 服务端给的冲突说明：语言与界面不一致时（旧版服务端只回中文）按 reason 换成语言包里的说法。 */
+  function conflictLine(c) {
+    const key = 'sync.conflict.' + c.reason;
+    const message = I18n.usable(c.message) ? c.message : I18n.has(key) ? t(key) : c.reason;
+    return t('sync.conflictLine', { title: c.title, message });
+  }
+
+  function itemError(e) {
+    return I18n.usable(e.message) ? e.message : t('sync.itemError', { code: e.code || '' });
+  }
+
+  I18n.onChange(() => panel.relabel());
 
   // 单页应用切换路由时，按适配器规则显示或隐藏悬浮按钮
   let lastHref = '';
@@ -354,6 +390,8 @@
     setInterval(checkButton, 1000);
     send({ type: 'agent.ready', adapterId: adapter.id, instance, href: location.href });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', onReady, { once: true });
-  else onReady();
+  // 先读到界面语言（设置页里的显式选择）再显示按钮
+  const start = () => I18n.init().then(onReady, onReady);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
 })();

@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Note</string>
+    <string name="title_activity_main">Note</string>
+    <string name="share_label">Save to Note</string>
+</resources>

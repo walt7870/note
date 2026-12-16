@@ -6,11 +6,12 @@
 //   2. 让页面端执行适配器的 sync.collect(ctx)，按需跳转页面（如逐个打开专辑），直到读完；
 //   3. 把条目按 200 条一批 POST /import/collection，汇总结果；
 //   4. 记下结果、已同步的 id（增量用），返回结构化结果 {ok, created, updated, matched_legacy, unchanged, conflicts, errors, ...}。
-/* global NoteClipper, NoteClipperApi, NoteClipperFiles */
+/* global NoteClipper, NoteClipperApi, NoteClipperFiles, NoteClipperI18n */
 (function (g) {
   'use strict';
   const { api, getSettings, patchSettings, webUrl, normalizeServer } = NoteClipperApi;
   const NC = NoteClipper;
+  const { t } = NoteClipperI18n;
 
   const BATCH = 200;
   const DEFAULT_LIMIT = 1000;
@@ -56,7 +57,7 @@
     let reloaded = false;
     while (now() < until) {
       const tab = await chrome.tabs.get(tabId).catch(() => null);
-      if (!tab) throw new Error('同步用的标签页被关闭了');
+      if (!tab) throw new Error(t('sync.err.tabClosed'));
       if (tab.status === 'complete') {
         const r = await ping(tabId);
         if (r && r.ok && r.instance !== notInstance && r.ready) return r;
@@ -68,7 +69,7 @@
       }
       await NC.sleep(400);
     }
-    throw new Error('页面没有响应：请确认已在设置里启用该站点，并刷新页面后重试');
+    throw new Error(t('sync.err.noAgent'));
   }
 
   function mergeAlbums(acc, albums) {
@@ -91,8 +92,8 @@
    */
   async function runSync(adapterId, opts = {}) {
     const adapter = NC.get(adapterId);
-    if (!adapter || !adapter.sync) return { ok: false, error: '这个站点不支持同步' };
-    if (jobs.has(adapterId)) return { ok: false, error: '这个站点正在同步中' };
+    if (!adapter || !adapter.sync) return { ok: false, error: t('sync.err.unsupported') };
+    if (jobs.has(adapterId)) return { ok: false, error: t('sync.err.busy') };
     const trigger = opts.trigger || 'manual';
     const mode = opts.mode || (trigger === 'manual' ? 'full' : 'incremental');
     const job = { adapterId, stop: false, tabId: null };
@@ -106,8 +107,8 @@
     let ownTab = false;
     let out;
     try {
-      if (!settings.token) throw new Error('还没有填写令牌：打开扩展设置，填写笔记服务地址和个人令牌');
-      if (!(await hasPermissions(adapter))) throw new Error(`还没有授权访问${adapter.name}：请在扩展设置里启用该站点`);
+      if (!settings.token) throw new Error(t('error.noToken'));
+      if (!(await hasPermissions(adapter))) throw new Error(t('sync.err.noPermission', { site: adapter.name }));
       const readAlbums = mode === 'full' || now() - ((settings.albumsReadAt || {})[adapterId] || 0) > ALBUM_INTERVAL_MS;
       const knownIds = mode === 'incremental' ? (settings.knownIds || {})[adapterId] || [] : [];
 
@@ -123,7 +124,7 @@
         ownTab = true;
       }
       job.tabId = tabId;
-      await status('正在打开页面…');
+      await status(t('sync.status.opening'));
 
       // 2. 读取
       const items = new Map();
@@ -140,14 +141,14 @@
           type: 'sync.collect',
           job: { mode, incremental: mode === 'incremental', trigger, limit: opts.limit || DEFAULT_LIMIT, readAlbums, knownIds, state },
         });
-        if (!r) throw new Error('页面没有返回结果：页面可能被刷新或关闭了');
+        if (!r) throw new Error(t('sync.err.noResult'));
         for (const w of r.warnings || []) if (!warnings.includes(w)) warnings.push(w);
         for (const it of r.items || []) if (it && it.item_id && !items.has(it.item_id)) items.set(it.item_id, it);
         mergeAlbums(albums, r.albums);
         stopped = stopped || !!r.stopped || job.stop;
         if (!r.ok) {
           if (!items.size) throw new Error(r.error);
-          warnings.push(`读取中断：${r.error}（已读到的 ${items.size} 条照常保存）`);
+          warnings.push(t('sync.warn.interrupted', { error: r.error, count: items.size }));
           break;
         }
         state = r.state || {};
@@ -171,7 +172,7 @@
         });
         const total = { ok: true, read: list.length, created: 0, updated: 0, matched_legacy: 0, unchanged: 0, conflicts: [], errors: [], warnings, stopped, space_id: null, legacy_remaining: 0 };
         for (let i = 0; i < list.length; i += BATCH) {
-          await status(`正在保存到笔记：${Math.min(i + BATCH, list.length)} / ${list.length}`, list.length);
+          await status(t('sync.status.saving', { done: Math.min(i + BATCH, list.length), total: list.length }), list.length);
           const { data } = await api('/import/collection', { json: { app: adapter.app, items: list.slice(i, i + BATCH) } });
           for (const k of ['created', 'updated', 'matched_legacy', 'unchanged']) total[k] += data[k] || 0;
           total.conflicts.push(...(data.conflicts || []));
@@ -216,7 +217,7 @@
 
   async function stopSync(adapterId) {
     const job = jobs.get(adapterId);
-    if (!job) return { ok: false, error: '没有正在进行的同步' };
+    if (!job) return { ok: false, error: t('sync.err.notRunning') };
     job.stop = true;
     if (job.tabId != null) await chrome.tabs.sendMessage(job.tabId, { type: 'sync.stop' }).catch(() => {});
     return { ok: true };
@@ -251,7 +252,7 @@
       {
         id: `agent-${adapterId}`,
         matches,
-        js: ['lib/registry.js', NoteClipperFiles.adapterFile(adapterId), 'content/agent.js'],
+        js: [...NoteClipperFiles.i18n, 'lib/registry.js', NoteClipperFiles.adapterFile(adapterId), 'content/agent.js'],
         runAt: 'document_start',
         persistAcrossSessions: true,
       },

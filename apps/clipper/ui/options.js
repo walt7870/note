@@ -1,5 +1,5 @@
-// 设置页：服务地址与令牌（令牌不回显）、测试连接、站点启用（按站点申请权限）与自动同步、上次同步结果。
-/* global send, syncSummary, syncSites, el */
+// 设置页：界面语言、服务地址与令牌（令牌不回显）、测试连接、站点启用（按站点申请权限）与自动同步、上次同步结果。
+/* global I18n, t, send, syncSummary, syncSites, el */
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +46,7 @@ async function load(afterSave) {
   if (afterSave) edited.server = edited.token = false;
   if (!edited.server) $('server').value = settings.serverUrl || 'https://www.niuwancheng.cn/note/';
   if (!edited.token) $('token').value = '';
-  $('token').placeholder = settings.hasToken ? '已保存（留空则不修改）' : '粘贴新建的令牌';
+  $('token').placeholder = t(settings.hasToken ? 'options.token.saved' : 'options.token.paste');
   renderSites();
 }
 
@@ -55,17 +55,17 @@ async function onSave(e) {
   const server = normalize($('server').value);
   $('server-error').hidden = !!server;
   if (!server) {
-    $('server-error').textContent = '请填写以 http:// 或 https:// 开头的地址';
+    $('server-error').textContent = t('options.server.invalid');
     return;
   }
   const token = $('token').value.trim();
   if (!token && !settings.hasToken) {
-    notice('error', '请填写个人 API 令牌');
+    notice('error', t('options.token.missing'));
     return;
   }
   const granted = await requestServerPermission(server);
   if (!granted) {
-    notice('error', '没有获得访问该地址的权限，扩展连不上笔记服务。请再点一次「保存」并选择允许。');
+    notice('error', t('options.perm.denied'));
     return;
   }
   $('save-server').disabled = true;
@@ -73,25 +73,25 @@ async function onSave(e) {
   $('save-server').disabled = false;
   if (!r.ok) return notice('error', r.error);
   await load(true);
-  notice('ok', '已保存。可以点「测试连接」确认令牌可用。');
+  notice('ok', t('options.saved'));
 }
 
 async function onTest() {
   const server = normalize($('server').value);
   if (!server) {
     $('server-error').hidden = false;
-    $('server-error').textContent = '请填写以 http:// 或 https:// 开头的地址';
+    $('server-error').textContent = t('options.server.invalid');
     return;
   }
   const granted = await requestServerPermission(server);
-  if (!granted) return notice('error', '没有获得访问该地址的权限，无法测试。');
+  if (!granted) return notice('error', t('options.perm.deniedTest'));
   $('test').disabled = true;
-  $('test').textContent = '正在连接…';
+  $('test').textContent = t('options.testing');
   const r = await send('settings.test', { serverUrl: server, token: $('token').value.trim() || undefined });
   $('test').disabled = false;
-  $('test').textContent = '测试连接';
-  if (!r.ok) return notice('error', `连接失败：${r.error}`);
-  notice('ok', `连接成功：${r.me.display_name ? r.me.display_name + '（' + r.me.email + '）' : r.me.email}`);
+  $('test').textContent = t('options.test');
+  if (!r.ok) return notice('error', t('options.testFailed', { error: r.error }));
+  notice('ok', t('options.testOk', { who: r.me.display_name ? t('options.who', { name: r.me.display_name, email: r.me.email }) : r.me.email }));
 }
 
 async function renderSites() {
@@ -100,7 +100,7 @@ async function renderSites() {
   ul.replaceChildren();
   for (const a of syncSites()) {
     const cfg = (settings.sites || {})[a.id] || {};
-    const enable = el('input', { type: 'checkbox', checked: !!cfg.enabled, 'aria-label': `启用${a.name}同步` });
+    const enable = el('input', { type: 'checkbox', checked: !!cfg.enabled, 'aria-label': t('options.site.enableLabel', { site: a.name }) });
     enable.addEventListener('change', () => onToggleSite(a, enable));
     const auto = el('input', { type: 'checkbox', checked: !!cfg.auto, disabled: !cfg.enabled });
     auto.addEventListener('change', async () => {
@@ -114,10 +114,10 @@ async function renderSites() {
       el('li', { class: 'site' },
         el('span', { class: 'site-name', text: a.name }),
         el('div', { class: 'site-ctrl' },
-          el('label', { class: 'switch' }, enable, '启用'),
-          el('label', { class: 'switch' }, auto, '打开网站时自动同步')),
-        el('span', { class: 'site-desc', text: `同步到知识库「${a.sync.space}」，需要访问 ${a.permissions.map((p) => p.replace(/\/\*$/, '').replace('https://', '')).join('、')}` }),
-        el('span', { class: 'site-status', text: run ? run.text || '同步中…' : cfg.enabled ? syncSummary((settings.lastSync || {})[a.id]) : '未启用' })),
+          el('label', { class: 'switch' }, enable, t('options.site.enable')),
+          el('label', { class: 'switch' }, auto, t('sync.auto'))),
+        el('span', { class: 'site-desc', text: t('options.site.desc', { space: a.sync.space, hosts: a.permissions.map((p) => p.replace(/\/\*$/, '').replace('https://', '')).join(t('common.enumSep')) }) }),
+        el('span', { class: 'site-status', text: run ? run.text || t('sync.running') : cfg.enabled ? syncSummary((settings.lastSync || {})[a.id]) : t('options.site.off') })),
     );
   }
 }
@@ -151,6 +151,25 @@ chrome.storage.onChanged.addListener(async (changes) => {
   }
 });
 
+// ---------- 界面语言：显式选择存在 storage.local（uiLang），弹窗、右键菜单、站点页面上的面板都跟着换 ----------
+
+function renderLang() {
+  I18n.applyDom(document);
+  $('lang').value = I18n.preference || '';
+  // 已显示的结果提示是旧语言，收起；按钮、占位、站点列表按新语言重画
+  $('server-result').hidden = true;
+  $('server-error').hidden = true;
+  $('token').placeholder = t(settings.hasToken ? 'options.token.saved' : 'options.token.paste');
+  renderSites();
+}
+
+$('lang').addEventListener('change', () => I18n.setPreference($('lang').value || null));
+I18n.onChange(renderLang);
+
 $('server-form').addEventListener('submit', onSave);
 $('test').addEventListener('click', onTest);
-load();
+I18n.init().then(() => {
+  I18n.applyDom(document);
+  $('lang').value = I18n.preference || '';
+  load();
+});

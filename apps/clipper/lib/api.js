@@ -1,5 +1,5 @@
 // service worker：设置存取与笔记服务接口。所有对笔记服务的请求都从这里发出（扩展有该地址的主机权限，不受 CORS 限制）。
-/* global NoteClipper */
+/* global NoteClipperI18n */
 (function (g) {
   'use strict';
 
@@ -59,16 +59,23 @@
     }
   }
 
+  /**
+   * 失败响应 → 给用户看的说明。顺序：令牌问题（扩展里最常见、要告诉用户怎么做）→ 按错误码映射 →
+   * 旧版服务端缺接口 → 语言与界面一致的服务端原文 → 按状态码的通用说明。
+   */
   function friendly(status, body) {
+    const { t, has, usable } = NoteClipperI18n;
     const code = body && body.error && body.error.code;
     const msg = body && body.error && body.error.message;
-    if (status === 401) return '令牌无效或已过期：请在笔记网页「设置 → API 令牌」新建一个，再到扩展设置里更新';
-    if (status === 403) return '令牌权限不够：创建令牌时需要同时勾选 read 和 write';
-    if (status === 404 && code === 'not_found' && /接口/.test(msg || '')) return '笔记服务版本太旧，不支持这个功能：请先升级服务端';
-    if (status === 413) return '内容太大，服务端拒收';
-    if (status === 429) return '请求太频繁，请稍后再试';
-    if (status >= 500) return '笔记服务出错了，请稍后再试';
-    return msg || `请求失败（${status}）`;
+    if (status === 401) return t('error.status.401');
+    if (status === 403) return t('error.status.403');
+    if (code && has('error.code.' + code)) return t('error.code.' + code);
+    // 旧版服务端没有这个接口时回「接口不存在」（英文版服务端回 endpoint 一类的说法）
+    if (status === 404 && code === 'not_found' && /接口|endpoint|route/i.test(msg || '')) return t('error.oldServer'); // i18n-ok
+    if (status === 413) return t('error.status.413');
+    if (status === 429) return t('error.status.429');
+    if (status >= 500) return t('error.status.5xx');
+    return usable(msg) ? msg : t('error.requestFailed', { status });
   }
 
   /**
@@ -77,10 +84,11 @@
    */
   async function api(path, opts = {}) {
     const s = opts.settings || (await getSettings());
-    if (!s.token) throw new ApiError(0, 'no_token', '还没有填写令牌：打开扩展设置，填写笔记服务地址和个人令牌');
+    if (!s.token) throw new ApiError(0, 'no_token', NoteClipperI18n.t('error.noToken'));
     const server = normalizeServer(s.serverUrl);
-    if (!server) throw new ApiError(0, 'bad_server', '笔记服务地址无效：请在扩展设置里检查');
-    const headers = { Authorization: `Bearer ${s.token}` };
+    if (!server) throw new ApiError(0, 'bad_server', NoteClipperI18n.t('error.badServer'));
+    // 服务端按 Accept-Language 返回中文或英文的错误说明
+    const headers = { Authorization: `Bearer ${s.token}`, 'Accept-Language': NoteClipperI18n.acceptLanguage() };
     let body;
     if (opts.json !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -92,7 +100,7 @@
     try {
       res = await fetch(apiBase(server) + path.replace(/^\//, ''), { method: opts.method || (body ? 'POST' : 'GET'), headers, body, credentials: 'omit' });
     } catch {
-      throw new ApiError(0, 'network', '连不上笔记服务：请检查服务地址、网络，或是否已在设置里授权访问该地址');
+      throw new ApiError(0, 'network', NoteClipperI18n.t('error.network'));
     }
     let data = null;
     const text = await res.text();

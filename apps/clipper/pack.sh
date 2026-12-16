@@ -17,7 +17,7 @@ trap 'rm -rf "$stage"' EXIT
 pkg="$stage/note-clipper"
 mkdir -p "$pkg" "$out"
 for f in manifest.json background.js README.md; do cp "$here/$f" "$pkg/"; done
-for d in lib adapters content ui vendor icons; do cp -R "$here/$d" "$pkg/"; done
+for d in _locales lib adapters content ui vendor icons; do cp -R "$here/$d" "$pkg/"; done
 find "$pkg" -name '.DS_Store' -delete
 python3 - "$pkg/manifest.json" "$version" <<'PY'
 import json, sys

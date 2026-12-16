@@ -6,6 +6,7 @@
 //   依据：ReaJason/xhs core.py、cv-cat/Spider_XHS、jackwener/OpenCLI collection-helpers.js、
 //   hc-tec/everything-as-an-interface（真实收藏卡片 HTML）。
 (function () {
+  const t = (key, params) => NoteClipperI18n.t(key, params);
   const BASE = 'https://www.xiaohongshu.com';
   const RE_COLLECT = /\/api\/sns\/web\/v2\/note\/collect\/page/;
   const RE_BOARDS = /\/api\/sns\/web\/v1\/board\/user/;
@@ -77,7 +78,7 @@
     if (id) return String(id);
     for (const a of doc.querySelectorAll('a[href*="/user/profile/"]')) {
       const t = (a.textContent || '').trim();
-      if (t === '我' || a.closest('.side-bar, .user, li.user, nav')) {
+      if (t === '我' || a.closest('.side-bar, .user, li.user, nav')) { // i18n-ok：匹配页面上的文字
         const m = a.getAttribute('href').match(/\/user\/profile\/([0-9a-zA-Z]+)/);
         if (m) return m[1];
       }
@@ -101,7 +102,7 @@
         const page = parseNotePage(c.data);
         if (!page) {
           if (!shapeWarned) {
-            ctx.warn(`${label}接口的返回结构和预期不同（没有 data.notes），可能是小红书改版，已改用页面结构读取`);
+            ctx.warn(t('sync.xhs.badShape', { label }));
             shapeWarned = true;
           }
           continue;
@@ -116,7 +117,7 @@
         }
         idle = 0;
       }
-      ctx.progress(`${label}：已读 ${seen.size} 条`, seen.size);
+      ctx.progress(t('sync.progress.read', { label, count: seen.size }), seen.size);
       if (!hasMore || hitKnown || seen.size >= ctx.job.limit || ctx.stopped()) break;
       if (++idle > 4) break;
       ctx.scrollToBottom();
@@ -125,7 +126,7 @@
     if (!sawApi) {
       const fromDom = domNotes(document);
       if (fromDom.length) {
-        ctx.warn(`${label}：没有截获到接口数据，已改用页面结构读取（共 ${fromDom.length} 条，可能不完整）`);
+        ctx.warn(t('sync.xhs.fromDom', { label, count: fromDom.length }));
         for (const it of fromDom) if (!seen.has(it.item_id)) seen.set(it.item_id, it);
       }
     }
@@ -134,7 +135,7 @@
 
   NoteClipper.register({
     id: 'xhs',
-    name: '小红书',
+    name: '小红书', // i18n-ok：显示名以语言包 site.<id> 为准，这里是缺键时的回退
     app: 'xhs',
     hosts: ['xiaohongshu.com', 'xhslink.com'],
     permissions: ['https://www.xiaohongshu.com/*'],
@@ -153,7 +154,7 @@
           url: m ? `${BASE}/explore/${m[1]}${loc.search.includes('xsec_token') ? loc.search : ''}` : undefined,
           title: dom.text(doc, ['#detail-title', '.note-content .title']) || dom.meta(doc, 'og:title'),
           author: dom.text(doc, ['.author-wrapper .username', '.author-container .name', '.author .name']),
-          site: '小红书',
+          site: '小红书', // i18n-ok：来源 meta 的站点名，存到服务端
           image: dom.meta(doc, 'og:image') || images[0],
           description: dom.text(doc, ['#detail-desc', '.note-content .desc']),
           contentRoot: dom.el(doc, ['#detail-desc', '.note-content .desc']) || root,
@@ -162,7 +163,7 @@
       },
     },
     sync: {
-      space: '小红书收藏',
+      space: '小红书收藏', // i18n-ok：服务端知识库的实际名称（collection.rs SITES）
       startUrl: `${BASE}/explore`,
       tabMatch: 'https://www.xiaohongshu.com/*',
       navigates: true,
@@ -174,20 +175,20 @@
         const st = ctx.state;
         st.phase = st.phase || 'favs';
         if (!st.self) st.self = await findSelf(ctx, document);
-        if (!st.self) throw new Error('没有找到当前登录的账号：请先在小红书网页登录');
+        if (!st.self) throw new Error(t('sync.xhs.noSelf'));
         const profile = `${BASE}/user/profile/${st.self}`;
 
         if (st.phase === 'favs') {
           const here = location.pathname.startsWith(`/user/profile/${st.self}`) && /tab=fav/.test(location.search) && !/subTab=board/.test(location.search);
           if (!here) {
             st.navs = (st.navs || 0) + 1;
-            if (st.navs > 2) throw new Error('打不开自己的收藏页：小红书可能改版了');
+            if (st.navs > 2) throw new Error(t('sync.xhs.cannotOpen'));
             return ctx.navigate(`${profile}?tab=fav&subTab=note`);
           }
-          ctx.clickText('.reds-tab-item, .tab-content-item, [role="tab"]', '收藏');
-          const r = await scrollCollect(ctx, RE_COLLECT, '收藏');
+          ctx.clickText('.reds-tab-item, .tab-content-item, [role="tab"]', '收藏'); // i18n-ok：匹配页面上的按钮文字
+          const r = await scrollCollect(ctx, RE_COLLECT, t('sync.label.favorites'));
           if (!r.items.length && !r.sawApi) {
-            throw new Error('没有读到收藏列表：请确认已登录，收藏页能正常显示；如果页面正常，可能是小红书改版了');
+            throw new Error(t('sync.xhs.noList'));
           }
           if (!ctx.job.readAlbums || ctx.stopped()) return { items: r.items, done: true };
           st.phase = 'boards';
@@ -195,8 +196,8 @@
         }
 
         if (st.phase === 'boards') {
-          ctx.clickText('.reds-tab-item, .tab-content-item, [role="tab"]', '专辑');
-          ctx.progress('读取专辑列表', 0);
+          ctx.clickText('.reds-tab-item, .tab-content-item, [role="tab"]', '专辑'); // i18n-ok：匹配页面上的按钮文字
+          ctx.progress(t('sync.xhs.readingBoards'), 0);
           let boards = [];
           for (let i = 0; i < 6 && !boards.length; i++) {
             for (const c of ctx.captured(RE_BOARDS)) {
@@ -204,7 +205,7 @@
               if (d && Array.isArray(d.boards)) {
                 boards = d.boards.map((b) => ({ id: String(b.id || b.board_id || ''), name: String(b.name || b.title || '').trim(), total: b.total }));
               } else if (d) {
-                ctx.warn('专辑接口的返回结构和预期不同（没有 data.boards），可能是小红书改版');
+                ctx.warn(t('sync.xhs.boardsShape'));
               }
             }
             if (!boards.length) await ctx.jitter();
@@ -226,7 +227,7 @@
 
         // phase === 'board'：逐个专辑读取
         const b = st.boards[st.bi];
-        const r = await scrollCollect(ctx, RE_BOARD_NOTES, `专辑「${b.name}」`);
+        const r = await scrollCollect(ctx, RE_BOARD_NOTES, t('sync.label.album', { name: b.name }));
         const albums = { [b.name]: r.items.map((i) => i.item_id) };
         st.bi += 1;
         // 专辑没读完整（被停止、到达上限）时不把专辑信息当作完整结果，避免把条目放错目录

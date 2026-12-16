@@ -16,3 +16,4 @@ body { background: var(--panel); }
 .plain li { margin: 4px 0; }
 kbd { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--panel); }
 code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+#lang { max-width: 240px; }

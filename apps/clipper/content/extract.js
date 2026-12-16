@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   const NC = NoteClipper;
+  const { t } = NoteClipperI18n; // 语言由 service worker 注入后用 NoteClipperI18n.use() 对齐
   const MAX_IMAGES = 20;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -59,7 +60,7 @@
     try {
       s = (adapter && adapter.clip && adapter.clip.extract(document, location)) || {};
     } catch (e) {
-      s = { warning: `站点规则读取失败：${e.message}` };
+      s = { warning: t('error.adapter', { error: e.message }) };
     }
     return { adapter, s };
   }
@@ -92,7 +93,7 @@
       site: clean(s.site || g.site, 100),
       app: (adapter && adapter.app !== 'web' && adapter.app) || NC.detectApp(url),
       adapter_id: adapter ? adapter.id : 'web',
-      adapter_name: adapter ? adapter.name : '通用网页',
+      adapter_name: adapter ? adapter.name : t('site.web'),
       kind,
       save_body_default: kind === 'article',
       images_capable: !!(adapter && adapter.capabilities && adapter.capabilities.images),
@@ -174,7 +175,7 @@
       const r = await fetch(url, { credentials: 'include', referrer: location.href, signal: ctrl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const buf = await r.arrayBuffer();
-      if (buf.byteLength > MAX_IMAGE_BYTES) throw new Error('超过 10 MB');
+      if (buf.byteLength > MAX_IMAGE_BYTES) throw new Error(t('error.imageTooLarge'));
       return { b64: toB64(buf), mime: r.headers.get('content-type') || '' };
     } finally {
       clearTimeout(t);
@@ -183,7 +184,7 @@
 
   async function viaCanvas(url) {
     const img = Array.from(document.images).find((i) => i.currentSrc === url || i.src === url);
-    if (!img || !img.complete || !img.naturalWidth) throw new Error('页面上没有已加载的这张图');
+    if (!img || !img.complete || !img.naturalWidth) throw new Error(t('error.imageNotLoaded'));
     const c = document.createElement('canvas');
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
@@ -202,7 +203,7 @@
         try {
           out.push({ url, ok: true, ...(await viaCanvas(url)) });
         } catch (e2) {
-          out.push({ url, ok: false, error: `${e1.message}；${e2.message}` });
+          out.push({ url, ok: false, error: [e1.message, e2.message].join(t('common.semi')) });
         }
       }
     }

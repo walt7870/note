@@ -22,26 +22,41 @@ self.NoteClipperFiles = {
   },
 };
 
-importScripts('lib/registry.js', ...self.NoteClipperFiles.adapters, 'lib/api.js', 'lib/clip.js', 'lib/sync.js');
+// 语言包与语言选择要先于其他脚本加载（适配器、收藏、同步都会用到文案）
+self.NoteClipperFiles.i18n = ['lib/i18n/zh.js', 'lib/i18n/en.js', 'lib/i18n/core.js'];
+
+importScripts(...self.NoteClipperFiles.i18n, 'lib/registry.js', ...self.NoteClipperFiles.adapters, 'lib/api.js', 'lib/clip.js', 'lib/sync.js');
 
 const { getSettings, patchSettings, api, normalizeServer, ApiError } = self.NoteClipperApi;
 const Clip = self.NoteClipperClip;
 const Sync = self.NoteClipperSync;
+const I18n = self.NoteClipperI18n;
+const { t } = I18n;
+// 显式选择的界面语言存在 storage.local：读到之前不生成任何文案
+const i18nReady = I18n.init();
 
 // ---------- 右键菜单 ----------
 
 const MENUS = [
-  { id: 'clip-page', title: '收藏此页到笔记', contexts: ['page'] },
-  { id: 'clip-link', title: '收藏此链接到笔记', contexts: ['link'] },
-  { id: 'clip-selection', title: '收藏选中文字到笔记', contexts: ['selection'] },
-  { id: 'clip-image', title: '收藏此图片到笔记', contexts: ['image'] },
+  { id: 'clip-page', key: 'menu.clipPage', contexts: ['page'] },
+  { id: 'clip-link', key: 'menu.clipLink', contexts: ['link'] },
+  { id: 'clip-selection', key: 'menu.clipSelection', contexts: ['selection'] },
+  { id: 'clip-image', key: 'menu.clipImage', contexts: ['image'] },
 ];
 
-function createMenus() {
+/** 按当前界面语言（重新）创建右键菜单，并更新工具栏按钮的提示（manifest 里的只跟随浏览器语言）。 */
+async function applyLanguage() {
+  await i18nReady;
   chrome.contextMenus.removeAll(() => {
-    for (const m of MENUS) chrome.contextMenus.create({ ...m, documentUrlPatterns: ['http://*/*', 'https://*/*'] });
+    for (const m of MENUS) chrome.contextMenus.create({ id: m.id, title: t(m.key), contexts: m.contexts, documentUrlPatterns: ['http://*/*', 'https://*/*'] });
   });
+  await chrome.action.setTitle({ title: t('action.title') }).catch(() => {});
 }
+
+// 在设置页切换语言后，菜单与提示立即跟着换
+I18n.onChange(() => {
+  applyLanguage();
+});
 
 async function badge(ok, tabId) {
   try {
@@ -56,20 +71,21 @@ async function badge(ok, tabId) {
 /** 右键菜单与测试共用的入口。 */
 async function handleMenu(info, tab) {
   const tabId = tab && tab.id;
+  await i18nReady;
   try {
     let r;
     if (info.menuItemId === 'clip-link') r = await Clip.clipLink(info.linkUrl, info.selectionText);
     else if (info.menuItemId === 'clip-image') r = await Clip.clipImage(tabId, info.srcUrl, info.pageUrl || tab.url);
     else if (info.menuItemId === 'clip-selection') r = await Clip.clipPage(tabId, { selection: info.selectionText || '', save_body: false });
     else r = await Clip.clipPage(tabId, {});
-    let text = r.created ? '已收藏到笔记' : '已经收藏过，没有重复添加';
-    if (r.images && r.images.failed) text += `；${r.images.failed} 张图片没能转存，已保留原链接`;
+    const failed = r.images && r.images.failed;
+    const text = !r.created ? t('toast.duplicate') : failed ? t('toast.clippedImagesFailed', { count: failed }) : t('toast.clipped');
     await badge(true, tabId);
     if (tabId != null) await Clip.toast(tabId, text, 'ok');
     return r;
   } catch (e) {
     await badge(false, tabId);
-    if (tabId != null) await Clip.toast(tabId, `收藏失败：${e.message}`, 'error');
+    if (tabId != null) await Clip.toast(tabId, t('toast.failed', { error: e.message }), 'error');
     return { ok: false, error: e.message };
   }
 }
@@ -81,12 +97,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 // ---------- 安装与启动 ----------
 
 chrome.runtime.onInstalled.addListener(async (details) => {
-  createMenus();
+  await applyLanguage();
   await Sync.reconcile();
   if (details.reason === 'install') chrome.runtime.openOptionsPage();
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  applyLanguage();
   Sync.reconcile();
 });
 
@@ -114,7 +131,7 @@ const PAGE_HANDLERS = {
     const patch = {};
     if (m.serverUrl !== undefined) {
       const u = normalizeServer(m.serverUrl);
-      if (!u) return { ok: false, error: '服务地址无效：需要以 http:// 或 https:// 开头' };
+      if (!u) return { ok: false, error: t('error.invalidServer') };
       patch.serverUrl = u;
     }
     if (typeof m.token === 'string' && m.token.trim()) patch.token = m.token.trim();
@@ -199,7 +216,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (a && a.sync && (a.hosts || []).some((d) => self.NoteClipper.hostMatches(host, d))) handler = TAB_HANDLERS[msg.type];
   }
   if (!handler) return false;
-  Promise.resolve()
+  i18nReady
     .then(() => handler(msg, sender))
     .then(sendResponse, (e) => sendResponse(err(e)));
   return true;

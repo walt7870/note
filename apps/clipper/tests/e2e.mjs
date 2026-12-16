@@ -113,21 +113,34 @@ manifest.host_permissions = [
 ];
 fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
+// 正式版 Chrome（NOTE_E2E_CHROME=<可执行文件>）不认 --load-extension：改用 CDP Extensions.loadUnpacked，
+// 需要 --enable-unsafe-extension-debugging，并去掉 Playwright 默认的 --disable-extensions。
+const CHROME = process.env.NOTE_E2E_CHROME;
 const ctx = await chromium.launchPersistentContext(path.join(tmp, 'profile'), {
-  channel: 'chromium',
+  ...(CHROME ? { executablePath: CHROME, ignoreDefaultArgs: ['--disable-extensions'] } : { channel: 'chromium' }),
   headless: !HEADED,
   viewport: { width: 1280, height: 860 },
   // 扩展新开的标签页，第一次导航可能早于 Playwright 的路由拦截：断开一切外网（域名解析到不存在，并走一个不可达的代理，
   // 本机回环地址不受影响），保证测试绝不访问真实站点。被路由的请求不出浏览器，照常由样例页响应；
   // 第一次导航失败后，同步执行器会自动刷新标签页，这时已在路由拦截之下。
   args: [
-    `--disable-extensions-except=${ext}`,
-    `--load-extension=${ext}`,
+    ...(CHROME ? ['--enable-unsafe-extension-debugging'] : [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]),
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--proxy-server=http://127.0.0.1:9',
   ],
 });
-let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout: 15000 }));
+let sw;
+if (CHROME) {
+  const cdp = await ctx.browser().newBrowserCDPSession();
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: ext });
+  // 通过 CDP 装入的扩展，后台 service worker 要等扩展页打开后才出现在 context 里
+  const wake = await ctx.newPage();
+  await wake.goto(`chrome-extension://${id}/ui/options.html`);
+  sw = ctx.serviceWorkers().find((w) => w.url().includes(id)) || (await ctx.waitForEvent('serviceworker', { timeout: 15000 }));
+  await wake.close();
+} else {
+  sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker', { timeout: 15000 }));
+}
 const EXT_ID = new URL(sw.url()).host;
 const extUrl = (p) => `chrome-extension://${EXT_ID}/${p}`;
 const swEval = (fn, arg) => sw.evaluate(fn, arg);
@@ -211,6 +224,9 @@ async function popupFor(tabPage, panel) {
 }
 
 try {
+  // 下面的断言按中文界面写：先显式选中文（测试用的 Chromium 界面语言可能是英文）。最后一段再切到英文检查。
+  await swEval(() => chrome.storage.local.set({ uiLang: 'zh' }));
+
   // ================= 设置 =================
   console.log('设置页：填写服务地址与令牌、测试连接、启用站点');
   const opt = await ctx.newPage();
@@ -452,6 +468,34 @@ try {
   await ctx.route('https://api.bilibili.com/**', (route) => route.fulfill(json({ code: -101, message: '账号未登录' }, 'https://www.bilibili.com')));
   const nolog = await swEval(() => self.NoteClipperSW.runSync('bilibili', { trigger: 'manual', background: true }));
   check(!nolog.ok && nolog.error.includes('未登录'), 'B 站未登录：明确提示', nolog);
+
+  // ================= 界面语言 =================
+  console.log('界面语言：设置页切到 English，弹窗、菜单提示、同步与错误说明跟着换');
+  await opt.bringToFront();
+  await opt.selectOption('#lang', 'en');
+  await opt.waitForFunction(() => document.documentElement.lang === 'en');
+  check((await opt.textContent('h1')) === 'Note Clipper settings' && (await opt.title()) === 'Note Clipper settings', '设置页切到英文（标题、<html lang>）', await opt.textContent('h1'));
+  check((await opt.textContent('#sites')).includes('Xiaohongshu') && (await opt.textContent('#sites')).includes('Bilibili'), '站点名跟着换', await opt.textContent('#sites'));
+  check((await swEval(() => chrome.storage.local.get('uiLang'))).uiLang === 'en', '显式选择存进 chrome.storage.local');
+  check((await until(async () => (await swEval(() => chrome.action.getTitle({}))) === 'Clip to Note (Alt+Shift+S)' || null, 5000)) === true, '工具栏按钮提示跟着换', await swEval(() => chrome.action.getTitle({})));
+  await opt.fill('#token', 'wrong-token');
+  await opt.click('#test');
+  await opt.waitForFunction(() => /Connection failed|Connected/.test(document.querySelector('#server-result').textContent));
+  check((await opt.textContent('#server-result')).includes('invalid or expired'), '错误说明是英文（按状态码映射）', await opt.textContent('#server-result'));
+  const enBlog = await ctx.newPage();
+  await enBlog.goto(F.BLOG_URL);
+  const { p: enPop } = await popupFor(enBlog);
+  await enPop.waitForSelector('#clip-form:not([hidden])');
+  check((await enPop.getAttribute('html', 'lang')) === 'en' && (await enPop.textContent('#save')) === 'Clip' && (await enPop.textContent('#tab-sync')) === 'Site sync', '弹窗跟着换成英文', await enPop.textContent('#save'));
+  await enPop.click('#save');
+  await enPop.waitForFunction(() => document.querySelector('#clip-result').textContent.includes('already clipped'), null, { timeout: 20000 });
+  check(true, '弹窗结果提示是英文');
+  await shot(enPop, '20-popup-en');
+  await enPop.close();
+  const nologEn = await swEval(() => self.NoteClipperSW.runSync('bilibili', { trigger: 'manual', background: true }));
+  check(!nologEn.ok && nologEn.error.includes('not signed in to Bilibili'), '同步错误（站点规则里的提示）是英文', nologEn);
+  await opt.selectOption('#lang', '');
+  check((await swEval(() => chrome.storage.local.get('uiLang'))).uiLang === undefined, '改回「跟随浏览器」会清掉显式选择');
 } catch (e) {
   failures.push(`异常：${e.stack || e}`);
   console.error(e);

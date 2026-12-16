@@ -1,36 +1,41 @@
-// 弹窗与设置页共用：与 service worker 通信、时间与结果文案。
-/* exported send, timeAgo, syncSummary, syncSites, el */
+// 弹窗与设置页共用：与 service worker 通信、界面语言、时间与结果文案。
+/* global NoteClipperI18n */
+/* exported send, t, timeAgo, syncSummary, syncSites, conflictLine, el */
 'use strict';
+
+const I18n = NoteClipperI18n;
+const t = I18n.t;
 
 async function send(type, payload = {}) {
   try {
     const r = await chrome.runtime.sendMessage({ type, ...payload });
-    return r || { ok: false, error: '扩展后台没有响应，请重新打开' };
+    return r || { ok: false, error: t('common.noResponse') };
   } catch (e) {
-    return { ok: false, error: '扩展后台没有响应，请重新打开' };
+    return { ok: false, error: t('common.noResponse') };
   }
 }
 
 function timeAgo(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const s = Math.round((Date.now() - d.getTime()) / 1000);
-  if (s < 60) return '刚刚';
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return I18n.timeAgo(iso);
 }
 
 /** 上次同步结果的一行摘要。 */
 function syncSummary(r) {
-  if (!r) return '还没有同步过';
-  const when = timeAgo(r.at) + (r.trigger === 'auto' ? '（自动）' : '');
-  if (!r.ok) return `${when}同步失败：${r.error}`;
-  const parts = [`读取 ${r.read || 0} 条`, `新增 ${r.created || 0}`, `更新 ${r.updated || 0}`];
-  if (r.matched_legacy) parts.push(`对上旧数据 ${r.matched_legacy}`);
-  if (r.conflict_count) parts.push(`标题重复未对上 ${r.conflict_count}`);
-  if (r.error_count) parts.push(`失败 ${r.error_count}`);
-  return `${when}${r.stopped ? '已停止，' : ''}${parts.join('，')}`;
+  if (!r) return t('sync.summary.never');
+  const when = t(r.trigger === 'auto' ? 'sync.summary.whenAuto' : 'sync.summary.when', { time: timeAgo(r.at) });
+  if (!r.ok) return t('sync.summary.failed', { when, error: r.error });
+  const parts = [t('sync.summary.read', { count: r.read || 0 }), t('sync.summary.created', { count: r.created || 0 }), t('sync.summary.updated', { count: r.updated || 0 })];
+  if (r.matched_legacy) parts.push(t('sync.summary.matched', { count: r.matched_legacy }));
+  if (r.conflict_count) parts.push(t('sync.summary.conflicts', { count: r.conflict_count }));
+  if (r.error_count) parts.push(t('sync.summary.errors', { count: r.error_count }));
+  return t(r.stopped ? 'sync.summary.lineStopped' : 'sync.summary.line', { when, parts: I18n.list(parts) });
+}
+
+/** 同步结果里的一条冲突：服务端说明与界面语言不一致时（旧版服务端只回中文）按 reason 换成语言包里的说法。 */
+function conflictLine(c) {
+  const key = 'sync.conflict.' + c.reason;
+  const message = I18n.usable(c.message) ? c.message : I18n.has(key) ? t(key) : c.reason;
+  return t('sync.conflictLine', { title: c.title, message });
 }
 
 function syncSites() {
@@ -50,3 +55,6 @@ function el(tag, attrs = {}, ...children) {
   for (const c of children) if (c != null) e.append(c);
   return e;
 }
+
+// 先按浏览器语言填好文字，读到设置里的显式选择后若不同再刷新一次
+I18n.applyDom(document);

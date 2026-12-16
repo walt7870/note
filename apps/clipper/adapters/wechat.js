@@ -2,7 +2,7 @@
 // 选择器依据：jackwener/wechat-article-to-markdown、RSSHub lib/utils/wechat-mp.ts。
 NoteClipper.register({
   id: 'wechat',
-  name: '微信公众号',
+  name: '微信公众号', // i18n-ok：显示名以语言包 site.<id> 为准，这里是缺键时的回退
   app: 'wechat',
   hosts: ['mp.weixin.qq.com'],
   permissions: [],
@@ -27,13 +27,13 @@ NoteClipper.register({
       }
       if (!published) {
         const t = dom.text(doc, '#publish_time');
-        if (t && /\d{4}/.test(t)) published = toIso(t.replace(/年|月/g, '-').replace(/日/, ' ').trim());
+        if (t && /\d{4}/.test(t)) published = toIso(t.replace(/年|月/g, '-').replace(/日/, ' ').trim()); // i18n-ok：解析页面上的日期
       }
       return {
         kind: 'article',
         title: dom.text(doc, ['#activity-name', '.rich_media_title']) || dom.meta(doc, 'og:title'),
         author: dom.text(doc, ['#js_name', '.wx_follow_nickname']) || dom.meta(doc, 'author'),
-        site: '微信公众号',
+        site: '微信公众号', // i18n-ok：来源 meta 的站点名，存到服务端
         published_at: published,
         image: dom.meta(doc, 'og:image', 'twitter:image'),
         description: dom.meta(doc, 'og:description', 'description'),
