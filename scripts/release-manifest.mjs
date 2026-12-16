@@ -13,6 +13,9 @@
 //     某个版本一个文件都不剩时整版去掉。
 //   - 旧 manifest 没有 extension 字段时照常处理：那一版就没有扩展。
 //
+// notes_en（可选）：release.json 里与 notes 逐条对应的英文更新说明，写进当前版本；英文官网和更新日志用它。
+//   history/previous 里已有的 notes_en 照样保留；没有的旧版本由 apps/download/i18n/en.mjs 的 releaseNotes 补上。
+//
 // released_at：同一版本重复执行时，APK、Windows 包、扩展 zip 三者的 SHA-256 都没变才保留原发布时间；
 // 任何一个变了（例如本地新打了扩展包）都算重新发布，用当前时间。
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -25,6 +28,13 @@ const env = (k, required = true) => {
 
 const release = JSON.parse(readFileSync(env('RELEASE_JSON'), 'utf8'));
 const last = existsSync(env('LAST_MANIFEST', false) || '/nonexistent') ? JSON.parse(readFileSync(env('LAST_MANIFEST'), 'utf8')) : null;
+// 英文更新说明：可选，有就必须和 notes 逐条对应
+const notesEn = release.notes_en;
+if (notesEn !== undefined) {
+  if (!Array.isArray(notesEn) || !notesEn.every((s) => typeof s === 'string' && s.trim())) throw new Error('release.json 的 notes_en 必须是非空字符串数组');
+  if (notesEn.length !== (release.notes ?? []).length) throw new Error(`release.json 的 notes_en 有 ${notesEn.length} 条，notes 有 ${(release.notes ?? []).length} 条，需要逐条对应`);
+}
+const hasEn = (n) => Array.isArray(n) && n.length > 0;
 const available = new Set(env('AVAILABLE_FILES', false).split(/\s+/).filter(Boolean));
 
 function nowShanghai() {
@@ -75,6 +85,7 @@ function asPrevious(m) {
   if (!m || !m.version) return undefined;
   const p = {
     version: m.version, released_at: m.released_at, notes: m.notes ?? [],
+    ...(hasEn(m.notes_en) ? { notes_en: m.notes_en } : {}),
     apk: keepPkg(m.apk), windows: keepPkg(m.windows), extension: keepPkg(m.extension),
   };
   if (!p.extension) delete p.extension;
@@ -113,6 +124,7 @@ const manifest = {
   version: release.version,
   released_at: releasedAt,
   notes: release.notes ?? [],
+  ...(hasEn(notesEn) ? { notes_en: notesEn } : {}),
   web_url: 'https://www.niuwancheng.cn/note/',
   apk,
   ...(windows ? { windows } : {}),

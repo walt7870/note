@@ -8,14 +8,15 @@
 #   --build-windows  先调用 apps/desktop/scripts/build-windows.sh 交叉编译 Windows 安装包
 #                    （默认不调用，只纳入已存在的产物；需要 NSIS、llvm、cargo-xwin，见该脚本）
 #
-# 版本来源：仓库根 release.json（version、android_version_code、notes）。
+# 版本来源：仓库根 release.json（version、android_version_code、notes；可选 notes_en，英文页用，须与 notes 逐条对应）。
 # 产物：dist-release/
 #   note-<version>.apk                    当前版本安卓安装包
 #   note-<version>-x64-setup[-unsigned].exe  当前版本 Windows 安装包（有产物时；未签名带 -unsigned）
 #   note-clipper-<version>.zip            当前版本浏览器扩展「笔记剪藏」（apps/clipper/pack.sh 打包；有产物时）
 #   历史版本的安装包与扩展 zip             全部保留，发布页「历史版本」可下载、可回退
 #   manifest.json / index.html            发布页数据与下载页
-#   site/                                 官网（首页、产品介绍、使用指南、更新日志、截图），服务端在 {BASE}/site/ 提供
+#   en/                                   英文下载页（en/index.html），服务端在 {BASE}/download/en/ 提供
+#   site/                                 官网（首页、产品介绍、使用指南、更新日志、截图；英文版在 site/en/），服务端在 {BASE}/site/ 提供
 #
 # 环境变量：
 #   NOTE_SSH               远端命令前缀，默认 "s jd"（测试时可用 "bash -c" 模拟本机）
@@ -69,6 +70,8 @@ CODE="$(jq -er '.android_version_code' "$RELEASE_JSON")" || die "release.json �
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version 必须是 x.y.z：$VERSION"
 [[ "$CODE" =~ ^[0-9]+$ && "$CODE" -ge 1 ]] || die "android_version_code 必须是正整数：$CODE"
 jq -e '.notes | type == "array" and length > 0' "$RELEASE_JSON" >/dev/null || die "release.json 的 notes 不能为空"
+jq -e '(.notes_en == null) or ((.notes_en | type == "array") and (.notes_en | length) == (.notes | length))' "$RELEASE_JSON" >/dev/null \
+  || die "release.json 的 notes_en 要与 notes 逐条对应（条数相同）；没有英文说明时删掉 notes_en，英文页会显示中文"
 log "版本 ${VERSION}（versionCode ${CODE}）"
 
 APK_NAME="note-$VERSION.apk"
@@ -257,6 +260,7 @@ fi
 KEEP="$(node "$ROOT/scripts/release-manifest.mjs")"
 node "$ROOT/apps/download/build.mjs" "$WORK/manifest.json" "$WORK/page" >/dev/null
 mv "$WORK/page/index.html" "$WORK/index.html"
+[[ -s "$WORK/page/en/index.html" && -s "$WORK/page/site/en/index.html" ]] || die "生成器没有输出英文页（en/index.html、site/en/index.html）"
 
 # latest.json：Windows 客户端自动更新读取（tauri-plugin-updater）。签名由 build-windows.sh 用仓库外的私钥生成，
 # 对安装包字节签名；客户端下载后用内置公钥校验，签名不对不会安装
@@ -292,6 +296,7 @@ mv -f "$WORK/manifest.json" "$OUT/manifest.json"
 mv -f "$WORK/index.html" "$OUT/index.html"
 [[ -f "$WORK/latest.json" ]] && mv -f "$WORK/latest.json" "$OUT/latest.json"
 rm -rf "$OUT/site" && mv "$WORK/page/site" "$OUT/site"
+rm -rf "$OUT/en" && mv "$WORK/page/en" "$OUT/en"
 for f in "$OUT"/note-*.apk "$OUT"/note-*-setup*.exe "$OUT"/note-clipper-*.zip; do
   [[ -e "$f" ]] || continue
   b="$(basename "$f")"
@@ -311,7 +316,7 @@ fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 STAGE="$REMOTE_DIR/.staging-$TS"
-UPLOAD_FILES="$APK_NAME manifest.json index.html site SHA256SUMS"
+UPLOAD_FILES="$APK_NAME manifest.json index.html site en SHA256SUMS"
 [[ -f "$OUT/latest.json" ]] && UPLOAD_FILES="$UPLOAD_FILES latest.json"
 [[ -n "$WIN_SRC" ]] && UPLOAD_FILES="$WIN_NAME $UPLOAD_FILES"
 [[ -n "$EXT_SRC" ]] && UPLOAD_FILES="$EXT_NAME $UPLOAD_FILES"
@@ -337,7 +342,9 @@ while read -r want name; do
   [[ "$got" == "$want" ]] || { echo "[remote] $name 校验失败：$got ≠ $want" >&2; exit 1; }
   say "校验通过 $name"
 done <SHA256SUMS
-[[ -s manifest.json && -s index.html && -s site/index.html ]] || { echo "[remote] 缺少 manifest.json、index.html 或 site/" >&2; exit 1; }
+for f in manifest.json index.html site/index.html en/index.html site/en/index.html; do
+  [[ -s "$f" ]] || { echo "[remote] 缺少 $f" >&2; exit 1; }
+done
 
 chmod 755 "$DIR"
 # 服务以 note 用户运行（deploy/README.md）；以 root 执行时把文件交给 note
@@ -361,7 +368,20 @@ done <SHA256SUMS
 for f in $KEEP; do
   [[ -e "$DIR/$f" ]] || { echo "[remote] manifest 引用的 $f 不在线上" >&2; exit 1; }
 done
-# 3) 最后替换数据与页面
+# 页面目录整目录替换：先把新目录放到旁边，再两次重命名（以 . 开头的目录服务端不提供）。
+# site/ 是官网（含英文 site/en/），en/ 是英文下载页
+swap_dir() {
+  local d="$1"
+  find "$d" -type d -exec chmod 755 {} + && find "$d" -type f -exec chmod 644 {} +
+  rm -rf -- "$DIR/.$d-new" "$DIR/.$d-old"
+  mv "$d" "$DIR/.$d-new"
+  if [[ -d "$DIR/$d" ]]; then mv "$DIR/$d" "$DIR/.$d-old"; fi
+  mv "$DIR/.$d-new" "$DIR/$d"
+  rm -rf -- "$DIR/.$d-old"
+}
+# 3) 最后替换数据与页面。英文下载页先换：新的中文页会把英文浏览器跳到 en/，en/ 要先就位
+swap_dir en
+say "已切换英文下载页 en/"
 chmod 644 manifest.json index.html
 mv -f manifest.json "$DIR/manifest.json"
 mv -f index.html "$DIR/index.html"
@@ -372,13 +392,7 @@ if [[ -f latest.json ]]; then
   mv -f latest.json "$DIR/latest.json"
   say "已切换 latest.json"
 fi
-# 官网整目录替换：先把新目录放到旁边，再两次重命名（以 . 开头的目录服务端不提供）
-find site -type d -exec chmod 755 {} + && find site -type f -exec chmod 644 {} +
-rm -rf -- "$DIR/.site-new" "$DIR/.site-old"
-mv site "$DIR/.site-new"
-[[ -d "$DIR/site" ]] && mv "$DIR/site" "$DIR/.site-old"
-mv "$DIR/.site-new" "$DIR/site"
-rm -rf -- "$DIR/.site-old"
+swap_dir site
 say "已切换官网 site/"
 # 4) 删除 manifest 不再引用的安装包与扩展 zip（当前与全部历史版本都保留）
 for f in "$DIR"/note-*.apk "$DIR"/note-*-setup*.exe "$DIR"/note-clipper-*.zip; do

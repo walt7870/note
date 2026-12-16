@@ -8,7 +8,11 @@
 //   site/features/index.html  产品介绍
 //   site/guide/index.html     使用指南
 //   site/changelog/index.html 更新日志
-//   site/assets/*             截图（apps/download/assets，capture-shots.mjs 生成）
+//   site/assets/*             截图（apps/download/assets，capture-shots.mjs 生成；两种语言共用）
+//   en/index.html             英文下载页  {BASE}/download/en/
+//   site/en/…                 英文官网    {BASE}/site/en/（features/、guide/、changelog/ 同上）
+//
+// 文案在 i18n/zh.mjs、i18n/en.mjs；构建前检查两份语言文件的键集合一致，不一致即失败。
 //
 // 样式来自主题包 packages/theme 的 crisp 预设：主题 CSS 变量整段内联进每个页面，页面没有外部请求（截图除外，同站）。
 // 优先用主题源码现场生成（Node ≥ 22.18 可直接运行 .ts），不行时读 packages/theme/dist/theme-crisp.css。
@@ -16,7 +20,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { page, SITE_CSS, URLS } from './lib.mjs';
+import { context, page, SITE_CSS, urlsFor } from './lib.mjs';
+import { checkPacks, LANGS } from './i18n/index.mjs';
 import { homePage } from './pages/home.mjs';
 import { downloadPage, DOWNLOAD_CSS } from './pages/download.mjs';
 import { featuresPage, FEATURES_CSS } from './pages/features.mjs';
@@ -27,6 +32,11 @@ const [manifestPath, outDir] = process.argv.slice(2);
 if (!manifestPath || !outDir) {
   console.error('用法：node apps/download/build.mjs <manifest.json> <输出目录>');
   process.exit(2);
+}
+const problems = checkPacks();
+if (problems.length) {
+  console.error(`语言文件不一致（apps/download/i18n/zh.mjs 与 en.mjs）：\n  ${problems.join('\n  ')}`);
+  process.exit(1);
 }
 const m = JSON.parse(readFileSync(manifestPath, 'utf8'));
 if (!m.version) throw new Error('manifest 缺少 version');
@@ -49,7 +59,7 @@ async function themeCss() {
 
 // 下载页「用手机扫码」的二维码（内容为下载页地址），生成时画成内联 SVG。
 // apps/download 没有自己的依赖，借用 apps/web 的 qrcode-generator（发布脚本会先在 apps/web 执行 npm ci）。
-function qrSvg(text) {
+function qrSvg(text, label) {
   let qrcode;
   try {
     qrcode = createRequire(new URL('../web/package.json', import.meta.url))('qrcode-generator');
@@ -73,7 +83,7 @@ function qrSvg(text) {
   }
   const s = n + quiet * 2;
   // 二维码固定白底黑码（不跟随主题），深色模式下也能扫
-  return `<svg viewBox="0 0 ${s} ${s}" width="132" height="132" shape-rendering="crispEdges" role="img" aria-label="下载页地址的二维码"><rect width="${s}" height="${s}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`;
+  return `<svg viewBox="0 0 ${s} ${s}" width="132" height="132" shape-rendering="crispEdges" role="img" aria-label="${label}"><rect width="${s}" height="${s}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`;
 }
 
 const hex = (s) => {
@@ -90,28 +100,40 @@ const favicon = ('data:image/svg+xml,' + encodeURIComponent(
 const theme = (await themeCss()).trim();
 if (/<\/style/i.test(theme)) throw new Error('主题 CSS 里出现了 </style');
 const common = { favicon, themeLight: hex(preset.colors.light.bg), themeDark: hex(preset.colors.dark.bg), manifest: m };
-const qr = qrSvg(`https://www.niuwancheng.cn${URLS.download}`);
 
-const pages = [
-  ['index.html', downloadPage(m, qr), DOWNLOAD_CSS],
-  ['site/index.html', homePage(m), DOWNLOAD_CSS],
-  ['site/features/index.html', featuresPage(m), FEATURES_CSS],
-  ['site/guide/index.html', guidePage(m), GUIDE_CSS],
-  ['site/changelog/index.html', changelogPage(m), CHANGELOG_CSS],
-];
+// 每种语言一套：中文在原地址，英文在 en/ 与 site/en/。二维码指向本语言的下载页
+const pages = [];
+for (const lang of LANGS) {
+  const L = context(lang);
+  const qr = qrSvg(`https://www.niuwancheng.cn${urlsFor(lang).download}`, L.t('qr.aria'));
+  const dl = lang === 'zh' ? '' : `${lang}/`;
+  const site = lang === 'zh' ? 'site/' : `site/${lang}/`;
+  pages.push(
+    [`${dl}index.html`, downloadPage(m, qr, L), DOWNLOAD_CSS, L],
+    [`${site}index.html`, homePage(m, L), DOWNLOAD_CSS, L],
+    [`${site}features/index.html`, featuresPage(m, L), FEATURES_CSS, L],
+    [`${site}guide/index.html`, guidePage(m, L), GUIDE_CSS, L],
+    [`${site}changelog/index.html`, changelogPage(m, L), CHANGELOG_CSS, L],
+  );
+}
 
 // 每个页面用到的 var(--x) 都必须由主题 CSS 或页面样式定义，否则会静默失效
 const definedIn = (css) => new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((x) => x[1]));
 
 rmSync(join(outDir, 'site'), { recursive: true, force: true });
-for (const [rel, p, extraCss] of pages) {
+for (const lang of LANGS) if (lang !== 'zh') rmSync(join(outDir, lang), { recursive: true, force: true });
+for (const [rel, p, extraCss, L] of pages) {
   const css = `${theme}\n${SITE_CSS}\n${extraCss}`;
-  const html = page({ ...common, ...p, css });
+  const html = page({ ...common, ...p, css, L });
   const defined = definedIn(css);
   const missing = [...new Set([...html.matchAll(/var\((--[a-z0-9-]+)/g)].map((x) => x[1]))].filter((v) => !defined.has(v));
   if (missing.length) throw new Error(`${rel}：未定义的 CSS 变量 ${missing.join(' ')}`);
+  // 两段内联脚本：<head> 里的语言跳转（极小）和 <body> 末尾的页面脚本
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  if (scripts.length !== 1) throw new Error(`${rel}：应只有一段内联脚本`);
+  const headEnd = html.indexOf('</head>');
+  if (scripts.length !== 2 || scripts[0].index > headEnd || scripts[1].index < headEnd) throw new Error(`${rel}：应只有两段内联脚本（头部语言跳转、页面末尾）`);
+  if (scripts[0][1].length > 600) throw new Error(`${rel}：头部语言跳转脚本过长（${scripts[0][1].length} 字节）`);
+  if (!html.startsWith(`<!doctype html>\n<html lang="${L.locale}">`)) throw new Error(`${rel}：<html lang> 应为 ${L.locale}`);
   // 只允许本站和仓库地址；外部图片、脚本、样式一律拒绝
   const ext = [...html.matchAll(/(?:src|href|srcset)=["']?((?:https?:)?\/\/[^"'\s>]+)/gi)]
     .map((x) => x[1])
@@ -128,7 +150,7 @@ mkdirSync(join(outDir, 'site/assets'), { recursive: true });
 for (const f of readdirSync(assets)) {
   if (/^[a-z0-9-]+\.(jpg|png|webp|svg)$/.test(f)) cpSync(join(assets, f), join(outDir, 'site/assets', f));
 }
-// 页面引用的每张截图都必须存在
+// 页面引用的每张截图都必须存在（英文页优先引用 *-en-*.jpg，lib.mjs 的 shotFile 只在文件存在时才引用，否则回退中文截图）
 const used = new Set();
 for (const [rel] of pages) {
   for (const x of readFileSync(join(outDir, rel), 'utf8').matchAll(/\/note\/site\/assets\/([a-z0-9.-]+)/g)) used.add(x[1]);
@@ -136,4 +158,4 @@ for (const [rel] of pages) {
 const lost = [...used].filter((f) => !existsSync(join(outDir, 'site/assets', f)));
 if (lost.length) throw new Error(`缺少截图：${lost.join(' ')}（运行 apps/download/capture-shots.mjs 生成）`);
 
-console.log(`已生成 ${outDir}：下载页与官网 ${pages.length - 1} 页（版本 ${m.version}）`);
+console.log(`已生成 ${outDir}：${LANGS.join('、')} 各一套下载页与官网 ${pages.length / LANGS.length - 1} 页（版本 ${m.version}）`);

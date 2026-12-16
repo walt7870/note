@@ -6,5 +6,11 @@
     "安卓：在「文件」里点「发送到…」，从系统分享面板选择微信、QQ、邮件等应用，直接把文件发出去",
     "安卓：在微信等应用里把 PDF、Word、压缩包等文件「分享」或「用其他应用打开」到笔记，可选文件夹存进「文件」；图片也可选择存为笔记或存到文件",
     "安卓 0.4.0 用户：界面会自动更新，但「发送到…」和接收文件需要安装 0.5.0"
+  ],
+  "notes_en": [
+    "File management: store files on the server or in S3, upload from your device, or paste a link and let the server import it; preview, download, and copy download links. The CLI and MCP can read and write files too",
+    "Android: tap Send to… in Files and pick WeChat, QQ, email, or another app from the system share sheet to send the file directly",
+    "Android: share or \"Open with\" PDFs, Word docs, zips, and other files from WeChat and other apps to Note, then pick a folder to save them in Files; images can be saved as a note or to Files",
+    "Android 0.4.0 users: the interface updates automatically, but Send to… and receiving files require installing 0.5.0"
   ]
 }

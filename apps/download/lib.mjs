@@ -1,32 +1,71 @@
-// 官网与下载页共用：地址、转义、图标、页面骨架（顶栏、页脚）、样式。
+// 官网与下载页共用：地址、语言、转义、图标、页面骨架（顶栏、页脚）、样式。
 // 颜色、字体、圆角全部取自主题包 packages/theme 的 crisp 预设（build.mjs 把主题 CSS 内联进每个页面），这里只写尺寸和布局。
+// 文案全部在 i18n/zh.mjs、i18n/en.mjs，页面代码只用键（见 i18n/index.mjs）。
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { LOCALE, fmtDay, fmtSize, makeT } from './i18n/index.mjs';
 
 // 站点地址。官网在 {BASE}/site/，下载页在 {BASE}/download/（客户端和二维码都指向它，不能改）。
+// 英文版：官网 {BASE}/site/en/，下载页 {BASE}/download/en/（服务端只对 /download 本身补斜杠，
+// /download/en 不带斜杠会 404，所以链接一律带结尾斜杠）。安装包和截图两种语言共用同一份。
 export const ORIGIN = 'https://www.niuwancheng.cn';
 export const BASE = '/note';
-export const URLS = {
-  home: `${BASE}/site/`,
-  features: `${BASE}/site/features/`,
-  guide: `${BASE}/site/guide/`,
-  changelog: `${BASE}/site/changelog/`,
-  download: `${BASE}/download/`,
-  // 进入工作台：带 #/login。未登录时 /note/ 会跳回官网；已登录时 #/login 自动转到收件箱或速记
+const SHARED = {
+  // 安装包所在目录（两种语言共用）
+  pkg: `${BASE}/download/`,
+  // 进入工作台：带 #/login。未登录时 /note/ 会跳回官网；已登录时 #/login 自动转到收件箱或速记。
+  // 工作台语言由 cookie nwc_lang / 浏览器语言决定，两种语言共用同一个地址
   app: `${BASE}/#/login`,
   login: `${BASE}/#/login`,
   assets: `${BASE}/site/assets/`,
 };
+const URLS_BY_LANG = {
+  zh: {
+    home: `${BASE}/site/`,
+    features: `${BASE}/site/features/`,
+    guide: `${BASE}/site/guide/`,
+    changelog: `${BASE}/site/changelog/`,
+    download: `${BASE}/download/`,
+    ...SHARED,
+  },
+  en: {
+    home: `${BASE}/site/en/`,
+    features: `${BASE}/site/en/features/`,
+    guide: `${BASE}/site/en/guide/`,
+    changelog: `${BASE}/site/en/changelog/`,
+    download: `${BASE}/download/en/`,
+    ...SHARED,
+  },
+};
+/** 中文版地址（兼容旧引用） */
+export const URLS = URLS_BY_LANG.zh;
+export function urlsFor(lang) {
+  return URLS_BY_LANG[lang] || URLS;
+}
 // 源代码仓库：留空时页面不显示「源代码」入口。
 export const REPO_URL = 'https://github.com/walt7870/note';
 
+/**
+ * 页面上下文：语言、翻译函数、该语言的地址、日期与大小格式化。
+ * 每个页面函数都收到它，例如 homePage(m, L)。
+ */
+export function context(lang) {
+  const t = makeT(lang);
+  return {
+    lang,
+    other: lang === 'zh' ? 'en' : 'zh',
+    locale: LOCALE[lang],
+    t,
+    U: urlsFor(lang),
+    day: (iso) => fmtDay(iso, lang),
+    size: (b) => fmtSize(b, lang),
+    /** manifest 里写死的中文说明（例如 min_os「Windows 10/11 64 位」）：中文页照用；英文页含中文时换成语言文件里的说法 */
+    local: (value, key) => (value && (lang === 'zh' || !/[㐀-鿿]/.test(value)) ? value : t(key)),
+  };
+}
+
 export function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-}
-export function size(b) {
-  if (!b) return '';
-  return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB';
-}
-export function day(iso) {
-  return iso ? String(iso).slice(0, 10) : '';
 }
 /** 只允许同目录下的普通文件名，防止 manifest 被篡改后指向别处 */
 export function safeFile(f) {
@@ -63,6 +102,7 @@ const ICONS = {
   tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
   server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
   code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
 };
 export function ic(name, s = 18, cls = 'ic') {
@@ -70,12 +110,21 @@ export function ic(name, s = 18, cls = 'ic') {
   return `<svg class="${cls}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 }
 
+
+// 截图目录（build.mjs 复制到 site/assets/）。英文页优先用英文界面截图 <name>-en-<light|dark>.jpg，
+// 没有时回退中文截图 <name>-<light|dark>.jpg；页面里只会引用真实存在的文件。
+const ASSET_DIR = fileURLToPath(new URL('./assets/', import.meta.url));
+export function shotFile(name, scheme, lang) {
+  const en = `${name}-en-${scheme}.jpg`;
+  return lang === 'en' && existsSync(ASSET_DIR + en) ? en : `${name}-${scheme}.jpg`;
+}
+
 /** 浅色 / 深色两张截图，跟随系统配色；alt 必填 */
-export function shot(name, alt, { w, h, eager = false, cls = '' } = {}) {
+export function shot(L, name, alt, { w, h, eager = false, cls = '' } = {}) {
   const a = URLS.assets;
   return (
-    `<picture class="shot ${cls}"><source srcset="${a}${name}-dark.jpg" media="(prefers-color-scheme: dark)">` +
-    `<img src="${a}${name}-light.jpg" alt="${esc(alt)}" width="${w}" height="${h}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></picture>`
+    `<picture class="shot ${cls}"><source srcset="${a}${shotFile(name, 'dark', L.lang)}" media="(prefers-color-scheme: dark)">` +
+    `<img src="${a}${shotFile(name, 'light', L.lang)}" alt="${esc(alt)}" width="${w}" height="${h}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></picture>`
   );
 }
 
@@ -88,62 +137,90 @@ export function phoneFrame(inner) {
   return `<figure class="phone">${inner}</figure>`;
 }
 
-export function copyBtn(value, what) {
+export function copyBtn(L, value, what) {
   return (
-    `<button type="button" class="copy" data-copy="${esc(value)}" aria-label="复制${esc(what)}">` +
-    ic('copy', 15) + `<span class="copy-t">复制</span></button>`
+    `<button type="button" class="copy" data-copy="${esc(value)}" aria-label="${esc(L.t('copy.aria', { what }))}">` +
+    ic('copy', 15) + `<span class="copy-t">${L.t('copy.label')}</span></button>`
   );
 }
 
-const NAV = [
-  ['features', '产品', URLS.features],
-  ['download', '下载', URLS.download],
-  ['guide', '使用指南', URLS.guide],
-  ['changelog', '更新日志', URLS.changelog],
-];
+/**
+ * 「中文 / English」切换：链到同一页的另一种语言版本。没有脚本时就是普通链接；
+ * 有脚本时点击写 cookie nwc_lang（BASE_SCRIPT）并带上当前的 ?query 和 #hash。
+ * 宽屏显示两项（当前语言带 aria-current），窄屏只显示另一种语言。
+ */
+function langSwitch(L, key) {
+  const items = [['zh', 'lang.zh'], ['en', 'lang.en']].map(([l, k]) => {
+    const cur = l === L.lang;
+    return `<a href="${urlsFor(l)[key] || urlsFor(l).home}" lang="${LOCALE[l]}" hreflang="${LOCALE[l]}" data-lang="${l}"${cur ? ' aria-current="true"' : ''}>${L.t(k)}</a>`;
+  });
+  return `<nav class="lang" aria-label="${esc(L.t('lang.label'))}">${ic('languages', 16, 'ic lang-ic')}${items.join('')}</nav>`;
+}
 
-function header(active) {
-  const links = NAV.map(
+function header(L, active, key) {
+  const { t, U } = L;
+  const nav = [
+    ['features', t('nav.features'), U.features],
+    ['download', t('nav.download'), U.download],
+    ['guide', t('nav.guide'), U.guide],
+    ['changelog', t('nav.changelog'), U.changelog],
+  ];
+  const links = nav.map(
     ([k, label, href]) => `<a href="${href}"${k === active ? ' aria-current="page"' : ''}>${label}</a>`,
   ).join('');
   return `<header class="top"><div class="top-in">
-  <a class="brand" href="${URLS.home}" aria-label="笔记官网首页"><span class="logo" aria-hidden="true">笔</span><span>笔记</span></a>
-  <nav class="nav" aria-label="主导航">${links}</nav>
+  <a class="brand" href="${U.home}" aria-label="${esc(t('nav.homeLabel'))}"><span class="logo" aria-hidden="true">${t('site.logo')}</span><span>${t('site.name')}</span></a>
+  <nav class="nav" aria-label="${esc(t('nav.main'))}">${links}</nav>
   <div class="top-act">
-    ${REPO_URL ? `<a class="nav-icon" href="${esc(REPO_URL)}" rel="noopener noreferrer" aria-label="源代码">${ic('code')}</a>` : ''}
-    <a class="btn btn-sm" href="${URLS.app}">进入工作台</a>
-    <details class="menu"><summary aria-label="打开菜单">${ic('menu', 20, 'ic menu-open')}${ic('x', 20, 'ic menu-close')}</summary>
-      <nav class="menu-pop" aria-label="主导航">${links}</nav>
+    ${langSwitch(L, key)}
+    ${REPO_URL ? `<a class="nav-icon" href="${esc(REPO_URL)}" rel="noopener noreferrer" aria-label="${esc(t('nav.source'))}">${ic('code')}</a>` : ''}
+    <a class="btn btn-sm" href="${U.app}">${t('nav.openApp')}</a>
+    <details class="menu"><summary aria-label="${esc(t('nav.menu'))}">${ic('menu', 20, 'ic menu-open')}${ic('x', 20, 'ic menu-close')}</summary>
+      <nav class="menu-pop" aria-label="${esc(t('nav.main'))}">${links}</nav>
     </details>
   </div>
 </div></header>`;
 }
 
-function footer(m) {
+function footer(L, m) {
+  const { t, U } = L;
+  const ver = m?.version
+    ? `<p class="foot-ver">${t('foot.version', { version: `<a href="${U.changelog}">${esc(m.version)}</a>` })}${m.released_at ? ` · ${esc(L.day(m.released_at))}` : ''}</p>`
+    : '';
+  const repo = (label) => (REPO_URL ? `<a href="${esc(REPO_URL)}" rel="noopener noreferrer">${label}</a>` : '');
   return `<footer class="foot"><div class="wrap foot-in">
   <div class="foot-brand">
-    <a class="brand" href="${URLS.home}"><span class="logo" aria-hidden="true">笔</span><span>笔记</span></a>
-    <p>把散落在各个平台的收藏，整理成自己的知识库。</p>
-    ${m?.version ? `<p class="foot-ver">当前版本 <a href="${URLS.changelog}">${esc(m.version)}</a>${m.released_at ? ` · ${esc(day(m.released_at))}` : ''}</p>` : ''}
+    <a class="brand" href="${U.home}"><span class="logo" aria-hidden="true">${t('site.logo')}</span><span>${t('site.name')}</span></a>
+    <p>${t('foot.tagline')}</p>
+    ${ver}
   </div>
-  <nav class="foot-col" aria-label="产品"><h2>产品</h2><a href="${URLS.features}">功能介绍</a><a href="${URLS.features}#clipper">浏览器扩展</a><a href="${URLS.app}">进入工作台</a></nav>
-  <nav class="foot-col" aria-label="下载"><h2>下载</h2><a href="${URLS.download}#android">Android</a><a href="${URLS.download}#windows">Windows</a><a href="${URLS.download}#extension">Chrome / Edge 扩展</a><a href="${URLS.download}#web">网页版</a></nav>
-  <nav class="foot-col" aria-label="帮助"><h2>帮助</h2><a href="${URLS.guide}">使用指南</a><a href="${URLS.download}#faq">安装问题</a><a href="${URLS.changelog}">更新日志</a>${REPO_URL ? `<a href="${esc(REPO_URL)}" rel="noopener noreferrer">源代码</a>` : ''}</nav>
-</div><div class="wrap foot-note">${REPO_URL ? `以 <a href="${esc(REPO_URL)}/blob/main/LICENSE" rel="noopener noreferrer">AGPL-3.0</a> 协议开源。` : ""}本站不使用统计、广告和第三方资源。</div></footer>`;
+  <nav class="foot-col" aria-label="${esc(t('foot.product'))}"><h2>${t('foot.product')}</h2><a href="${U.features}">${t('foot.features')}</a><a href="${U.features}#clipper">${t('foot.clipper')}</a><a href="${U.app}">${t('nav.openApp')}</a></nav>
+  <nav class="foot-col" aria-label="${esc(t('foot.download'))}"><h2>${t('foot.download')}</h2><a href="${U.download}#android">Android</a><a href="${U.download}#windows">Windows</a><a href="${U.download}#extension">${t('foot.extension')}</a><a href="${U.download}#web">${t('foot.web')}</a></nav>
+  <nav class="foot-col" aria-label="${esc(t('foot.help'))}"><h2>${t('foot.help')}</h2><a href="${U.guide}">${t('foot.guide')}</a><a href="${U.download}#faq">${t('foot.faq')}</a><a href="${U.changelog}">${t('foot.changelog')}</a>${repo(t('nav.source'))}</nav>
+</div><div class="wrap foot-note">${REPO_URL ? t('foot.license', { link: `<a href="${esc(REPO_URL)}/blob/main/LICENSE" rel="noopener noreferrer">AGPL-3.0</a>` }) : ''}${t('foot.noTracking')}</div></footer>`;
 }
 
-// 所有页面共用的脚本：复制按钮、菜单在点链接后收起。各页面可追加自己的脚本。
-const BASE_SCRIPT = `(function(){
+// 所有页面共用的脚本：复制按钮、菜单在点链接后收起、语言切换写 cookie。各页面可追加自己的脚本。
+const baseScript = (t) => `(function(){
   var d=document.documentElement; d.classList.add('js');
+  var T=${JSON.stringify({ copy: t('copy.label'), done: t('copy.done'), sel: t('copy.selected') })};
   function label(b,t){var e=b.querySelector('.copy-t'); if(e) e.textContent=t;}
   document.addEventListener('click',function(e){
     var t=e.target&&e.target.closest?e.target:null; if(!t) return;
     var b=t.closest('.copy');
     if(b){
       var v=b.getAttribute('data-copy');
-      var ok=function(){b.classList.add('done');label(b,'已复制');setTimeout(function(){b.classList.remove('done');label(b,'复制');},1600);};
-      var sel=function(){var c=b.parentNode.querySelector('code'); if(!c) return; var r=document.createRange(); r.selectNodeContents(c); var s=getSelection(); s.removeAllRanges(); s.addRange(r); label(b,'已选中，请按 Ctrl+C');};
+      var ok=function(){b.classList.add('done');label(b,T.done);setTimeout(function(){b.classList.remove('done');label(b,T.copy);},1600);};
+      var sel=function(){var c=b.parentNode.querySelector('code'); if(!c) return; var r=document.createRange(); r.selectNodeContents(c); var s=getSelection(); s.removeAllRanges(); s.addRange(r); label(b,T.sel);};
       if(navigator.clipboard&&window.isSecureContext) navigator.clipboard.writeText(v).then(ok,sel); else sel();
+      return;
+    }
+    // 语言切换：记住显式选择（全站共用 cookie nwc_lang，niuwancheng.cn 及子域共享），跳到同一页的另一语言版本并保留 ?query 和 #hash
+    var a=t.closest('a[data-lang]');
+    if(a){
+      var h=location.hostname, dm=h==='niuwancheng.cn'||/\\.niuwancheng\\.cn$/.test(h)?'; Domain=.niuwancheng.cn':'';
+      document.cookie='nwc_lang='+a.getAttribute('data-lang')+dm+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');
+      if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault(); location.href=a.pathname+location.search+location.hash;}
       return;
     }
     var m=document.querySelector('.menu[open]');
@@ -153,15 +230,38 @@ const BASE_SCRIPT = `(function(){
 })();`;
 
 /**
+ * 头部极小的跳转脚本（在样式和正文之前执行，避免先闪一下另一种语言）。规则：显式选择 > 浏览器语言 > 中文。
+ * - 有 cookie nwc_lang 且与本页语言不同：跳到对应语言页（两种语言页都这样，cookie 一致所以不会来回跳）。
+ * - 没有 cookie：只有中文页按 navigator.languages 里第一个 zh/en 判断，是 en 就跳英文页；
+ *   英文页不自动跳回中文（访客可能就是从英文链接来的），没有支持的语言时留在中文页。
+ * - 搜索引擎爬虫不跳，各自按 hreflang 收录两种语言。
+ */
+function headScript(lang, alt) {
+  return `(function(){try{var h=${JSON.stringify(lang)},c=/(?:^|;\\s*)nwc_lang=(zh|en)(?:;|$)/.exec(document.cookie),w=c&&c[1];` +
+    `if(!w&&h==='zh'&&!/bot|crawl|spider|slurp/i.test(navigator.userAgent)){var a=navigator.languages||[navigator.language||''];` +
+    `for(var i=0;i<a.length;i++){var l=String(a[i]).toLowerCase();if(/^zh(-|$)/.test(l))break;if(/^en(-|$)/.test(l)){w='en';break;}}}` +
+    `if(w&&w!==h)location.replace(${JSON.stringify(alt)}+location.search+location.hash);}catch(e){}})();`;
+}
+
+/**
  * 整页 HTML。
- * @param {{title:string, description:string, path:string, active?:string, body:string, script?:string, css:string, favicon:string, themeLight:string, themeDark:string, manifest?:object}} o
+ * @param {{L:object, key:string, title:string|null, description:string, active?:string, body:string, script?:string, css:string, favicon:string, themeLight:string, themeDark:string, manifest?:object}} o
+ *   key：页面在 urlsFor() 里的名字（home、features、guide、changelog、download），用于 canonical、hreflang 和语言切换；
+ *   title 为 null 时是首页标题。
  */
 export function page(o) {
-  const full = o.title === '笔记' ? '笔记 · 全平台收藏与知识整理' : `${o.title} · 笔记`;
+  const { L } = o;
+  const { t } = L;
+  const full = o.title == null ? t('site.titleHome') : t('site.titleSuffix', { title: o.title });
+  const self = urlsFor(L.lang)[o.key];
+  const alt = urlsFor(L.other)[o.key];
+  const zhUrl = urlsFor('zh')[o.key];
+  const enUrl = urlsFor('en')[o.key];
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${L.locale}">
 <head>
 <meta charset="utf-8">
+<script>${headScript(L.lang, alt)}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="${o.themeLight}" media="(prefers-color-scheme: light)">
@@ -170,8 +270,12 @@ export function page(o) {
 <meta name="description" content="${esc(o.description)}">
 <meta property="og:title" content="${esc(full)}">
 <meta property="og:description" content="${esc(o.description)}">
-<meta property="og:image" content="${ORIGIN}${URLS.assets}desk-doc-light.jpg">
-<link rel="canonical" href="${ORIGIN}${o.path}">
+<meta property="og:image" content="${ORIGIN}${URLS.assets}${shotFile('desk-doc', 'light', L.lang)}">
+<meta property="og:locale" content="${L.lang === 'en' ? 'en_US' : 'zh_CN'}">
+<link rel="canonical" href="${ORIGIN}${self}">
+<link rel="alternate" hreflang="zh-CN" href="${ORIGIN}${zhUrl}">
+<link rel="alternate" hreflang="en" href="${ORIGIN}${enUrl}">
+<link rel="alternate" hreflang="x-default" href="${ORIGIN}${zhUrl}">
 <title>${esc(full)}</title>
 <link rel="icon" href="${o.favicon}">
 <style>
@@ -179,14 +283,14 @@ ${o.css}
 </style>
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
-${header(o.active)}
+<a class="skip" href="#main">${t('site.skip')}</a>
+${header(L, o.active, o.key)}
 <main id="main">
 ${o.body}
 </main>
-${footer(o.manifest)}
+${footer(L, o.manifest)}
 <script>
-${BASE_SCRIPT}
+${baseScript(t)}
 ${o.script || ''}
 </script>
 </body>
@@ -237,6 +341,17 @@ kbd { white-space: nowrap;
 .top-act { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .nav-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-m); color: var(--text-2); }
 .nav-icon:hover { background: var(--hover); color: var(--text); }
+/* 语言切换：宽屏「中文 | English」两项，窄屏只显示另一种语言 */
+.lang { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-m); }
+.lang-ic { color: var(--text-3); margin: 0 4px 0 2px; }
+.lang a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 8px; border-radius: var(--r-s); color: var(--text-2); text-decoration: none; font-size: var(--fs-s); white-space: nowrap; }
+.lang a:hover { color: var(--text); background: var(--hover); }
+.lang a[aria-current] { color: var(--text); font-weight: 600; background: var(--surface-2); }
+@media (max-width: 559px) {
+  .lang-ic, .lang a[aria-current] { display: none; }
+  .lang a { min-height: var(--tap); }
+  .top-act .nav-icon { display: none; }
+}
 .menu { display: none; position: relative; }
 .menu summary { list-style: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r-m); cursor: pointer; color: var(--text); }
 .menu summary::-webkit-details-marker { display: none; }
