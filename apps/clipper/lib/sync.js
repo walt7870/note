@@ -190,7 +190,7 @@
         if (albumsComplete) patch.albumsReadAt = { ...(fresh.albumsReadAt || {}), [adapterId]: now() };
         await patchSettings(patch);
       }
-      if (out.space_id) out.space_url = webUrl(normalizeServer(settings.serverUrl), `space/${out.space_id}`);
+      if (out.ok) out.space_url = webUrl(normalizeServer(settings.serverUrl), out.space_id ? `space/${out.space_id}` : "inbox");
     } catch (e) {
       out = { ok: false, error: e && e.message ? e.message : String(e) };
     } finally {

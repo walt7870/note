@@ -96,7 +96,17 @@ export interface Usage {
   at: string;
 }
 
+export interface KnowledgeLink {
+  id: string;
+  title: string;
+  version: number;
+  material_version: number;
+  outdated: boolean;
+}
+
 export interface Note extends NoteSummary {
+  materials?: KnowledgeLink[];
+  used_in?: KnowledgeLink[];
   body_md: string;
   source: Source | null;
   attachments: Attachment[];

@@ -154,3 +154,37 @@ test('通过 stdio 启动 bin/note-mcp.js 并调用工具（stdout 只有协议�
   }
   assert.match(stderr, /note-mcp .* 已启动/);
 });
+
+test('知识整理支持分页、读版本、创建目录与增补引用，默认不暴露写工具', async () => {
+  const requests = [];
+  const link = { id: 'M1', title: '笔记', version: 2, material_version: 1, outdated: true };
+  const api = {
+    listSpaces: async () => [],
+    listNotes: async (p) => {
+      requests.push(p);
+      return { items: [{ id: 'M1', title: '笔记', kind: 'memo', status: 'inbox' }], next_cursor: 'NEXT' };
+    },
+    getNote: async () => ({ id: 'D1', title: '文档', body_md: '测试', materials: [link] }),
+    createSpace: async (p) => ({ ...p, id: 'S1' }),
+    createNote: async (p) => { requests.push(p); return { ...p, id: 'F1' }; },
+    saveKnowledge: async (p) => { requests.push(p); return { ...p, id: 'D1', version: 2 }; },
+  };
+  const server = createServer({ env: { NOTE_MCP_WRITE: '1' }, client: api });
+  const client = new Client({ name: 'knowledge-test', version: '1' });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  try {
+    assert.match(text(await call('search_notes', { scope: 'pending', cursor: 'FIRST' })), /cursor=NEXT/);
+    assert.equal(requests.at(-1).scope, 'pending');
+    assert.equal(requests.at(-1).cursor, 'FIRST');
+    assert.match(text(await call('get_note', { id: 'D1' })), /素材有更新/);
+    assert.match(text(await call('create_space', { name: '技术' })), /S1/);
+    assert.match(text(await call('create_knowledge_folder', { space_id: 'S1', title: '性能' })), /F1/);
+    assert.equal(requests.at(-1).kind, 'folder');
+    const p = { id: 'D1', title: '测试', body_md: '摘要', materials: [{ id: 'M1', version: 2 }] };
+    assert.equal((await call('save_knowledge', p)).isError, true);
+    assert.match(text(await call('save_knowledge', { ...p, version: 1 })), /引用 1 条/);
+    assert.deepEqual(requests.at(-1), { ...p, version: 1 });
+  } finally { await client.close(); }
+});

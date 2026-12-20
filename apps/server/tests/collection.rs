@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use note_server::import_xhs::{SPACE_NAME, import_xhs};
+use note_server::import_xhs::import_xhs;
 use note_server::netguard::SafeResponse;
 use note_server::store::Store;
 use serde_json::{Value, json};
@@ -55,26 +55,8 @@ async fn note_by_client(env: &TestEnv, title: &str) -> Value {
         .data
 }
 
-fn tree_titles(tree: &Value) -> Vec<(String, Vec<String>)> {
-    tree.as_array()
-        .unwrap()
-        .iter()
-        .map(|n| {
-            (
-                n["title"].as_str().unwrap().to_string(),
-                n["children"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|c| c["title"].as_str().unwrap().to_string())
-                    .collect(),
-            )
-        })
-        .collect()
-}
-
 #[tokio::test]
-async fn create_albums_unfiled_multi_album_and_idempotent() {
+async fn sync_preserves_albums_in_metadata_and_is_idempotent() {
     let env = TestEnv::new(Opts::default()).await;
     let r = sync(
         &env,
@@ -97,25 +79,13 @@ async fn create_albums_unfiled_multi_album_and_idempotent() {
         (Some(3), Some(0), Some(0))
     );
     assert_eq!(r.data["conflicts"], json!([]));
-    let space = r.data["space_id"].as_str().unwrap().to_string();
-    let spaces = env.get("/spaces").await.data;
-    assert_eq!(spaces[0]["name"], SPACE_NAME);
-
-    let tree = env.get(&format!("/spaces/{space}/tree")).await.data;
-    assert_eq!(
-        tree_titles(&tree),
-        vec![
-            ("大模型".into(), vec!["手推 KV Cache".into()]),
-            ("旅游".into(), vec!["云南七日游".into()]),
-            ("未分组".into(), vec!["没有专辑的一条".into()]),
-        ]
-    );
-
+    assert!(r.data["space_id"].is_null());
+    assert_eq!(env.get("/spaces").await.data, json!([]));
     let n = note_by_client(&env, "手推 KV Cache").await;
     assert_eq!(n["kind"], "clip");
-    assert_eq!(n["status"], "filed");
-    // 第一个专辑是目录，其余专辑写成标签
-    assert_eq!(n["tags"], json!(["xhs:学习"]));
+    assert_eq!(n["status"], "inbox");
+    assert_eq!(n["tags"], json!([]));
+    assert_eq!(n["source"]["meta"]["albums"], json!(["大模型", "学习"]));
     let s = &n["source"];
     assert_eq!(s["app"], "xhs");
     assert_eq!(s["enrich_status"], "done");
@@ -167,21 +137,19 @@ async fn create_albums_unfiled_multi_album_and_idempotent() {
     let n2 = note_by_client(&env, "手推 KV Cache").await;
     assert_eq!(n2["version"].as_i64().unwrap(), v1);
     assert_eq!(n2["updated_at"], n["updated_at"]);
-    let tree2 = env.get(&format!("/spaces/{space}/tree")).await.data;
-    assert_eq!(tree, tree2);
+    assert_eq!(env.get("/spaces").await.data, json!([]));
 }
 
 #[tokio::test]
-async fn albums_absent_keeps_place_present_moves_out_of_unfiled() {
+async fn sync_never_moves_materials() {
     let env = TestEnv::new(Opts::default()).await;
-    // 增量同步没读专辑：放进「未分组」
     let r = sync(&env, None, "xhs", vec![xhs(7, "增量新收藏", None)]).await;
     assert_eq!(r.data["created"], 1);
-    let space = r.data["space_id"].as_str().unwrap().to_string();
+    let space = env.post("/spaces", json!({"name":"生活"})).await.data["id"].clone();
     // 再次提交仍无专辑信息：不动
     let r = sync(&env, None, "xhs", vec![xhs(7, "增量新收藏", None)]).await;
     assert_eq!(r.data["unchanged"], 1, "{}", r.text);
-    // 读到专辑后：从「未分组」挪到第一个专辑目录，其余专辑成为标签
+    // 读到专辑后：保留专辑信息，不移动
     let r = sync(
         &env,
         None,
@@ -190,16 +158,8 @@ async fn albums_absent_keeps_place_present_moves_out_of_unfiled() {
     )
     .await;
     assert_eq!(r.data["updated"], 1, "{}", r.text);
-    let tree = env.get(&format!("/spaces/{space}/tree")).await.data;
-    assert_eq!(
-        tree_titles(&tree),
-        vec![
-            ("未分组".into(), vec![]),
-            ("美食".into(), vec!["增量新收藏".into()]),
-        ]
-    );
     let n = note_by_client(&env, "增量新收藏").await;
-    assert_eq!(n["tags"], json!(["xhs:周末"]));
+    assert_eq!(n["tags"], json!([]));
     // 用户把它挪到别处后，专辑变化不再移动它
     let other = env
         .post(
@@ -227,8 +187,8 @@ async fn albums_absent_keeps_place_present_moves_out_of_unfiled() {
     .await;
     let n = note_by_client(&env, "增量新收藏").await;
     assert_eq!(n["parent_id"], json!(other));
-    // 标签只增不删
-    assert_eq!(n["tags"], json!(["xhs:周末"]));
+    assert_eq!(n["space_id"], space);
+    assert_eq!(n["tags"], json!([]));
 }
 
 const LEGACY_MD: &str = "# 小红书收藏分类清单\n\n## 大模型\n\n- 手推 KV Cache｜大模型的省钱神器 <!--16-->\n- 最生动直观的大模型KV Cache介绍 <!--81-->\n- 重名的一条 <!--82-->\n\n## 旅游\n\n- 云南七日游 <!--200-->\n- 重名的一条 <!--201-->\n- 改过正文的一条 <!--202-->\n- 网页版看不到的一条 <!--203-->\n";
@@ -317,8 +277,7 @@ async fn legacy_match_by_title_rewrites_template_and_reimport_is_noop() {
     assert!(!body.contains("待补"), "{body}");
     assert!(body.contains("[在小红书查看原文](https://www.xiaohongshu.com/explore/"));
     assert!(body.contains("- 专辑：大模型、AI"));
-    // 原来的专辑标签保留，多出的专辑加标签；仍在原目录
-    assert_eq!(n["tags"], json!(["xhs:大模型", "xhs:AI"]));
+    assert_eq!(n["tags"], json!([]));
     assert_eq!(n["parent_id"], legacy["parent_id"]);
 
     // 用户改过正文的：正文不动，来源照样补上
@@ -512,15 +471,7 @@ async fn scopes_and_isolation() {
         ),
         (Some(2), Some(0))
     );
-    let bob_space = r.data["space_id"].as_str().unwrap();
-    let owner_spaces = env.get("/spaces").await.data;
-    assert!(
-        owner_spaces
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s["id"] != bob_space)
-    );
+    assert!(r.data["space_id"].is_null());
     let after = env
         .get("/notes?limit=100&status=inbox,filed,archived,trash")
         .await
@@ -599,7 +550,7 @@ async fn bilibili_zhihu_douyin_spaces_and_fields() {
         .iter()
         .map(|s| s["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(names, vec!["B站收藏", "知乎收藏", "抖音收藏"]);
+    assert!(names.is_empty());
     // 抖音幂等键
     let c = env.st.db.get().unwrap();
     let cid: String = c
@@ -861,7 +812,7 @@ async fn real_list_all_300_match_by_title() {
     let r = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, &md).unwrap();
     assert_eq!((r.notes_created, r.notes_skipped), (0, 300));
     let spaces = env.get("/spaces").await.data;
-    assert_eq!(spaces[0]["note_count"], 300);
+    assert_eq!(spaces, json!([]));
 }
 
 #[tokio::test]

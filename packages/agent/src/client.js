@@ -9,7 +9,8 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
  * @typedef {{ id: string, kind: Kind, title: string, excerpt: string, status: string, visibility: string, tags: string[],
  *   space_id: string|null, parent_id: string|null, sort_order: number, source_app: string|null, source_url: string|null,
  *   created_at: string, updated_at: string, version: number, snippet?: string }} NoteSummary
- * @typedef {NoteSummary & { body_md: string, source: any, attachments: {id:string,url:string,mime:string,name:string,size:number}[],
+ * @typedef {{id:string,title:string,version:number,material_version:number,outdated:boolean}} KnowledgeLink
+ * @typedef {NoteSummary & { materials?: KnowledgeLink[], used_in?: KnowledgeLink[], body_md: string, source: any, attachments: {id:string,url:string,mime:string,name:string,size:number}[],
  *   usages: {project:string,ref:string,by:string,at:string}[] }} Note
  * @typedef {{ id: string, name: string, description: string, icon: string|null, sort_order: number, note_count: number, created_at: string, updated_at: string }} Space
  * @typedef {{ id: string, title: string, kind: Kind, children: TreeNode[] }} TreeNode
@@ -178,11 +179,21 @@ export class NoteClient {
   }
 
   /**
-   * @param {{ q?: string, kind?: string, status?: string, tag?: string|string[], space_id?: string, parent_id?: string, app?: string, since?: string, limit?: number, cursor?: string }} [params]
+   * @param {{ q?: string, scope?: string, kind?: string, status?: string, tag?: string|string[], space_id?: string, parent_id?: string, app?: string, since?: string, limit?: number, cursor?: string }} [params]
    * @returns {Promise<{ items: NoteSummary[], next_cursor: string|null }>}
    */
   listNotes(params = {}) {
     return this.request('GET', '/notes', { query: params });
+  }
+
+  /** @param {Record<string,any>} body @returns {Promise<Note>} */
+  saveKnowledge(body) {
+    return this.request('POST', '/knowledge', { body });
+  }
+
+  /** @param {Record<string,any>} body @returns {Promise<Space>} */
+  createSpace(body) {
+    return this.request('POST', '/spaces', { body });
   }
 
   /** @param {string} id @returns {Promise<Note>} */

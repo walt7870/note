@@ -279,6 +279,17 @@ const MIGRATIONS: &[&str] = &[
         ELSE updated_at END;
       CREATE INDEX notes_recent ON notes(user_id, recent_at DESC, id DESC);
     "#,
+    // 原始素材可支撑多篇文档，版本用于判断是否需要重新阅读。
+    r#"
+      CREATE TABLE knowledge_sources (
+        doc_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        material_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        material_version INTEGER NOT NULL,
+        PRIMARY KEY (doc_id, material_id),
+        CHECK(doc_id <> material_id)
+      );
+      CREATE INDEX knowledge_material ON knowledge_sources(material_id, material_version);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

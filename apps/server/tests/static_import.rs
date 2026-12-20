@@ -2,9 +2,9 @@
 
 mod common;
 use common::*;
-use note_server::import_xhs::{SPACE_NAME, import_xhs};
+use note_server::import_xhs::import_xhs;
 use note_server::store::Store;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::io::{Read, Write};
 use std::sync::Arc;
 
@@ -230,11 +230,10 @@ fn store() -> Store {
 }
 
 #[tokio::test]
-async fn import_idempotent_searchable_in_tree() {
+async fn import_idempotent_searchable_in_inbox() {
     let env = TestEnv::new(Opts::default()).await;
     let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, SAMPLE).unwrap();
-    assert!(r1.space_created);
-    assert_eq!((r1.folders_created, r1.notes_created), (2, 3));
+    assert_eq!(r1.notes_created, 3);
     let r2 = import_xhs(
         &store(),
         &mut env.st.db.get().unwrap(),
@@ -242,43 +241,8 @@ async fn import_idempotent_searchable_in_tree() {
         &format!("{SAMPLE}\n- 新增一条 <!--201-->\n"),
     )
     .unwrap();
-    assert!(!r2.space_created);
-    assert_eq!(r2.space_id, r1.space_id);
-    assert_eq!(
-        (r2.folders_created, r2.notes_created, r2.notes_skipped),
-        (0, 1, 3)
-    );
-
-    let spaces = env.get("/spaces").await.data;
-    assert_eq!(
-        spaces
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|s| s["name"] == SPACE_NAME)
-            .count(),
-        1
-    );
-    let tree = env.get(&format!("/spaces/{}/tree", r1.space_id)).await.data;
-    let shape: Vec<(String, String, usize)> = tree
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|n| {
-            (
-                n["title"].as_str().unwrap().into(),
-                n["kind"].as_str().unwrap().into(),
-                n["children"].as_array().unwrap().len(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        shape,
-        vec![
-            ("大模型".into(), "folder".into(), 2),
-            ("旅游".into(), "folder".into(), 2)
-        ]
-    );
+    assert_eq!((r2.notes_created, r2.notes_skipped), (1, 3));
+    assert_eq!(env.get("/spaces").await.data, json!([]));
     let hits = env.search("KV Cache").await;
     assert_eq!(hits.len(), 2);
     let n = env
@@ -286,9 +250,9 @@ async fn import_idempotent_searchable_in_tree() {
         .await
         .data;
     assert_eq!(n["kind"], "clip");
-    assert_eq!(n["status"], "filed");
+    assert_eq!(n["status"], "inbox");
     assert_eq!(n["source"]["app"], "xhs");
-    assert_eq!(n["tags"], json!(["xhs:大模型"]));
+    assert_eq!(n["source"]["meta"]["albums"], json!(["大模型"]));
     assert!(
         n["body_md"]
             .as_str()
@@ -310,20 +274,10 @@ async fn real_list_14_albums_300_notes_second_run_zero() {
     };
     let env = TestEnv::new(Opts::default()).await;
     let r1 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, &md).unwrap();
-    assert_eq!((r1.folders_created, r1.notes_created), (14, 300));
+    assert_eq!(r1.notes_created, 300);
     let r2 = import_xhs(&store(), &mut env.st.db.get().unwrap(), &env.uid, &md).unwrap();
-    assert_eq!(
-        (r2.folders_created, r2.notes_created, r2.notes_skipped),
-        (0, 0, 300)
-    );
+    assert_eq!((r2.notes_created, r2.notes_skipped), (0, 300));
     let hits = env.search("KV Cache").await;
     assert!(hits.len() >= 2);
-    assert!(hits.iter().all(|h| {
-        h["tags"]
-            .as_array()
-            .unwrap()
-            .contains(&Value::from("xhs:大模型"))
-    }));
-    let spaces = env.get("/spaces").await.data;
-    assert_eq!(spaces[0]["note_count"], 300);
+    assert!(hits.iter().all(|h| h["status"] == "inbox"));
 }

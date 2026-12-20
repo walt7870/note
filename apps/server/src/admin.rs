@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::auth::{create_token, hash_password, list_tokens, parse_scopes, revoke_token};
 use crate::config::{EnvSource, data_dir_from};
 use crate::db::{Db, DbRef, tx};
-use crate::import_xhs::{SPACE_NAME, import_xhs};
+use crate::import_xhs::import_xhs;
 use crate::store::Store;
 use crate::theme::{SITE_KEY, get_setting, parse_theme, put_setting};
 use crate::users::{
@@ -679,15 +679,8 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
             let r = import_xhs(&plain_store(), &mut c, &u.id, &md).map_err(|e| e.message)?;
             outln!(
                 io,
-                "知识库「{SPACE_NAME}」{}（{}，属于 {}）；新建目录 {} 个，新建笔记 {} 条，跳过已存在 {} 条",
-                if r.space_created {
-                    "已创建"
-                } else {
-                    "已存在"
-                },
-                r.space_id,
+                "收件箱（属于 {}），新建笔记 {} 条，跳过已存在 {} 条",
                 u.email,
-                r.folders_created,
                 r.notes_created,
                 r.notes_skipped
             );

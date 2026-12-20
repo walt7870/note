@@ -245,6 +245,7 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "Unknown scope: {s} (options: {list}).",
     ),
     // ---------- 笔记与知识库 ----------
+    ("知识文档参数无效", "Invalid knowledge document parameters."),
     ("笔记不存在", "Note not found."),
     ("知识库不存在", "Space not found."),
     ("kind 必填", "kind is required."),

@@ -15,7 +15,10 @@ export function SearchPage({ route }: { route: Route }) {
   const app = route.query.get('app') ?? '';
   const tagsSel = route.query.getAll('tag');
   const openId = route.parts[1];
-  const { tags } = useData();
+  const { tags, spaces } = useData();
+  const space = route.query.get('space_id') ?? '';
+  const rawScope = route.query.get('scope');
+  const scope = rawScope === 'knowledge' || rawScope === 'materials' || rawScope === 'pending' ? rawScope : '';
   const [text, setText] = useState(q);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -27,8 +30,10 @@ export function SearchPage({ route }: { route: Route }) {
 
   const qs = (over: Record<string, string | string[] | undefined>, id?: string) => {
     const p = new URLSearchParams();
-    const v = { q, kind, app, tag: tagsSel, ...over };
+    const v = { q, kind, app, scope, space_id: space, tag: tagsSel, ...over };
     if (v.q) p.set('q', v.q as string);
+    if (v.scope) p.set('scope', v.scope as string);
+    if (v.space_id) p.set('space_id', v.space_id as string);
     if (v.kind) p.set('kind', v.kind as string);
     if (v.app) p.set('app', v.app as string);
     ((v.tag as string[]) ?? []).forEach((tg) => p.append('tag', tg));
@@ -43,16 +48,16 @@ export function SearchPage({ route }: { route: Route }) {
     const timer = window.setTimeout(() => setParam({ q: text.trim() }), 300);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
+  }, [text, route]);
 
-  const active = !!(q || kind || app || tagsSel.length);
-  const query = useMemo(
-    () => (active ? { q: q || undefined, kind: kind || undefined, app: app || undefined, tag: tagsSel.length ? tagsSel : undefined } : null),
+  const active = !!(q || space || scope || kind || app || tagsSel.length);
+  const query = useMemo<Parameters<typeof useNoteList>[0]>(
+    () => (active ? { scope: scope || undefined, space_id: space || undefined, q: q || undefined, kind: kind || 'memo,clip,doc', app: app || undefined, tag: tagsSel.length ? tagsSel : undefined } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [q, kind, app, tagsSel.join('\u0000'), active],
+    [q, space, scope, kind, app, tagsSel.join('\u0000'), active],
   );
   const list = useNoteList(query);
-  const hasFilter = !!(kind || app || tagsSel.length);
+  const hasFilter = !!(space || scope || kind || app || tagsSel.length);
 
   const listPane = (
     <>
@@ -84,10 +89,25 @@ export function SearchPage({ route }: { route: Route }) {
             </button>
           )}
         </div>
+        <div className="knowledge-filters">
+          <select className="input input-sm" aria-label={t('knowledge.scope')} value={scope}
+            onChange={(e) => setParam({ scope: e.target.value, kind: '', app: '' })}>
+            <option value="">{t('knowledge.all')}</option>
+            <option value="knowledge">{t('knowledge.docs')}</option>
+            <option value="materials">{t('knowledge.raw')}</option>
+            <option value="pending">{t('knowledge.pending')}</option>
+          </select>
+          <select className="input input-sm" aria-label={t('space.picker.space')} value={space}
+            onChange={(e) => setParam({ space_id: e.target.value })}>
+            <option value="">{t('knowledge.spaces')}</option>
+            {space && !spaces?.some((s) => s.id === space) && <option value={space}>{t('space.fallbackName')}</option>}
+            {spaces?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
         <div className="filter-row">
           <label className="select-wrap">
             <span className="sr-only">{t('search.kind')}</span>
-            <select className="input input-sm" value={kind} onChange={(e) => setParam({ kind: e.target.value })}>
+            <select className="input input-sm" value={scope === 'knowledge' ? 'doc' : kind} disabled={scope === 'knowledge'} onChange={(e) => setParam({ kind: e.target.value })}>
               <option value="">{t('search.allKinds')}</option>
               {(Object.keys(KIND_LABELS) as Kind[])
                 .filter((k) => k !== 'folder')
@@ -138,7 +158,7 @@ export function SearchPage({ route }: { route: Route }) {
               </span>
             ))}
             {hasFilter && (
-              <button type="button" className="btn btn-text btn-small" onClick={() => setParam({ kind: '', app: '', tag: [] })}>
+              <button type="button" className="btn btn-text btn-small" onClick={() => setParam({ scope: '', space_id: '', kind: '', app: '', tag: [] })}>
                 {t('search.clearFilters')}
               </button>
             )}
@@ -156,7 +176,7 @@ export function SearchPage({ route }: { route: Route }) {
             empty={
               <EmptyState icon={<FileSearch size={26} />} title={q ? t('search.none.query', { q }) : t('search.none.filter')} desc={hasFilter ? t('search.none.descFilter') : t('search.none.descQuery')}>
                 {hasFilter && (
-                  <button className="btn" onClick={() => setParam({ kind: '', app: '', tag: [] })}>
+                  <button className="btn" onClick={() => setParam({ scope: '', space_id: '', kind: '', app: '', tag: [] })}>
                     {t('search.none.clearFilters')}
                   </button>
                 )}
@@ -168,7 +188,7 @@ export function SearchPage({ route }: { route: Route }) {
             <p className="result-count">{t('search.resultCount', { n: `${list.items.length}${list.next ? '+' : ''}`, count: list.next ? list.items.length + 1 : list.items.length })}</p>
             <ul className="note-list">
               {list.items.map((n) => (
-                <NoteRow key={n.id} note={n} to={qs({}, n.id)} active={n.id === openId} showSnippet />
+                <NoteRow key={n.id} note={n} spaceName={spaces?.find((s) => s.id === n.space_id)?.name} to={qs({}, n.id)} active={n.id === openId} showSnippet />
               ))}
             </ul>
           </>

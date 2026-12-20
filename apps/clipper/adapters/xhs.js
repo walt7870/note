@@ -163,7 +163,6 @@
       },
     },
     sync: {
-      space: '小红书收藏', // i18n-ok：服务端知识库的实际名称（collection.rs SITES）
       startUrl: `${BASE}/explore`,
       tabMatch: 'https://www.xiaohongshu.com/*',
       navigates: true,

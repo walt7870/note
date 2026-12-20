@@ -124,6 +124,18 @@ pub struct CreateNoteInput {
     pub client_id: Option<String>,
 }
 
+pub struct KnowledgeInput {
+    pub target: Option<String>,
+    pub version: Option<i64>,
+    pub key: Option<String>,
+    pub space_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub title: String,
+    pub body_md: String,
+    pub tags: Option<Vec<String>>,
+    pub refs: std::collections::BTreeMap<String, i64>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PatchInput {
     pub version: f64,
@@ -137,6 +149,7 @@ pub struct PatchInput {
 
 #[derive(Debug, Clone, Default)]
 pub struct ListParams {
+    pub scope: Option<String>,
     pub recent: bool,
     pub q: Option<String>,
     pub kind: Option<Vec<String>>,
@@ -274,7 +287,11 @@ impl Store {
         Ok(map)
     }
 
-    fn add_images(map: &mut Map<String, Value>, images: &HashMap<String, (i64, Vec<Value>)>, id: &str) {
+    fn add_images(
+        map: &mut Map<String, Value>,
+        images: &HashMap<String, (i64, Vec<Value>)>,
+        id: &str,
+    ) {
         let (count, list) = images.get(id).cloned().unwrap_or((0, Vec::new()));
         map.insert("image_count".into(), json!(count));
         map.insert("images".into(), Value::Array(list));
@@ -409,6 +426,24 @@ impl Store {
         m.insert("source".into(), source);
         m.insert("attachments".into(), Value::Array(attachments));
         m.insert("usages".into(), Value::Array(usages));
+        let mut refs = c.prepare(
+            "SELECT n.id,n.title,n.version,k.material_version,0 FROM knowledge_sources k
+             JOIN notes n ON n.id=k.material_id WHERE k.doc_id=?1 AND n.user_id=?2 AND n.status!='trash'
+             UNION ALL SELECT n.id,n.title,n.version,k.material_version,1 FROM knowledge_sources k
+             JOIN notes n ON n.id=k.doc_id WHERE k.material_id=?1 AND n.user_id=?2 AND n.status!='trash'
+             ORDER BY 1")?;
+        for link in refs.query_map(params![id,uid], |row| {
+            let reverse = row.get::<_,bool>(4)?;
+            let version = row.get::<_,i64>(2)?;
+            let used = row.get::<_,i64>(3)?;
+            Ok((if reverse {"used_in"} else {"materials"}, json!({
+                "id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?, "version":version,
+                "material_version":used, "outdated":used != if reverse {r.version} else {version}
+            })))
+        })? {
+            let (key,item) = link?;
+            m.entry(key).or_insert_with(|| json!([])).as_array_mut().unwrap().push(item);
+        }
         Ok(Some(Value::Object(m)))
     }
 
@@ -487,6 +522,24 @@ impl Store {
         let mut wheres: Vec<String> = vec!["n.user_id = ?".into()];
         let mut args: Vec<SqlValue> = vec![SqlValue::Text(uid.to_string())];
 
+        match p.scope.as_deref() {
+            None => {}
+            Some("knowledge") => {
+                wheres.push("n.kind='doc' AND n.status='filed' AND n.space_id IS NOT NULL".into())
+            }
+            Some("materials" | "pending") => {
+                wheres.push(
+                    "(n.kind IN ('clip','memo') OR (n.kind='doc' AND n.status='inbox'))".into(),
+                );
+                if p.scope.as_deref() == Some("pending") {
+                    wheres.push("n.status IN ('inbox','filed') AND NOT EXISTS (
+                        SELECT 1 FROM knowledge_sources k JOIN notes d ON d.id=k.doc_id
+                        WHERE k.material_id=n.id AND k.material_version=n.version AND d.user_id=n.user_id
+                          AND d.kind='doc' AND d.status='filed' AND d.space_id IS NOT NULL)".into());
+                }
+            }
+            _ => return Err(bad_request("scope 无效")),
+        }
         if let Some(kinds) = p.kind.as_ref().filter(|k| !k.is_empty()) {
             for k in kinds {
                 if !is_one_of(&KINDS, k) {
@@ -907,47 +960,56 @@ impl Store {
         id: &str,
         patch: &PatchInput,
     ) -> ApiResult<Value> {
-        tx(conn, |c| {
-            let Some(r) = self.row(c, uid, id)? else {
-                return Err(not_found("笔记不存在"));
-            };
-            if r.version as f64 != patch.version {
-                let current = self.must_get_note(c, uid, id)?;
-                return Err(conflict("版本冲突：笔记已被其他端修改", "version_conflict")
-                    .with_extra("current", current));
+        tx(conn, |c| self.patch_note_in(c, uid, id, patch))
+    }
+
+    fn patch_note_in(
+        &self,
+        c: &Connection,
+        uid: &str,
+        id: &str,
+        patch: &PatchInput,
+    ) -> ApiResult<Value> {
+        let Some(r) = self.row(c, uid, id)? else {
+            return Err(not_found("笔记不存在"));
+        };
+        if r.version as f64 != patch.version {
+            let current = self.must_get_note(c, uid, id)?;
+            return Err(conflict("版本冲突：笔记已被其他端修改", "version_conflict")
+                .with_extra("current", current));
+        }
+        let body = patch.body_md.clone().unwrap_or_else(|| r.body_md.clone());
+        let mut title = r.title.clone();
+        let mut title_auto = r.title_auto;
+        if let Some(t) = &patch.title {
+            title = truncate(js_trim(t), 200);
+            title_auto = 0;
+            if title.is_empty() {
+                title = derive_title(&body);
+                title_auto = 1;
             }
-            let body = patch.body_md.clone().unwrap_or_else(|| r.body_md.clone());
-            let mut title = r.title.clone();
-            let mut title_auto = r.title_auto;
-            if let Some(t) = &patch.title {
-                title = truncate(js_trim(t), 200);
-                title_auto = 0;
-                if title.is_empty() {
-                    title = derive_title(&body);
-                    title_auto = 1;
-                }
-            } else if r.title_auto != 0
-                && patch.body_md.is_some()
-                && r.title == derive_title(&r.body_md)
-            {
-                // 标题确实是从旧正文首行推导的，正文变了就跟着更新（分享、补全得到的标题不受影响）
-                let derived = derive_title(&body);
-                if !derived.is_empty() {
-                    title = derived;
-                }
+        } else if r.title_auto != 0
+            && patch.body_md.is_some()
+            && r.title == derive_title(&r.body_md)
+        {
+            // 标题确实是从旧正文首行推导的，正文变了就跟着更新（分享、补全得到的标题不受影响）
+            let derived = derive_title(&body);
+            if !derived.is_empty() {
+                title = derived;
             }
-            let now = now_iso();
-            let kind = patch.kind.as_deref().unwrap_or(&r.kind);
-            let recent = if kind == "clip" && r.kind != "clip" {
-                &r.created_at
-            } else if matches!(kind, "memo" | "doc")
-                && (body != r.body_md || title != r.title || r.kind == "clip")
-            {
-                &now
-            } else {
-                &r.recent_at
-            };
-            c.execute(
+        }
+        let now = now_iso();
+        let kind = patch.kind.as_deref().unwrap_or(&r.kind);
+        let recent = if kind == "clip" && r.kind != "clip" {
+            &r.created_at
+        } else if matches!(kind, "memo" | "doc")
+            && (body != r.body_md || title != r.title || r.kind == "clip")
+        {
+            &now
+        } else {
+            &r.recent_at
+        };
+        c.execute(
                 "UPDATE notes SET title = ?, title_auto = ?, body_md = ?, excerpt = ?, status = ?, visibility = ?, kind = ?,
              updated_at = ?, recent_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
                 params![
@@ -964,11 +1026,111 @@ impl Store {
                     uid
                 ],
             )?;
-            if let Some(tags) = &patch.tags {
-                self.set_tags(c, uid, id, tags)?;
+        if let Some(tags) = &patch.tags {
+            self.set_tags(c, uid, id, tags)?;
+        }
+        self.reindex(c, id)?;
+        self.must_get_note(c, uid, id)
+    }
+
+    pub fn save_knowledge(
+        &self,
+        conn: &mut Connection,
+        uid: &str,
+        input: KnowledgeInput,
+    ) -> ApiResult<(Value, bool)> {
+        let KnowledgeInput {
+            target,
+            version,
+            key,
+            space_id,
+            parent_id,
+            title,
+            body_md,
+            tags,
+            refs,
+        } = input;
+        tx(conn, |c| {
+            let invalid = || bad_request("知识文档参数无效");
+            let conflict = || conflict("版本冲突：笔记已被其他端修改", "version_conflict");
+            for (id, v) in &refs {
+                let material = self
+                    .row(c, uid, id)?
+                    .filter(|n| {
+                        n.status != "trash"
+                            && (matches!(n.kind.as_str(), "memo" | "clip")
+                                || n.kind == "doc" && n.status == "inbox")
+                    })
+                    .ok_or_else(|| not_found("笔记不存在"))?;
+                if material.version != *v {
+                    return Err(conflict());
+                }
             }
-            self.reindex(c, id)?;
-            self.must_get_note(c, uid, id)
+            let (id, created) = if let Some(id) = target {
+                let doc = self
+                    .row(c, uid, &id)?
+                    .filter(|n| n.kind == "doc" && n.status == "filed" && n.space_id.is_some())
+                    .ok_or_else(|| not_found("笔记不存在"))?;
+                if Some(doc.version) != version {
+                    return Err(conflict());
+                }
+                self.patch_note_in(
+                    c,
+                    uid,
+                    &id,
+                    &PatchInput {
+                        version: doc.version as f64,
+                        title: Some(title),
+                        body_md: Some(body_md),
+                        tags,
+                        ..Default::default()
+                    },
+                )?;
+                (id, false)
+            } else {
+                let (doc, created) = self.create_note_in(
+                    c,
+                    uid,
+                    &CreateNoteInput {
+                        kind: "doc".into(),
+                        status: Some("filed".into()),
+                        space_id: space_id.clone(),
+                        parent_id: parent_id.clone(),
+                        title: Some(title.clone()),
+                        body_md: Some(body_md.clone()),
+                        tags: tags.clone(),
+                        client_id: key.map(|k| format!("knowledge:{k}")),
+                        ..Default::default()
+                    },
+                )?;
+                let id = doc["id"].as_str().ok_or_else(invalid)?.to_owned();
+                if !created {
+                    let mut stmt = c.prepare(
+                        "SELECT material_id,material_version FROM knowledge_sources WHERE doc_id=?",
+                    )?;
+                    let saved = stmt
+                        .query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+                        .collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
+                    if saved != refs
+                        || doc["kind"] != "doc"
+                        || doc["status"] != "filed"
+                        || doc["title"] != title
+                        || doc["body_md"] != body_md
+                        || doc["space_id"] != json!(space_id)
+                        || doc["parent_id"] != json!(parent_id)
+                        || doc["tags"] != json!(tags.unwrap_or_default())
+                    {
+                        return Err(conflict());
+                    }
+                    return Ok((doc, false));
+                }
+                (id, true)
+            };
+            for (material, v) in refs {
+                c.execute("INSERT INTO knowledge_sources(doc_id,material_id,material_version) VALUES(?,?,?)
+             ON CONFLICT(doc_id,material_id) DO UPDATE SET material_version=excluded.material_version",rusqlite::params![id,material,v])?;
+            }
+            Ok((self.must_get_note(c, uid, &id)?, created))
         })
     }
 
@@ -1223,7 +1385,10 @@ impl Store {
         let (after_at, after_id) = match cursor {
             Some(cur) => {
                 let v = decode_cursor(cur)?;
-                match (v.get(0).and_then(Value::as_str), v.get(1).and_then(Value::as_str)) {
+                match (
+                    v.get(0).and_then(Value::as_str),
+                    v.get(1).and_then(Value::as_str),
+                ) {
                     (Some(a), Some(b)) => (a.to_string(), b.to_string()),
                     _ => return Err(bad_request("cursor 无效")),
                 }

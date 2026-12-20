@@ -759,6 +759,11 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .share-done-title { overflow-wrap: anywhere; }
 
 /* ================= 搜索 ================= */
+.knowledge-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; font-size: var(--fs-s); }
+.knowledge-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.knowledge-filters select { min-width: 0; }
+.row-space { color: var(--accent); max-width: 45%; text-overflow: ellipsis; overflow: hidden; }
+.usage-list .text-link { overflow-wrap: anywhere; text-align: start; }
 .search-form { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .search-box { position: relative; }
 .search-icon { position: absolute; left: 11px; top: 50%; translate: 0 -50%; color: var(--text-3); pointer-events: none; }

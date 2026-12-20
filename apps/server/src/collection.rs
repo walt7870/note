@@ -2,10 +2,9 @@
 //!
 //! - 服务端只接收扩展整理好的字段（标题、链接、封面、作者、专辑或收藏夹），**不经手站点 Cookie，也不去站点抓取**；
 //!   因此写入的来源 `enrich_status` 直接是 `done`，不排队补全。
-//! - 每个站点一个知识库（「小红书收藏」「B站收藏」「知乎收藏」「抖音收藏」），专辑或收藏夹对应同名目录，
-//!   不在任何专辑里的放进「未分组」。目录沿用 `import_xhs` 的幂等键 `<app>-album:<名称>`。
+//! - 新条目统一进收件箱，专辑仅保留为来源信息，已有条目不移动。
 //! - 幂等键 `client_id = <app>:n:<item_id>`，按用户唯一。只新增和更新，不删除，不改用户编辑过的标题和正文。
-//! - 小红书另有一步：第一次遇到某条收藏时，按「同一用户、同一知识库、标题 trim 后完全一致」对上
+//! - 小红书另有一步：第一次遇到某条收藏时，按「同一用户、标题 trim 后完全一致」对上
 //!   `import_xhs` 导入的旧条目（`client_id = xhs:<编号>`），补上链接、封面、作者并改用新的幂等键；
 //!   旧编号记进来源 meta 的 `legacy_id`，`import_xhs` 重跑时据此跳过，不会再建一份。
 
@@ -25,9 +24,6 @@ use crate::text::make_excerpt;
 
 /// 单次请求最多条数（扩展分批发送）。
 pub const MAX_ITEMS: usize = 200;
-/// 「未分组」目录名。
-pub const UNFILED: &str = "未分组";
-
 const MAX_TITLE: usize = 500;
 const MAX_URL: usize = 2048;
 const MAX_AUTHOR: usize = 100;
@@ -45,8 +41,6 @@ struct PathRule {
 /// 一个站点的同步规则。
 pub struct Site {
     pub app: &'static str,
-    pub space: &'static str,
-    pub space_desc: &'static str,
     pub site_name: &'static str,
     /// 正文模板里专辑/收藏夹的叫法
     pub album_label: &'static str,
@@ -61,8 +55,6 @@ pub struct Site {
 pub const SITES: &[Site] = &[
     Site {
         app: "xhs",
-        space: "小红书收藏",
-        space_desc: "从小红书收藏同步，按专辑分目录",
         site_name: "小红书",
         album_label: "专辑",
         author_label: "作者",
@@ -81,8 +73,6 @@ pub const SITES: &[Site] = &[
     },
     Site {
         app: "bilibili",
-        space: "B站收藏",
-        space_desc: "从 B 站收藏夹同步，按收藏夹分目录",
         site_name: "哔哩哔哩",
         album_label: "收藏夹",
         author_label: "UP 主",
@@ -105,8 +95,6 @@ pub const SITES: &[Site] = &[
     },
     Site {
         app: "zhihu",
-        space: "知乎收藏",
-        space_desc: "从知乎收藏夹同步，按收藏夹分目录",
         site_name: "知乎",
         album_label: "收藏夹",
         author_label: "作者",
@@ -141,8 +129,6 @@ pub const SITES: &[Site] = &[
     },
     Site {
         app: "douyin",
-        space: "抖音收藏",
-        space_desc: "从抖音收藏同步，按收藏夹分目录",
         site_name: "抖音",
         album_label: "收藏夹",
         author_label: "作者",
@@ -486,7 +472,6 @@ pub struct Conflict {
 
 #[derive(Debug, Clone, Default)]
 pub struct Report {
-    pub space_id: String,
     pub created: usize,
     pub updated: usize,
     pub matched_legacy: usize,
@@ -500,7 +485,7 @@ pub struct Report {
 impl Report {
     pub fn to_json(&self) -> Value {
         json!({
-            "space_id": self.space_id,
+            "space_id": null,
             "created": self.created,
             "updated": self.updated,
             "matched_legacy": self.matched_legacy,
@@ -602,68 +587,11 @@ fn item_meta(s: &Site, it: &Item) -> Map<String, Value> {
     m
 }
 
-fn album_tag(s: &Site, name: &str) -> String {
-    truncate(&format!("{}:{}", s.app, name), 64)
-}
-
 struct Ctx<'a> {
     store: &'a Store,
     c: &'a Connection,
     uid: &'a str,
     site: &'static Site,
-    space_id: String,
-    folders: HashMap<String, Option<String>>,
-}
-
-impl Ctx<'_> {
-    /// 专辑目录（不存在就建）。目录被用户挪到别的知识库或删进回收站时，返回 None（条目放到知识库根下）。
-    fn folder(&mut self, name: &str) -> ApiResult<Option<String>> {
-        if let Some(f) = self.folders.get(name) {
-            return Ok(f.clone());
-        }
-        let cid = format!("{}-album:{}", self.site.app, name);
-        let existing: Option<(String, Option<String>, String)> = self
-            .c
-            .query_row(
-                "SELECT id, space_id, status FROM notes WHERE user_id = ? AND client_id = ?",
-                params![self.uid, cid],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let id = match existing {
-            Some((id, sp, st)) => {
-                if sp.as_deref() == Some(self.space_id.as_str()) && st != "trash" {
-                    Some(id)
-                } else {
-                    None
-                }
-            }
-            None => {
-                let (f, _) = self.store.create_note_in(
-                    self.c,
-                    self.uid,
-                    &CreateNoteInput {
-                        kind: "folder".into(),
-                        title: Some(name.to_string()),
-                        status: Some("filed".into()),
-                        space_id: Some(self.space_id.clone()),
-                        client_id: Some(cid),
-                        ..Default::default()
-                    },
-                )?;
-                f["id"].as_str().map(String::from)
-            }
-        };
-        self.folders.insert(name.to_string(), id.clone());
-        Ok(id)
-    }
-
-    fn placement(&mut self, it: &Item) -> ApiResult<Option<String>> {
-        match it.albums.as_ref().and_then(|a| a.first()) {
-            Some(first) => self.folder(first),
-            None => self.folder(UNFILED),
-        }
-    }
 }
 
 /// 一条已有笔记的当前状态。
@@ -671,10 +599,8 @@ struct Existing {
     id: String,
     title: String,
     body: String,
-    parent_id: Option<String>,
     client_id: Option<String>,
     source: Option<crate::store::SourceRow>,
-    tags: Vec<String>,
 }
 
 fn load_existing(ctx: &Ctx, id: &str) -> ApiResult<Existing> {
@@ -682,23 +608,16 @@ fn load_existing(ctx: &Ctx, id: &str) -> ApiResult<Existing> {
         .store
         .row(ctx.c, ctx.uid, id)?
         .ok_or_else(|| bad_request("笔记不存在"))?;
-    let tags: Vec<String> = ctx
-        .c
-        .prepare("SELECT tag FROM note_tags WHERE note_id = ? AND user_id = ? ORDER BY rowid")?
-        .query_map(params![id, ctx.uid], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
     Ok(Existing {
         id: r.id,
         title: r.title,
         body: r.body_md,
-        parent_id: r.parent_id,
         client_id: r.client_id,
         source: ctx.store.get_source_row(ctx.c, id)?,
-        tags,
     })
 }
 
-/// 把条目合并进已有笔记。只补空字段、更新来源 meta 与专辑标签；正文只在仍是系统模板时改写。
+/// 把条目合并进已有笔记。只补空字段、更新来源 meta；正文只在仍是系统模板时改写。
 /// `legacy` 为对上的旧条目编号（会改 client_id、清掉 md 原始行）。返回是否有改动。
 fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> ApiResult<bool> {
     let s = ctx.site;
@@ -744,28 +663,6 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
         ex.title.clone()
     };
 
-    // 专辑标签：只增不删，只碰本站点前缀
-    let mut tags = ex.tags.clone();
-    if let Some(albums) = &it.albums {
-        for a in albums.iter().skip(1) {
-            let t = album_tag(s, a);
-            if !tags.contains(&t) {
-                tags.push(t);
-            }
-        }
-    }
-
-    // 位置：只有还在本站点「未分组」目录里、这次读到了专辑时，才挪到第一个专辑目录
-    let unfiled = ctx.folder(UNFILED)?;
-    let mut new_parent = ex.parent_id.clone();
-    if ex.parent_id.is_some() && ex.parent_id == unfiled {
-        if let Some(first) = it.albums.as_ref().and_then(|a| a.first()) {
-            if let Some(f) = ctx.folder(first)? {
-                new_parent = Some(f);
-            }
-        }
-    }
-
     let new_cid = format!("{}:n:{}", s.app, it.item_id);
     let src_changed = match &ex.source {
         None => true,
@@ -779,8 +676,6 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
     };
     let note_changed = new_body != ex.body
         || new_title != ex.title
-        || tags != ex.tags
-        || new_parent != ex.parent_id
         || ex.client_id.as_deref() != Some(new_cid.as_str());
     if !src_changed && !note_changed {
         return Ok(false);
@@ -812,14 +707,13 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
         }
     }
     c.execute(
-        "UPDATE notes SET title = ?, body_md = ?, excerpt = ?, parent_id = ?, client_id = ?, updated_at = ?,
+        "UPDATE notes SET title = ?, body_md = ?, excerpt = ?, client_id = ?, updated_at = ?,
          recent_at = CASE WHEN kind = 'clip' THEN COALESCE(?, recent_at) ELSE recent_at END, version = version + 1
          WHERE id = ? AND user_id = ?",
         params![
             new_title,
             new_body,
             make_excerpt(&new_body),
-            new_parent,
             new_cid,
             now_iso(),
             collected,
@@ -827,17 +721,6 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
             ctx.uid
         ],
     )?;
-    if tags != ex.tags {
-        c.execute(
-            "DELETE FROM note_tags WHERE note_id = ? AND user_id = ?",
-            params![ex.id, ctx.uid],
-        )?;
-        let mut ins =
-            c.prepare("INSERT OR IGNORE INTO note_tags (note_id, tag, user_id) VALUES (?, ?, ?)")?;
-        for t in &tags {
-            ins.execute(params![ex.id, t, ctx.uid])?;
-        }
-    }
     ctx.store.reindex(c, &ex.id)?;
     Ok(true)
 }
@@ -857,14 +740,8 @@ fn is_legacy_template(body: &str, client_id: Option<&str>, legacy: Option<&str>)
 
 fn create_new(ctx: &mut Ctx, it: &Item) -> ApiResult<String> {
     let s = ctx.site;
-    let parent = ctx.placement(it)?;
     let meta = item_meta(s, it);
     let body = render_body(s, &it.url, &meta);
-    let tags: Vec<String> = it
-        .albums
-        .as_ref()
-        .map(|a| a.iter().skip(1).map(|n| album_tag(s, n)).collect())
-        .unwrap_or_default();
     let title = if it.title.is_empty() {
         format!("{}收藏 {}", s.site_name, it.item_id)
     } else {
@@ -878,10 +755,7 @@ fn create_new(ctx: &mut Ctx, it: &Item) -> ApiResult<String> {
             title: Some(title),
             title_auto: it.title.is_empty(),
             body_md: Some(body),
-            tags: Some(crate::text::normalize_tags(&tags)),
-            status: Some("filed".into()),
-            space_id: Some(ctx.space_id.clone()),
-            parent_id: parent,
+            status: Some("inbox".into()),
             source: Some(SourceInput {
                 app: s.app.into(),
                 url: Some(it.url.clone()),
@@ -898,17 +772,13 @@ fn create_new(ctx: &mut Ctx, it: &Item) -> ApiResult<String> {
 }
 
 /// 旧条目（import_xhs 导入、尚未对上）：(笔记 id, trim 后标题, 编号)。
-fn legacy_candidates(
-    c: &Connection,
-    uid: &str,
-    space_id: &str,
-) -> ApiResult<Vec<(String, String, String)>> {
+fn legacy_candidates(c: &Connection, uid: &str) -> ApiResult<Vec<(String, String, String)>> {
     let mut st = c.prepare(
-        "SELECT id, title, client_id FROM notes WHERE user_id = ? AND space_id = ? AND kind != 'folder'
+        "SELECT id, title, client_id FROM notes WHERE user_id = ? AND kind = 'clip' AND EXISTS (SELECT 1 FROM sources s WHERE s.note_id=notes.id AND s.app='xhs')
          AND client_id GLOB 'xhs:[0-9]*' AND client_id NOT GLOB 'xhs:*[^0-9]*'",
     )?;
     let rows = st
-        .query_map(params![uid, space_id], |r| {
+        .query_map(params![uid], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -922,24 +792,6 @@ fn legacy_candidates(
         .collect())
 }
 
-/// 找到或新建该站点的知识库。LinkOnly 模式下不新建（返回 None）。
-fn ensure_space(
-    store: &Store,
-    c: &Connection,
-    uid: &str,
-    s: &Site,
-    create: bool,
-) -> ApiResult<Option<String>> {
-    if let Some(sp) = store.find_space_by_name(c, uid, s.space)? {
-        return Ok(sp["id"].as_str().map(String::from));
-    }
-    if !create {
-        return Ok(None);
-    }
-    let sp = store.create_space(c, uid, s.space, s.space_desc, None)?;
-    Ok(sp["id"].as_str().map(String::from))
-}
-
 /// 导入一批收藏（一个事务）。
 pub fn import_collection(
     store: &Store,
@@ -951,32 +803,16 @@ pub fn import_collection(
 ) -> ApiResult<Report> {
     tx(conn, |c| {
         let mut rep = Report::default();
-        let Some(space_id) = ensure_space(store, c, uid, s, mode == Mode::Sync)? else {
-            for it in items {
-                rep.conflicts.push(Conflict {
-                    item_id: it.item_id.clone(),
-                    title: it.title.clone(),
-                    reason: "not_found",
-                    message: format!("还没有知识库「{}」", s.space),
-                    note_id: None,
-                    candidates: vec![],
-                });
-            }
-            return Ok(rep);
-        };
-        rep.space_id = space_id.clone();
         let mut ctx = Ctx {
             store,
             c,
             uid,
             site: s,
-            space_id: space_id.clone(),
-            folders: HashMap::new(),
         };
         // 旧数据按标题建索引；同一批里标题重复的条目也算对上多条
         let mut legacy: HashMap<String, Vec<(String, String)>> = HashMap::new();
         if s.app == "xhs" {
-            for (id, t, n) in legacy_candidates(c, uid, &space_id)? {
+            for (id, t, n) in legacy_candidates(c, uid)? {
                 legacy.entry(t).or_default().push((id, n));
             }
         }
@@ -1076,7 +912,7 @@ pub fn import_collection(
             }
         }
         if s.app == "xhs" {
-            rep.legacy_remaining = legacy_candidates(c, uid, &space_id)?.len();
+            rep.legacy_remaining = legacy_candidates(c, uid)?.len();
         }
         Ok(rep)
     })

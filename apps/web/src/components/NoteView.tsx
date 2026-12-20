@@ -806,6 +806,20 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
               />
             )}
 
+            {(['materials', 'used_in'] as const).map((key) => note[key]?.length ? (
+              <section key={key} className="note-section">
+                <h3 className="section-title">{key === 'materials' ? t('knowledge.sources') : t('knowledge.usedIn')} · {note[key].length}</h3>
+                <ul className="usage-list">
+                  {note[key].map((link) => (
+                    <li key={link.id}>
+                      <a href={'#/note/' + link.id} className="text-link">{link.title || t('note.untitled')}</a>
+                      {link.outdated && <span className="chip">{t('knowledge.outdated')}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null)}
+
             {loose.length > 0 && (
               <section className="note-section">
                 <h3 className="section-title">

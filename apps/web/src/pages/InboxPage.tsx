@@ -41,7 +41,7 @@ export function InboxPage({ route }: { route: Route }) {
   const openId = route.parts[1];
   const toast = useToast();
   const { spaces } = useData();
-  const list = useNoteList({ status: 'inbox', kind: 'memo,doc,clip', sort: 'recent', app });
+  const list = useNoteList({ scope: 'pending', status: 'inbox', kind: 'memo,doc,clip', sort: 'recent', app });
   const [quickMove, setQuickMove] = useState<NoteSummary | null>(null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());

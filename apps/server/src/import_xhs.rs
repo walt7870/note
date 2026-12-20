@@ -1,5 +1,5 @@
 //! 导入小红书收藏清单（Markdown）：`## 专辑名` 下的 `- 标题 <!--编号-->` 列表。
-//! 创建知识库「小红书收藏」，每个专辑一个目录节点，每条收藏一个 clip 笔记挂在对应目录下。
+//! 每条收藏进收件箱，原始专辑保存在正文和来源里。
 //! 以编号作幂等键（client_id = xhs:<编号>，按用户唯一），可重复执行；已存在的条目跳过，不覆盖手工修改。
 //! 导入到指定用户名下（`note-server import-xhs <md> --user <邮箱>`）。
 //! 浏览器扩展同步时会把对上的旧条目改用新幂等键 `xhs:n:<笔记 id>`，旧编号留在来源 meta 的 `legacy_id`；
@@ -13,8 +13,6 @@ use crate::db::tx;
 use crate::errors::ApiResult;
 use crate::jsutil::js_trim;
 use crate::store::{CreateNoteInput, SourceInput, Store};
-
-pub const SPACE_NAME: &str = "小红书收藏";
 
 pub struct XhsItem {
     pub id: String,
@@ -91,9 +89,6 @@ pub fn parse_xhs_markdown(md: &str) -> Vec<XhsAlbum> {
 
 #[derive(Debug, Clone)]
 pub struct ImportResult {
-    pub space_id: String,
-    pub space_created: bool,
-    pub folders_created: usize,
     pub notes_created: usize,
     pub notes_skipped: usize,
 }
@@ -106,45 +101,12 @@ pub fn import_xhs(
 ) -> ApiResult<ImportResult> {
     let albums = parse_xhs_markdown(md);
     tx(conn, |c| {
-        let existing = store.find_space_by_name(c, uid, SPACE_NAME)?;
-        let space_created = existing.is_none();
-        let space = match existing {
-            Some(s) => s,
-            None => store.create_space(
-                c,
-                uid,
-                SPACE_NAME,
-                "从小红书收藏清单导入，按专辑分目录",
-                None,
-            )?,
-        };
-        let space_id = space["id"].as_str().unwrap_or_default().to_string();
         let mut r = ImportResult {
-            space_id: space_id.clone(),
-            space_created,
-            folders_created: 0,
             notes_created: 0,
             notes_skipped: 0,
         };
-        for (ai, album) in albums.iter().enumerate() {
-            let (folder, created) = store.create_note_in(
-                c,
-                uid,
-                &CreateNoteInput {
-                    kind: "folder".into(),
-                    title: Some(album.name.clone()),
-                    status: Some("filed".into()),
-                    space_id: Some(space_id.clone()),
-                    sort_order: Some((ai + 1) as f64),
-                    client_id: Some(format!("xhs-album:{}", album.name)),
-                    ..Default::default()
-                },
-            )?;
-            if created {
-                r.folders_created += 1;
-            }
-            let folder_id = folder["id"].as_str().unwrap_or_default().to_string();
-            for (ii, item) in album.items.iter().enumerate() {
+        for album in &albums {
+            for item in &album.items {
                 if claimed_by_sync(c, uid, &item.id)? {
                     r.notes_skipped += 1;
                     continue;
@@ -156,13 +118,10 @@ pub fn import_xhs(
                         kind: "clip".into(),
                         title: Some(item.title.clone()),
                         body_md: Some(legacy_body(&album.name, &item.id)),
-                        tags: Some(vec![format!("xhs:{}", album.name)]),
-                        status: Some("filed".into()),
-                        space_id: Some(space_id.clone()),
-                        parent_id: Some(folder_id.clone()),
-                        sort_order: Some((ii + 1) as f64),
+                        status: Some("inbox".into()),
                         source: Some(SourceInput {
                             app: "xhs".into(),
+                            meta: Some(serde_json::json!({"albums": [&album.name]})),
                             raw_payload: Some(item.line.clone()),
                             enrich_status: Some("none".into()),
                             ..Default::default()

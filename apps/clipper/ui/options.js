@@ -116,7 +116,7 @@ async function renderSites() {
         el('div', { class: 'site-ctrl' },
           el('label', { class: 'switch' }, enable, t('options.site.enable')),
           el('label', { class: 'switch' }, auto, t('sync.auto'))),
-        el('span', { class: 'site-desc', text: t('options.site.desc', { space: a.sync.space, hosts: a.permissions.map((p) => p.replace(/\/\*$/, '').replace('https://', '')).join(t('common.enumSep')) }) }),
+        el('span', { class: 'site-desc', text: t('options.site.desc', { hosts: a.permissions.map((p) => p.replace(/\/\*$/, '').replace('https://', '')).join(t('common.enumSep')) }) }),
         el('span', { class: 'site-status', text: run ? run.text || t('sync.running') : cfg.enabled ? syncSummary((settings.lastSync || {})[a.id]) : t('options.site.off') })),
     );
   }

@@ -63,7 +63,8 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 |---|---|---|
 | `GET /health` | 无 | `{ok:true, version}` |
 | `POST /auth/login` | 无 | `{password}` → `{token, scopes}`；失败 401，按 IP 限速 |
-| `GET /notes` | read | 查询参数：`q`（全文）、`kind`（多个用逗号分隔）、`status`（默认排除 trash）、`tag`（可重复，取交集）、`space_id`（`none` 表示未归入知识库）、`parent_id`、`app`、`since`（按 updated_at）、`sort`、`limit`（默认 30，最大 100）、`cursor`。有 `q` 时按相关度排序，否则默认按 updated_at 倒序，`sort=recent` 按 recent_at、id 倒序。返回 `{items: NoteSummary[], next_cursor: string \| null}`；有 `q` 时每项多一个 `snippet`（命中片段，用 `<mark>` 标记） |
+| `GET /notes` | read | 查询参数：`scope`（pending / materials / knowledge），`q`（全文）、`kind`（多个用逗号分隔）、`status`（默认排除 trash）、`tag`（可重复，取交集）、`space_id`（`none` 表示未归入知识库）、`parent_id`、`app`、`since`（按 updated_at）、`sort`、`limit`（默认 30，最大 100）、`cursor`。有 `q` 时按相关度排序，否则默认按 updated_at 倒序，`sort=recent` 按 recent_at、id 倒序。返回 `{items: NoteSummary[], next_cursor: string \| null}`；有 `q` 时每项多一个 `snippet`（命中片段，用 `<mark>` 标记） |
+| `POST /knowledge` | read + write | 创建或增补主题文档，原子登记素材版本，见下文 |
 | `POST /notes` | write | `{kind, title?, body_md?, tags?, status?（默认 inbox）, visibility?, space_id?, parent_id?, source?: {app, url?, raw_payload?, device?}, client_id?}`。`client_id` 用于离线补传幂等：同一 client_id 重复提交返回已有笔记（200），新建返回 201。title 为空时取正文首行（最多 60 字） |
 | `GET /notes/:id` | read | `Note` |
 | `PATCH /notes/:id` | write | 可改 `title, body_md, tags, status, visibility, kind`，必须带 `version`；版本不符返回 409 并带 `{error, current: Note}` |
@@ -391,6 +392,17 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 `App` 增加 `youtube`、`github`、`juejin`、`csdn`、`sspai`（`douyin`、`weibo` 原已存在）。`/share` 与 `PUT /notes/:id/source` 按域名识别：`youtube.com`/`youtu.be`→youtube，`github.com`→github，`juejin.cn`→juejin，`csdn.net`→csdn，`sspai.com`→sspai，`iesdouyin.com`→douyin。补全照常按链接抓取 Open Graph。Web 端如果没有这些值的显示名，会直接显示英文取值。
 
+### 主题知识与素材
+
+`GET /notes` 可把 `scope` 和 `q`、`space_id`、`tag` 等组合使用，沿用原分页与排序。
+
+- `knowledge` 只查已归入知识库的 filed 文档，含手写文档。
+- `materials` 查剪藏、速记和处于收件箱的文档。原来的平台知识库中的剪藏也可查。
+- `pending` 查上述素材中处于 inbox 或 filed 且当前版本未被任何有效知识文档采用的条目。网页收件箱额外限定 `status=inbox`。素材的版本因任何编辑改变时会重新出现。已归档素材仍可检索。
+- `GET /notes/:id` 有关联时附 `materials`（引用的素材）或 `used_in`（采用该素材的文档）。每项包括 `id, title, version, material_version, outdated`，其中 version 是关联项当前版本，material_version 是采用时的素材版本。隐藏回收站条目，彻底删除时级联移除对应关系。
+
+`POST /knowledge` 要求 `title`（1–200 字符）、非空 `body_md`（全文）、`materials: [{id, version}]`（本次采用的 1–100 个不同素材），可选 `tags`。新建还需 `space_id`、`key`（同一用户下的幂等键，最多 120 字符），可选 `parent_id`。修订已有知识库文档时改传 `id` 与 `version`，保留旧引用，更新本次采用的素材版本，省略 tags 则保留标签。返回完整 Note，新建 201，重复提交相同新建请求或修订 200。文档或素材版本过期、同一 key 内容冲突返回 409。引用和文档在同一事务中写入，原始素材内容和状态不变。
+
 ### `POST /import/collection`（write）
 
 扩展读出用户在某个站点的收藏后分批提交。
@@ -415,10 +427,9 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 返回 200：`{app, space_id, created, updated, matched_legacy, unchanged, legacy_remaining, conflicts: [{item_id, title, reason, message, note_id, candidates}], errors: [{index, item_id, code, message}]}`。
 
-- **知识库**：按站点各一个，「小红书收藏」「B站收藏」「知乎收藏」「抖音收藏」，不存在就建。专辑或收藏夹对应同名目录（幂等键 `<app>-album:<名称>`，与 `import-xhs` 建的目录共用）；不在任何专辑里的放「未分组」。
+- 新素材统一进入收件箱，返回的 `space_id` 为 null。保留原始专辑信息，不再创建平台知识库、专辑目录和平台标签。
 - **幂等键**：`client_id = <app>:n:<item_id>`，按用户唯一。只新增和更新，不删除。
-- **多个专辑**：放在第一个专辑的目录里，其余专辑写成标签 `<app>:专辑名`。标签只增不删，只碰本站点前缀的标签。
-- **位置**：新条目按专辑放；已有条目不移动，只有还在本站点「未分组」目录、这次读到了专辑的，才挪到第一个专辑目录。
+- 再次同步保留已有条目的位置与标签。
 - **来源**：`app`、`url`、`original_url` 为作品链接，`meta` 放 `title`、`image`（封面）、`author`、`author_id`、`site`、`description`、`duration`、`collected_at`、`item_id`、`albums`；`enrich_status` 直接是 `done`，不排队补全。
 - **已有条目**：链接只补空（小红书链接里的 `xsec_token` 每次不同，不算更新）；meta 按站点更新；笔记标题为空时才补；正文为空、仍是导入模板、或仍是按旧 meta 生成的同步模板时才改写。没有任何变化时计入 `unchanged`，`version` 与 `updated_at` 不变。
 - **正文模板**：`[在<站点>查看原文](<链接>)`，下面列作者（B 站为「UP 主」）、时长、专辑或收藏夹，简介作为引用。
@@ -436,7 +447,7 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 #### 小红书旧数据（`import-xhs` 导入的条目）
 
-第一次遇到某条收藏（还没有 `xhs:n:<id>`）时，按「同一用户、知识库「小红书收藏」、`client_id` 为 `xhs:<数字>`、标题 trim 后完全一致」查找旧条目：
+第一次遇到某条收藏（还没有 `xhs:n:<id>`）时，按「同一用户、来源为小红书的剪藏、`client_id` 为 `xhs:<数字>`、标题 trim 后完全一致」查找旧条目：
 
 - **对上一条**：在原笔记上补链接、封面、作者，`client_id` 改成 `xhs:n:<笔记 id>`，旧编号记进 `meta.legacy_id`。清掉 `raw_payload`（md 原始行），让卡片显示成链接卡片。正文如果和导入模板逐字一致（按生成函数重算比对，编号须与旧 `client_id` 相同），改写成新模板，否则不动。目录和原有标签保留，`matched_legacy` 加一。
 - **对上多条，或同一批里有多条收藏标题相同**：按新条目建，`conflicts` 里记 `reason: ambiguous_title`，`candidates` 为候选笔记 id。

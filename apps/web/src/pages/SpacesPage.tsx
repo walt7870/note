@@ -37,6 +37,11 @@ export function SpacesPage() {
             {t('space.new')}
           </button>
         </PaneHeader>
+        <div className="knowledge-links">
+          <a className="text-link" href={href('/search?scope=knowledge')}>{t('knowledge.docs')}</a>
+          <a className="text-link" href={href('/search?scope=pending')}>{t('knowledge.pending')}</a>
+          <a className="text-link" href={href('/search?scope=materials')}>{t('knowledge.raw')}</a>
+        </div>
         {!spaces || spaces.length === 0 ? (
           <ListState
             error={error}

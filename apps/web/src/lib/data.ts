@@ -35,7 +35,7 @@ export async function refreshTags() {
 }
 export async function refreshInbox() {
   try {
-    const r = await api.listNotes({ status: 'inbox', limit: 100 });
+    const r = await api.listNotes({ scope: 'pending', status: 'inbox', limit: 100 });
     const items = r.items.filter((n) => n.kind !== 'folder');
     set({ inbox: { count: items.length, more: !!r.next_cursor } });
   } catch {

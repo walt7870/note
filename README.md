@@ -44,6 +44,7 @@
 | 账号与管理 | 邀请码注册、邮箱验证、找回密码；管理员管理邀请、用户、注册方式和站点模板 |
 | 外观 | 预设、强调色、阅读字体、字号、版心宽度、密度可调；对比度不达标时不允许保存；明暗模式跟随系统或手动切换 |
 | agent 接入 | 个人 API 令牌（`read` / `usage` / `write`），`note` CLI 与 `note-mcp` |
+| 主题整理 | 新同步的收藏进入收件箱。通过 [个人 MCP 客户端](docs/AGENTS-INTEGRATION.md#从零散素材到主题文档) 综合多份材料，写入或增补知识文档。可按知识库、文档、原始素材和待整理范围检索，双向查看引用 |
 | 自动分类（预留） | `POST /notes/:id/classify`，支持 OpenAI、Anthropic、Gemini 和 OpenAI 兼容中转；默认不启用，未配置时返回 501 |
 
 ## 快速开始（本地开发）
@@ -168,7 +169,7 @@ NOTE_API_PROXY=http://127.0.0.1:18940/note/api/v1 npm run dev
    note files ls 资料 && note files put 报告.pdf --to 资料/2026 && note files get <id>
    ```
 
-MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_inbox`、`list_recent`、`list_tags`、`record_usage`、`export_markdown`，文件的 `list_files`、`get_file`、`download_file`，以及需要显式开启的 `create_memo`、`upload_file`、`import_file_url`、`create_folder`。
+MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_inbox`、`list_recent`、`list_tags`、`record_usage`、`export_markdown`，文件的 `list_files`、`get_file`、`download_file`，以及需要显式开启的 `create_space`、`create_knowledge_folder`、`save_knowledge`、`create_memo`、`upload_file`、`import_file_url`、`create_folder`。
 
 ## 部署
 

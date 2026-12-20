@@ -267,7 +267,7 @@ try {
   await pop.fill('#remark', '值得再读一遍');
   await pop.check('#save-images');
   await pop.waitForSelector('#new-space:enabled');
-  check(await pop.isChecked('#to-inbox') && await pop.locator('#space option').count() === 2, '只有小红书收藏时默认稍后整理');
+  check(await pop.isChecked('#to-inbox') && await pop.locator('#space option').count() === 1, '导入不创建平台库，默认稍后整理');
   await shot(pop, '02-popup-clip');
   await pop.click('#new-space');
   await pop.fill('#location-name', '设计参考');
@@ -412,17 +412,14 @@ try {
   const xr = await swEval(async () => (await chrome.storage.local.get('lastSync')).lastSync.xhs);
   check(xr.ok && xr.read === 25 && xr.created === 23 && xr.matched_legacy === 2, '读到 25 条：新建 23 条，对上旧数据 2 条', xr);
   check(counters['xhs:/api/sns/web/v2/note/collect/page'] === 3 && counters['xhs:/api/sns/web/v1/board/note'] === 2, '分页（3 页）与专辑（2 个）都来自截获的页面请求', counters);
-  const xs = await spaceByName('小红书收藏');
-  const tree = (await napi(`/spaces/${xs.id}/tree`)).data;
-  const folders = Object.fromEntries(tree.map((f) => [f.title, f.children.map((c) => c.title)]));
-  check(folders['大模型'] && folders['大模型'].includes('收藏笔记 3') && folders['旅游'] && folders['未分组'] && folders['未分组'].includes('收藏笔记 25'), '专辑对应目录，不在专辑里的进「未分组」', folders);
+  check(!(await spaceByName('小红书收藏')) && xr.space_url.endsWith('#/inbox'), '新素材进入收件箱');
   notes = await allNotes();
   const kv = notes.find((n) => n.title === '手推 KV Cache｜大模型的省钱神器');
   const kvN = (await napi(`/notes/${kv.id}`)).data;
   check(kvN.source.url.includes(`/explore/${F.xhsId(0xa001)}?xsec_token=XT1%3D`) && kvN.source.meta.image.startsWith('https://sns-webpic-qc.xhscdn.com/') && kvN.source.raw_payload === null && !kvN.body_md.includes('待补'), '旧数据补上链接、封面（https）与作者，正文换成新模板', kvN);
   const n4 = notes.find((n) => n.title === '收藏笔记 4');
   const n4N = (await napi(`/notes/${n4.id}`)).data;
-  check(n4N.tags.includes('xhs:旅游'), '属于多个专辑：其余专辑写成标签', n4N.tags);
+  check(n4N.status==='inbox' && n4N.source.meta.albums.includes('旅游') && n4N.tags.length===0, '专辑仅保留在来源', n4N.source.meta.albums);
   check(notes.filter((n) => n.title === '云南七日游').length === 1, '对上的旧数据没有重复建条目');
 
   console.log('小红书：增量同步（自动触发路径，无界面）');
@@ -443,12 +440,10 @@ try {
   await shot(pop, '06-popup-sync');
   check(br && br.ok && br.created === 24 && br.read === 24, 'B 站：24 条（跳过 1 条失效），含音频', br);
   check(br && (br.warnings || []).some((w) => w.includes('跳过 1 条')), '失效条目给出提示', br && br.warnings);
-  const bs = await spaceByName('B站收藏');
-  const btree = (await napi(`/spaces/${bs.id}/tree`)).data;
-  check(btree.map((f) => f.title).join(',') === '默认收藏夹,学习', '收藏夹对应目录', btree.map((f) => f.title));
+  check(!(await spaceByName('B站收藏')), '不创建 B 站知识库');
   const b1 = (await allNotes()).find((n) => n.title === 'B站视频 1');
   const b1N = (await napi(`/notes/${b1.id}`)).data;
-  check(b1N.source.url === 'https://www.bilibili.com/video/BV1000000001' && b1N.source.meta.duration === 61 && b1N.body_md.includes('- UP 主：UP主1') && b1N.tags.includes('bilibili:学习'), 'BV 链接、时长、UP 主、简介、多收藏夹标签', b1N);
+  check(b1N.source.url === 'https://www.bilibili.com/video/BV1000000001' && b1N.source.meta.duration === 61 && b1N.body_md.includes('- UP 主：UP主1') && b1N.source.meta.albums.includes('学习') && b1N.status==='inbox', 'BV 链接、时长、UP 主、简介、多收藏夹元数据', b1N);
   check(counters['bili:/x/v3/fav/resource/list'] === 3, '逐页请求（ps=20），有间隔', counters);
   await pop.close();
 
@@ -459,7 +454,7 @@ try {
   const zs = await spaceByName('知乎收藏');
   const za = (await allNotes()).find((n) => n.title === '知乎问题 0');
   const zaN = (await napi(`/notes/${za.id}`)).data;
-  check(zaN.source.url === 'https://www.zhihu.com/question/300/answer/8000' && zaN.tags.includes('zhihu:技术文章') && zaN.space_id === zs.id, '回答链接、多收藏夹标签', zaN);
+  check(zaN.source.url === 'https://www.zhihu.com/question/300/answer/8000' && zaN.source.meta.albums.includes('技术文章') && !zs && zaN.status==='inbox', '回答链接、多收藏夹元数据', zaN);
   check(!(await swEval(async () => (await chrome.tabs.query({ url: 'https://www.zhihu.com/*' })).length)), '后台打开的标签页用完即关');
 
   // ================= 抖音同步 =================
@@ -476,10 +471,7 @@ try {
   await shot(dy, '07-douyin-synced');
   const dr = await swEval(async () => (await chrome.storage.local.get('lastSync')).lastSync.douyin);
   check(dr.ok && dr.read === 14 && dr.created === 14, '抖音：14 条全部收藏', dr);
-  const ds = await spaceByName('抖音收藏');
-  const dtree = (await napi(`/spaces/${ds.id}/tree`)).data;
-  const dfold = Object.fromEntries(dtree.map((f) => [f.title, f.children.length]));
-  check(dfold['做饭'] === 2 && dfold['健身'] === 1 && dfold['未分组'] === 11, '收藏夹对应目录', dfold);
+  check(!(await spaceByName('抖音收藏')), '不创建抖音知识库');
   const dnote = (await allNotes()).find((n) => n.title === '抖音收藏 3 #话题');
   check(dnote && dnote.source_url === 'https://www.douyin.com/note/7300000000000000003', '图文作品用 /note/<id> 链接', dnote);
 

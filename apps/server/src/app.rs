@@ -395,6 +395,7 @@ async fn list_notes(
         return Err(bad_request("limit 必须是数字"));
     }
     let params = ListParams {
+        scope: q_nonempty(&q, "scope"),
         q: q_first(&q, "q").map(String::from),
         kind: list("kind"),
         recent: q_first(&q, "sort") == Some("recent"),
@@ -592,6 +593,86 @@ async fn import_collection(
     }
     v["app"] = json!(site.app);
     Ok(ok_json(200, &v))
+}
+
+/// 个人 MCP 客户端提供整理后的全文，原始笔记保持原位。文档与引用一起提交。
+async fn save_knowledge(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    let auth = authenticate(&st, &headers, "write").await?;
+    if !has_scope(&auth.scopes, "read") {
+        return Err(ApiError::new(
+            403,
+            "forbidden",
+            format!("该令牌没有 {} 权限", "read"),
+        ));
+    }
+    let uid = auth.user.id;
+    let b = read_json(body).await?;
+    let invalid = || bad_request("知识文档参数无效");
+    let title = trimmed_nonempty(opt_str(&b, "title", 200)?).ok_or_else(invalid)?;
+    let body_md = opt_str(&b, "body_md", 2_000_000)?
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(invalid)?;
+    let tags = opt_tags(&b)?;
+    let target = opt_nullable_id(&b, "id")?.flatten();
+    let version = b.get("version").and_then(Value::as_i64).filter(|v| *v > 0);
+    let key = trimmed_nonempty(opt_str(&b, "key", 120)?);
+    let space_id = opt_nullable_id(&b, "space_id")?.flatten();
+    let parent_id = opt_nullable_id(&b, "parent_id")?.flatten();
+    if target.is_some() {
+        if version.is_none()
+            || b.contains_key("space_id")
+            || b.contains_key("parent_id")
+            || b.contains_key("key")
+        {
+            return Err(invalid());
+        }
+    } else if b.contains_key("id")
+        || b.contains_key("version")
+        || space_id.is_none()
+        || key.is_none()
+    {
+        return Err(invalid());
+    }
+    let materials = b
+        .get("materials")
+        .and_then(Value::as_array)
+        .filter(|a| (1..=100).contains(&a.len()))
+        .ok_or_else(invalid)?;
+    let mut refs = std::collections::BTreeMap::new();
+    for m in materials {
+        let id = m["id"]
+            .as_str()
+            .filter(|v| !v.is_empty() && v.len() <= 64)
+            .ok_or_else(invalid)?;
+        let v = m["version"]
+            .as_i64()
+            .filter(|v| *v > 0)
+            .ok_or_else(invalid)?;
+        if refs.insert(id.to_owned(), v).is_some() {
+            return Err(invalid());
+        }
+    }
+    let store = st.store.clone();
+    let input = crate::store::KnowledgeInput {
+        target,
+        version,
+        key,
+        space_id,
+        parent_id,
+        title,
+        body_md,
+        tags,
+        refs,
+    };
+    let (note, created) = st
+        .db
+        .run(move |conn| store.save_knowledge(conn, &uid, input))
+        .await?;
+    Ok(ok_json(if created { 201 } else { 200 }, &note))
 }
 
 async fn create_note(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
@@ -1801,6 +1882,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/notes/{id}/usage", post(add_usage))
         .route("/notes/{id}/enrich", post(enrich_note))
         .route("/notes/{id}/classify", post(classify_note))
+        .route("/knowledge", post(save_knowledge))
         .route("/spaces", get(list_spaces).post(create_space))
         .route(
             "/spaces/{id}",

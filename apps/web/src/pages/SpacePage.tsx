@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, Images, Link2, ListFilter, Pencil, Plus, Trash2, X,
+  AlertCircle, ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FilePlus2, FileText, FolderInput, FolderPlus, Images, Link2, ListFilter, Pencil, Plus, Search, Trash2, X,
 } from 'lucide-react';
 import { api, errorMessage } from '../api/client';
 import type { Kind, TreeNode } from '../api/types';
@@ -366,6 +366,9 @@ export function SpacePage({ route }: { route: Route }) {
   const listPane = (
     <>
       <PaneHeader title={space?.name ?? t('space.fallbackName')} sub={sub || undefined}>
+        <a className="icon-btn" href={href('/search?space_id=' + spaceId)} aria-label={t('knowledge.within')} title={t('knowledge.within')}>
+          <Search size={17} aria-hidden />
+        </a>
         <Menu
           label={t('space.menuLabel')}
           items={

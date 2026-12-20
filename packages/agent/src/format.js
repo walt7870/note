@@ -76,6 +76,11 @@ export function formatNoteHeader(n, opts = {}) {
     lines.push(`- 附件（${n.attachments.length}）：`);
     for (const a of n.attachments) lines.push(`  - ${a.name}（${a.mime}）${a.url}`);
   }
+  for (const [label, links] of [['引用素材', n.materials], ['已汇总到', n.used_in]]) {
+    if (!links?.length) continue;
+    lines.push(`- ${label}（${links.length}）：`);
+    for (const link of links) lines.push(`  - ${link.title} [${link.id}] · 采用素材版本 ${link.material_version}${link.outdated ? ' · 素材有更新' : ''}`);
+  }
   if (n.usages?.length) {
     lines.push(`- 已被使用（${n.usages.length}）：`);
     for (const u of n.usages) lines.push(`  - ${u.project} · ${u.ref} · ${u.by} · ${shortTime(u.at)}`);

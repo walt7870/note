@@ -93,7 +93,6 @@
       },
     },
     sync: {
-      space: '抖音收藏', // i18n-ok：服务端知识库的实际名称（collection.rs SITES）
       startUrl: 'https://www.douyin.com/user/self?showTab=favorite_collection',
       tabMatch: 'https://www.douyin.com/*',
       navigates: true,

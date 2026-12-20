@@ -122,7 +122,6 @@
       },
     },
     sync: {
-      space: '知乎收藏', // i18n-ok：服务端知识库的实际名称（collection.rs SITES）
       startUrl: 'https://www.zhihu.com/',
       tabMatch: 'https://www.zhihu.com/*',
       navigates: false,

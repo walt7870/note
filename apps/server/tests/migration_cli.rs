@@ -440,7 +440,7 @@ async fn user_invite_settings_token_commands() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("属于 kim@example.com"), "{out}");
     let kim_items = env.req_as(Some(&kim_tok), "GET", "/notes", None).await.data;
-    assert_eq!(kim_items["items"].as_array().unwrap().len(), 2);
+    assert_eq!(kim_items["items"].as_array().unwrap().len(), 1);
     assert_eq!(
         env.get("/notes").await.data["items"],
         json!([]),

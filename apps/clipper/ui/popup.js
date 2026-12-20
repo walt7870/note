@@ -318,7 +318,7 @@ async function renderSites() {
       }
     }
     const li = el('li', { class: 'site' },
-      el('div', { class: 'site-head' }, el('span', { class: 'site-name', text: a.name }), el('span', { class: 'muted small', text: t('popup.site.space', { space: a.sync.space }) })),
+      el('div', { class: 'site-head' }, el('span', { class: 'site-name', text: a.name }), el('span', { class: 'muted small', text: t('popup.site.space') })),
       el('div', { class: 'site-status' }, dot, status),
       actions);
     const notes = last && cfg.enabled && !run ? [].concat(last.warnings || [], (last.conflicts || []).filter((c) => c.reason !== 'no_legacy_match').slice(0, 5).map(conflictLine)) : [];

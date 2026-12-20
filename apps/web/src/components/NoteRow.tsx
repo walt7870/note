@@ -19,6 +19,7 @@ interface Props {
   to: string;
   active?: boolean;
   action?: React.ReactNode;
+  spaceName?: string;
   selectable?: boolean;
   selected?: boolean;
   /** 已有选中项时为 true：触屏上显示勾选框，点按切换选中而不是打开。 */
@@ -57,7 +58,7 @@ function swallowNextClick() {
   timer = window.setTimeout(done, 10000);
 }
 
-export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp, action, time = note.updated_at }: Props) {
+export function NoteRow({ note, to, spaceName, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp, action, time = note.updated_at }: Props) {
   const app = note.source_app && note.source_app !== 'manual' && !hideApp ? APP_LABELS[note.source_app] : null;
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
 
@@ -126,6 +127,7 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           )}
           <ListThumbs images={note.images} count={note.image_count} />
           <span className="row-meta">
+            {spaceName && <span className="row-space">{spaceName}</span>}
             {app && <span className="row-app">{app}</span>}
             <time dateTime={time} title={fullTime(time)}>{relTime(time)}</time>
             {note.tags.slice(0, 3).map((tg) => (
