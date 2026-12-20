@@ -100,7 +100,7 @@ async fn crud_conflict_trash_purge() {
     let re = regex::Regex::new("^[0-9A-HJKMNP-TV-Z]{26}$").unwrap();
     let id = n["id"].as_str().unwrap();
     assert!(re.is_match(id));
-    // 键顺序与 Node 版一致
+    // 校验笔记详情的字段和顺序
     let keys: Vec<&String> = n.as_object().unwrap().keys().collect();
     assert_eq!(
         keys,
@@ -119,6 +119,7 @@ async fn crud_conflict_trash_purge() {
             "source_url",
             "created_at",
             "updated_at",
+            "recent_at",
             "version",
             "body_md",
             "source",
@@ -723,4 +724,72 @@ async fn reorder_children() {
         )
         .await;
     assert_eq!(forbidden.status, 403);
+}
+
+#[tokio::test]
+async fn recent_orders_by_writing_and_saving_not_organization() {
+    let env = TestEnv::new(Opts::default()).await;
+    let doc = env
+        .post(
+            "/notes",
+            json!({"kind":"doc","title":"文档","status":"filed"}),
+        )
+        .await
+        .data;
+    let memo = env
+        .post("/notes", json!({"kind":"memo","body_md":"速记"}))
+        .await
+        .data;
+    let clip = env
+        .post("/notes", json!({"kind":"clip","title":"收藏"}))
+        .await
+        .data;
+    assert_eq!(clip["recent_at"], clip["created_at"]);
+    let patch = |note: &Value| format!("/notes/{}", note["id"].as_str().unwrap());
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let changed = env
+        .req(
+            "PATCH",
+            &patch(&doc),
+            Some(json!({"version":1,"body_md":"新正文"})),
+        )
+        .await
+        .data;
+    assert_eq!(changed["recent_at"], changed["updated_at"]);
+    assert!(changed["recent_at"].as_str().unwrap() > clip["created_at"].as_str().unwrap());
+    let organized = env
+        .req(
+            "PATCH",
+            &patch(&memo),
+            Some(json!({"version":1,"tags":["整理"],"status":"archived"})),
+        )
+        .await
+        .data;
+    assert_eq!(organized["recent_at"], memo["created_at"]);
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let renamed = env
+        .req(
+            "PATCH",
+            &patch(&clip),
+            Some(json!({"version":1,"title":"收藏改名"})),
+        )
+        .await
+        .data;
+    assert_eq!(renamed["recent_at"], clip["created_at"]);
+    assert_eq!(env.get("/notes").await.data["items"][0]["id"], clip["id"]);
+    let recent = env.get("/notes?sort=recent&kind=memo,doc,clip").await.data;
+    assert_eq!(recent["items"][0]["id"], doc["id"]);
+    let written = env.get("/notes?sort=recent&kind=memo,doc").await.data;
+    assert_eq!(
+        ids(written["items"].as_array().unwrap()),
+        vec![doc["id"].as_str().unwrap(), memo["id"].as_str().unwrap()]
+    );
+    env.req("DELETE", &patch(&doc), None).await;
+    assert_eq!(
+        env.get("/notes?sort=recent&kind=memo,doc").await.data["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
 }

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { FileText, Folder, Link2, StickyNote } from 'lucide-react';
 import { APP_LABELS, type NoteSummary } from '../api/types';
-import { relTime } from '../lib/format';
+import { fullTime, relTime } from '../lib/format';
 import { sanitizeSnippet } from '../lib/markdown';
 import { href } from '../lib/router';
 import { ListThumbs } from './Gallery';
@@ -24,6 +24,7 @@ interface Props {
   selectMode?: boolean;
   onSelect?: (v: boolean) => void;
   showSnippet?: boolean;
+  time?: string;
   /** 分组已经写了来源时不再重复显示来源名。 */
   hideApp?: boolean;
 }
@@ -55,7 +56,7 @@ function swallowNextClick() {
   timer = window.setTimeout(done, 10000);
 }
 
-export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp }: Props) {
+export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp, time = note.updated_at }: Props) {
   const app = note.source_app && note.source_app !== 'manual' && !hideApp ? APP_LABELS[note.source_app] : null;
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
 
@@ -125,7 +126,7 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           <ListThumbs images={note.images} count={note.image_count} />
           <span className="row-meta">
             {app && <span className="row-app">{app}</span>}
-            <time dateTime={note.updated_at}>{relTime(note.updated_at)}</time>
+            <time dateTime={time} title={fullTime(time)}>{relTime(time)}</time>
             {note.tags.slice(0, 3).map((tg) => (
               <span key={tg} className="chip chip-accent chip-sm">
                 {tg}

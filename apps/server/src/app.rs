@@ -397,6 +397,7 @@ async fn list_notes(
     let params = ListParams {
         q: q_first(&q, "q").map(String::from),
         kind: list("kind"),
+        recent: q_first(&q, "sort") == Some("recent"),
         status: list("status"),
         tags: q
             .iter()

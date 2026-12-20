@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, FolderOpen } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, FolderOpen } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -16,6 +16,7 @@ import { LoginPage } from './pages/LoginPage';
 import { ForgotPage, PUBLIC_SECTIONS, RegisterPage, ResetPage, VerifyPage } from './pages/auth/AccountPages';
 import { MemoPage } from './pages/MemoPage';
 import { NotePage } from './pages/NotePage';
+import { RecentPage } from './pages/RecentPage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { FilesPage } from './pages/FilesPage';
@@ -147,6 +148,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'inbox':
       page = <InboxPage route={route} />;
       break;
+    case 'recent':
+      page = <RecentPage route={route} />;
+      break;
     case 'memo':
       page = <MemoPage />;
       break;
@@ -178,7 +182,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
       page = null;
   }
   const inDetail = !!(
-    (section === 'inbox' && route.parts[1]) ||
+    ((section === 'inbox' || section === 'recent') && route.parts[1]) ||
     (section === 'space' && route.parts[2]) ||
     (section === 'tag' && route.parts[2]) ||
     (section === 'search' && route.parts[1]) ||
@@ -251,6 +255,7 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
   const nav: { key: string; label: string; icon: React.ReactNode; to: string; count?: string; badge?: number; kbd?: string }[] = [
     { key: 'inbox', label: t('nav.inbox'), icon: <Inbox size={16} aria-hidden />, to: '/inbox', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
     { key: 'memo', label: t('nav.memo'), icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
+    { key: 'recent', label: t('nav.recent'), icon: <Clock3 size={16} aria-hidden />, to: '/recent' },
     { key: 'search', label: t('common.search'), icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
     { key: 'files', label: t('nav.files'), icon: <FolderOpen size={16} aria-hidden />, to: '/files' },
     { key: 'share', label: t('nav.share'), icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
@@ -416,6 +421,7 @@ function BottomNav({ section }: { section: string }) {
   const items = [
     { key: ['inbox'], label: t('nav.inbox'), icon: <Inbox size={22} aria-hidden />, to: '/inbox', badge: inbox?.count ? countText(inbox.count, inbox.more) : undefined },
     { key: ['memo'], label: t('nav.memo'), icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
+    { key: ['recent'], label: t('nav.recent'), icon: <Clock3 size={22} aria-hidden />, to: '/recent' },
     { key: ['spaces', 'space', 'tag', 'settings', 'files'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' },
   ];

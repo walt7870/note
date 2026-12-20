@@ -58,6 +58,7 @@ function n(p: Partial<MockNote> & { id: string; title: string }, minutesAgo: num
     source_url: null,
     created_at: t,
     updated_at: t,
+    recent_at: t,
     version: 1,
     body_md: '',
     source: app && app !== 'manual'

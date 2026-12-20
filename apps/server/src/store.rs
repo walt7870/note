@@ -43,6 +43,7 @@ pub struct NoteRow {
     pub client_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub recent_at: String,
     pub version: i64,
     pub user_id: Option<String>,
     pub source_app: Option<String>,
@@ -51,11 +52,11 @@ pub struct NoteRow {
 
 const NOTE_COLS: &str =
     "n.seq, n.id, n.kind, n.title, n.title_auto, n.body_md, n.excerpt, n.status, n.visibility,
-  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version, n.user_id";
+  n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version, n.user_id, n.recent_at";
 const SUMMARY_COLS: &str =
     "n.seq, n.id, n.kind, n.title, n.title_auto, n.body_md, n.excerpt, n.status, n.visibility,
   n.space_id, n.parent_id, n.sort_order, n.client_id, n.created_at, n.updated_at, n.version, n.user_id,
-  s.app AS source_app, s.url AS source_url";
+  n.recent_at, s.app AS source_app, s.url AS source_url";
 
 fn note_from_row(r: &Row, with_source: bool) -> rusqlite::Result<NoteRow> {
     Ok(NoteRow {
@@ -76,8 +77,9 @@ fn note_from_row(r: &Row, with_source: bool) -> rusqlite::Result<NoteRow> {
         updated_at: r.get(14)?,
         version: r.get(15)?,
         user_id: r.get(16)?,
-        source_app: if with_source { r.get(17)? } else { None },
-        source_url: if with_source { r.get(18)? } else { None },
+        recent_at: r.get(17)?,
+        source_app: if with_source { r.get(18)? } else { None },
+        source_url: if with_source { r.get(19)? } else { None },
     })
 }
 
@@ -135,6 +137,7 @@ pub struct PatchInput {
 
 #[derive(Debug, Clone, Default)]
 pub struct ListParams {
+    pub recent: bool,
     pub q: Option<String>,
     pub kind: Option<Vec<String>>,
     pub status: Option<Vec<String>>,
@@ -324,6 +327,7 @@ impl Store {
         m.insert("source_url".into(), json!(r.source_url));
         m.insert("created_at".into(), json!(r.created_at));
         m.insert("updated_at".into(), json!(r.updated_at));
+        m.insert("recent_at".into(), json!(r.recent_at));
         m.insert("version".into(), json!(r.version));
         m
     }
@@ -605,6 +609,11 @@ impl Store {
             return Ok(json!({ "items": items, "next_cursor": next }));
         }
 
+        let order = if p.recent {
+            "n.recent_at"
+        } else {
+            "n.updated_at"
+        };
         if let Some(cur) = &p.cursor {
             let v = decode_cursor(cur)?;
             let (a, b) = match v.as_array() {
@@ -617,15 +626,14 @@ impl Store {
                 },
                 None => return Err(bad_request("cursor 无效")),
             };
-            wheres.push("(n.updated_at < ? OR (n.updated_at = ? AND n.id < ?))".into());
-            args.push(SqlValue::Text(a.clone()));
+            wheres.push(format!("({order}, n.id) < (?, ?)"));
             args.push(SqlValue::Text(a));
             args.push(SqlValue::Text(b));
         }
         let sql = format!(
             "SELECT {SUMMARY_COLS} FROM notes n LEFT JOIN sources s ON s.note_id = n.id
       {}
-      ORDER BY n.updated_at DESC, n.id DESC LIMIT ?",
+      ORDER BY {order} DESC, n.id DESC LIMIT ?",
             if wheres.is_empty() {
                 String::new()
             } else {
@@ -652,7 +660,12 @@ impl Store {
             .collect();
         let next = match page.last() {
             Some(last) if rows.len() as i64 > limit => {
-                json!(encode_cursor(&json!([last.updated_at, last.id])))
+                let at = if p.recent {
+                    &last.recent_at
+                } else {
+                    &last.updated_at
+                };
+                json!(encode_cursor(&json!([at, last.id])))
             }
             _ => Value::Null,
         };
@@ -828,10 +841,16 @@ impl Store {
             Some(v) => v,
             None => self.next_sort_order(c, uid, space_id.as_deref(), parent_id.as_deref())?,
         };
+        let collected = input
+            .source
+            .as_ref()
+            .filter(|_| input.kind == "clip")
+            .and_then(|s| s.meta.as_ref())
+            .and_then(|m| meta_str(m, "collected_at"));
         c.execute(
             "INSERT INTO notes (id, user_id, kind, title, title_auto, body_md, excerpt, status, visibility, space_id, parent_id,
-            sort_order, client_id, created_at, updated_at, version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            sort_order, client_id, created_at, updated_at, recent_at, version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             params![
                 id,
                 uid,
@@ -847,7 +866,8 @@ impl Store {
                 sort_order,
                 input.client_id,
                 now,
-                now
+                now,
+                collected.unwrap_or(&now)
             ],
         )?;
         self.set_tags(c, uid, &id, input.tags.as_deref().unwrap_or(&[]))?;
@@ -916,9 +936,20 @@ impl Store {
                     title = derived;
                 }
             }
+            let now = now_iso();
+            let kind = patch.kind.as_deref().unwrap_or(&r.kind);
+            let recent = if kind == "clip" && r.kind != "clip" {
+                &r.created_at
+            } else if matches!(kind, "memo" | "doc")
+                && (body != r.body_md || title != r.title || r.kind == "clip")
+            {
+                &now
+            } else {
+                &r.recent_at
+            };
             c.execute(
                 "UPDATE notes SET title = ?, title_auto = ?, body_md = ?, excerpt = ?, status = ?, visibility = ?, kind = ?,
-             updated_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
+             updated_at = ?, recent_at = ?, version = version + 1 WHERE id = ? AND user_id = ?",
                 params![
                     title,
                     title_auto,
@@ -926,8 +957,9 @@ impl Store {
                     make_excerpt(&body),
                     patch.status.as_deref().unwrap_or(&r.status),
                     patch.visibility.as_deref().unwrap_or(&r.visibility),
-                    patch.kind.as_deref().unwrap_or(&r.kind),
-                    now_iso(),
+                    kind,
+                    now,
+                    recent,
                     id,
                     uid
                 ],

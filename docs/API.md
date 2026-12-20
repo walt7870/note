@@ -41,6 +41,7 @@ interface NoteSummary {
   space_id: string | null; parent_id: string | null; sort_order: number;
   source_app: App | null; source_url: string | null;
   created_at: string; updated_at: string; version: number;
+  recent_at: string; // 速记、文档的最近编写时间，或剪藏的收藏时间
   image_count: number;        // 附件总数（含无法预览的）
   images: { id: string; thumb_url: string; width: number | null; height: number | null }[];  // 前 3 张可显示的缩略图
 }
@@ -62,7 +63,7 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 |---|---|---|
 | `GET /health` | 无 | `{ok:true, version}` |
 | `POST /auth/login` | 无 | `{password}` → `{token, scopes}`；失败 401，按 IP 限速 |
-| `GET /notes` | read | 查询参数：`q`（全文）、`kind`、`status`（默认排除 trash）、`tag`（可重复，取交集）、`space_id`（`none` 表示未归入知识库）、`parent_id`、`app`、`since`（按 updated_at）、`limit`（默认 30，最大 100）、`cursor`。有 `q` 时按相关度排序，否则按 updated_at 倒序。返回 `{items: NoteSummary[], next_cursor: string \| null}`；有 `q` 时每项多一个 `snippet`（命中片段，用 `<mark>` 标记） |
+| `GET /notes` | read | 查询参数：`q`（全文）、`kind`（多个用逗号分隔）、`status`（默认排除 trash）、`tag`（可重复，取交集）、`space_id`（`none` 表示未归入知识库）、`parent_id`、`app`、`since`（按 updated_at）、`sort`、`limit`（默认 30，最大 100）、`cursor`。有 `q` 时按相关度排序，否则默认按 updated_at 倒序，`sort=recent` 按 recent_at、id 倒序。返回 `{items: NoteSummary[], next_cursor: string \| null}`；有 `q` 时每项多一个 `snippet`（命中片段，用 `<mark>` 标记） |
 | `POST /notes` | write | `{kind, title?, body_md?, tags?, status?（默认 inbox）, visibility?, space_id?, parent_id?, source?: {app, url?, raw_payload?, device?}, client_id?}`。`client_id` 用于离线补传幂等：同一 client_id 重复提交返回已有笔记（200），新建返回 201。title 为空时取正文首行（最多 60 字） |
 | `GET /notes/:id` | read | `Note` |
 | `PATCH /notes/:id` | write | 可改 `title, body_md, tags, status, visibility, kind`，必须带 `version`；版本不符返回 409 并带 `{error, current: Note}` |
@@ -182,6 +183,7 @@ interface FileSharePlugin {
 - `DELETE ?purge=1` 与 `DELETE /spaces/:id` 成功返回 204。
 - 移动成环返回 400 `move_cycle`；move 请求体必须带 `space_id`。
 - folder 默认 `filed`；`GET /notes` 会返回 folder，列表需要按 `kind` 过滤。
+- 「最近」使用 `sort=recent&kind=memo,doc,clip`。速记和文档从创建开始计时，标题或正文实际修改时更新，历史笔记用升级前的 updated_at 初始化。剪藏优先用同步的 collected_at，缺失时用创建时间。改标签、移动、归档和自动补全不改变排序。翻页时保持筛选和排序参数一致。
 - 来源补全会覆盖系统生成的标题并让 `version` 加 1，客户端随后的 PATCH 可能收到 409，需要按字段合并重试。
 - 检索同时索引中日韩单字和二元组，单字查询也能命中。
 

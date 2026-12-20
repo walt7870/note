@@ -786,6 +786,10 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
         return Ok(false);
     }
     let c = ctx.c;
+    let collected = meta
+        .get("collected_at")
+        .and_then(Value::as_str)
+        .map(String::from);
     match &ex.source {
         None => {
             c.execute(
@@ -808,7 +812,8 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
         }
     }
     c.execute(
-        "UPDATE notes SET title = ?, body_md = ?, excerpt = ?, parent_id = ?, client_id = ?, updated_at = ?, version = version + 1
+        "UPDATE notes SET title = ?, body_md = ?, excerpt = ?, parent_id = ?, client_id = ?, updated_at = ?,
+         recent_at = CASE WHEN kind = 'clip' THEN COALESCE(?, recent_at) ELSE recent_at END, version = version + 1
          WHERE id = ? AND user_id = ?",
         params![
             new_title,
@@ -817,6 +822,7 @@ fn merge_into(ctx: &mut Ctx, ex: &Existing, it: &Item, legacy: Option<&str>) -> 
             new_parent,
             new_cid,
             now_iso(),
+            collected,
             ex.id,
             ctx.uid
         ],

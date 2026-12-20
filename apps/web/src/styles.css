@@ -771,6 +771,7 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .set-control { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .segmented { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-l); background: var(--surface-2); max-width: 100%; overflow-x: auto; }
 .segmented button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--r-m); color: var(--text-2); font-size: var(--fs-s); white-space: nowrap; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.recent-filter button { flex: 1; justify-content: center; }
 .segmented button:hover { color: var(--text); }
 .segmented button.is-on { background: var(--surface); color: var(--text); font-weight: 500; box-shadow: 0 0 0 1px var(--line), 0 1px 2px var(--glow); }
 .preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -931,7 +932,8 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; background: var(--bg); }
   .sidebar { display: none; }
   .main { margin: 0; border-radius: 0; box-shadow: none; }
-  .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+  .recent-filter button { height: 40px; }
   .in-detail .tabbar { display: none; }
   .tab { position: relative; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: 11px; }
   .tab.is-on { color: var(--accent-ink); font-weight: 600; }

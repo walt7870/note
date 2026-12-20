@@ -37,6 +37,7 @@ export interface NoteSummary {
   sort_order: number;
   source_app: App | null;
   source_url: string | null;
+  recent_at?: string;
   created_at: string;
   updated_at: string;
   version: number;

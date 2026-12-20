@@ -270,6 +270,15 @@ const MIGRATIONS: &[&str] = &[
       );
       CREATE INDEX sso_identities_user ON sso_identities(user_id);
     "#,
+    // 旧文档没有独立编写时间；同步收藏的 collected_at 已规范化为 UTC 毫秒。
+    r#"
+      ALTER TABLE notes ADD COLUMN recent_at TEXT NOT NULL DEFAULT '';
+      UPDATE notes SET recent_at = CASE WHEN kind = 'clip' THEN
+        COALESCE((SELECT CASE WHEN json_valid(meta) THEN json_extract(meta, '$.collected_at') END
+                  FROM sources WHERE note_id = notes.id), created_at)
+        ELSE updated_at END;
+      CREATE INDEX notes_recent ON notes(user_id, recent_at DESC, id DESC);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
@@ -539,6 +548,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn recent_backfills_writing_and_collection_dates() {
+        let mut c = Connection::open_in_memory().unwrap();
+        migrate_to(&mut c, 6).unwrap();
+        c.execute_batch(
+            r#"
+            INSERT INTO notes (id, kind, created_at, updated_at) VALUES
+              ('A', 'doc', 'created', 'edited'),
+              ('B', 'clip', 'saved', 'enriched'),
+              ('C', 'clip', 'imported', 'synced');
+            INSERT INTO sources (note_id, app, meta, enrich_status)
+              VALUES ('C', 'bilibili', '{"collected_at":"2025-02-01T00:00:00.000Z"}', 'done');
+            "#,
+        )
+        .unwrap();
+        migrate(&mut c).unwrap();
+        let dates = c
+            .prepare("SELECT recent_at FROM notes ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(dates, ["edited", "saved", "2025-02-01T00:00:00.000Z"]);
     }
 
     #[test]

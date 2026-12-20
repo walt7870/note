@@ -23,6 +23,7 @@ export function useNoteList(query: ListQuery | null) {
       const my = ++seq.current;
       if (!quiet) {
         setItems(null);
+        setNext(null);
         setError(null);
       }
       try {
@@ -54,23 +55,38 @@ export function useNoteList(query: ListQuery | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rev]);
 
-  useEffect(
-    () =>
-      onNoteUpdated((n) =>
-        setItems((list) => (list ? list.map((x) => (x.id === n.id ? { ...x, ...n, snippet: x.snippet, excerpt: x.excerpt } : x)) : list)),
-      ),
-    [],
-  );
+  useEffect(() => onNoteUpdated((n) => {
+    setItems((list) => {
+      if (!list) return list;
+      if (query?.sort === 'recent') {
+        const rest = list.filter((x) => x.id !== n.id);
+        if (n.status === 'trash' || (query.kind && !query.kind.split(',').includes(n.kind))) return rest;
+        // 深链接可能打开较早、尚未翻到的笔记。编辑后应立即进入首屏。
+        const at = n.recent_at ?? n.updated_at;
+        const index = rest.findIndex((x) => {
+          const other = x.recent_at ?? x.updated_at;
+          return other < at || (other === at && x.id < n.id);
+        });
+        if (index < 0 && rest.length === list.length && next) return list;
+        rest.splice(index < 0 ? rest.length : index, 0, n);
+        return rest;
+      }
+      return list.map((x) => (x.id === n.id ? { ...x, ...n, snippet: x.snippet, excerpt: x.excerpt } : x));
+    });
+  }), [query?.sort, query?.kind, next]);
 
   const loadMore = async () => {
-    if (!query || !next) return;
+    if (!query || !next || loadingMore) return;
+    const my = seq.current;
     setLoadingMore(true);
+    setError(null);
     try {
       const r = await api.listNotes({ limit: 50, ...query, cursor: next });
+      if (my !== seq.current) return;
       setItems((list) => [...(list ?? []), ...visible(r.items).filter((x) => !list?.some((y) => y.id === x.id))]);
       setNext(r.next_cursor);
     } catch (e) {
-      setError(errorMessage(e));
+      if (my === seq.current) setError(errorMessage(e));
     } finally {
       setLoadingMore(false);
     }

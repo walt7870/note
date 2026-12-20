@@ -978,3 +978,37 @@ async fn put_source_url_manual_link_wins_over_sync() {
     assert_eq!(r.data["source"]["app"], "bilibili");
     env.idle().await;
 }
+
+#[tokio::test]
+async fn recent_uses_original_collection_time_and_stable_cursor() {
+    let env = TestEnv::new(Opts::default()).await;
+    let item = |id, at: &str| {
+        let mut v = xhs(id, &format!("收藏{id}"), None);
+        v["collected_at"] = json!(at);
+        v
+    };
+    let newer = "2025-04-02T08:00:00+08:00";
+    let older = "2024-04-02T00:00:00Z";
+    sync(
+        &env,
+        None,
+        "xhs",
+        vec![item(1, newer), item(2, newer), item(3, older)],
+    )
+    .await;
+    let path = "/notes?kind=clip&sort=recent&limit=1";
+    let first = env.get(path).await.data;
+    let next = |page: &Value| format!("{path}&cursor={}", page["next_cursor"].as_str().unwrap());
+    assert_eq!(first["items"][0]["recent_at"], "2025-04-02T00:00:00.000Z");
+    let second = env.get(&next(&first)).await.data;
+    assert_eq!(
+        second["items"][0]["recent_at"],
+        first["items"][0]["recent_at"]
+    );
+    assert!(first["items"][0]["id"].as_str().unwrap() > second["items"][0]["id"].as_str().unwrap());
+    let last = env.get(&next(&second)).await.data;
+    assert_eq!(last["items"][0]["title"], "收藏3");
+    assert!(last["next_cursor"].is_null());
+    sync(&env, None, "xhs", vec![item(3, "2025-05-01T00:00:00Z")]).await;
+    assert_eq!(env.get(path).await.data["items"][0]["title"], "收藏3");
+}

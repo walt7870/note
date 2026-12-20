@@ -184,6 +184,7 @@ function newNote(input: Partial<Note> & { kind: Note['kind'] }): MockNote {
     source_url: input.source?.url ?? null,
     created_at: t,
     updated_at: t,
+    recent_at: t,
     version: 1,
     body_md: body,
     source: input.source ?? null,
@@ -326,7 +327,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     const limit = Math.min(Number(url.searchParams.get('limit') ?? 30) || 30, 100);
     const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
     let items = db.notes.filter((n) => (status ? n.status === status : n.status !== 'trash'));
-    if (kind) items = items.filter((n) => n.kind === kind);
+    if (kind) items = items.filter((n) => kind.split(',').includes(n.kind));
     if (tags.length) items = items.filter((n) => tags.every((t) => n.tags.includes(t)));
     if (space) items = items.filter((n) => (space === 'none' ? n.space_id === null : n.space_id === space));
     if (parent) items = items.filter((n) => n.parent_id === parent);
@@ -335,7 +336,9 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const lq = q.toLowerCase();
       items = items.filter((n) => (n.title + ' ' + n.body_md).toLowerCase().includes(lq));
     } else {
-      items = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      const recent = url.searchParams.get('sort') === 'recent';
+      const at = (n: Note) => recent ? n.recent_at ?? n.created_at : n.updated_at;
+      items.sort((a, b) => at(b).localeCompare(at(a)) || b.id.localeCompare(a.id));
     }
     const page = items.slice(offset, offset + limit);
     return send(res, 200, {
@@ -365,10 +368,13 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       const b = json();
       if (typeof b.version !== 'number') return fail(res, 400, 'bad_request', 'version required');
       if (b.version !== n.version) return fail(res, 409, 'version_conflict', 'version conflict', { current: n });
+      const { title, body_md, kind } = n;
       for (const k of ['title', 'body_md', 'tags', 'status', 'visibility', 'kind'] as const) {
         if (b[k] !== undefined) (n as unknown as Record<string, unknown>)[k] = b[k];
       }
       touch(n);
+      if (n.kind === 'clip' && kind !== 'clip') n.recent_at = n.created_at;
+      else if (n.kind !== 'clip' && (title !== n.title || body_md !== n.body_md || kind === 'clip')) n.recent_at = n.updated_at;
       return send(res, 200, n);
     }
     if (method === 'DELETE') {
