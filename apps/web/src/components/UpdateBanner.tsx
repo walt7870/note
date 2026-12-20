@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpCircle, Download, RefreshCw, Sparkles, X } from 'lucide-react';
-import { checkForUpdate, desktopPendingUpdate, dismissUpdate, downloadPage, installDesktopUpdate, openDownloadPage, shellKind, type UpdateInfo } from '../lib/update';
+import { checkForUpdate, desktopPendingUpdate, dismissUpdate, downloadPage, installDesktopUpdate, openDownloadPage, shellKind, inShell, type UpdateInfo } from '../lib/update';
 import { applyBundleNow, hasAppUpdate, installApk, usePendingBundle } from '../lib/appUpdate';
 import { t } from '../i18n';
 
@@ -123,13 +123,14 @@ function BundleBar() {
   const id = usePendingBundle();
   const [hidden, setHidden] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
   if (!id || hidden === id) return null;
   return (
     <aside className="update-banner" role="status" aria-label={t('update.bundleBar.label')}>
       <Sparkles size={18} aria-hidden className="update-ic" />
       <div className="update-banner-text">
         <strong>{t('update.bundleBar.title')}</strong>
-        <span className="update-sub">{t('update.bundleBar.sub')}</span>
+        <span className="update-sub">{error ? t('update.applyFailed') : inShell() ? t('update.bundleBar.sub') : t('update.webReady')}</span>
       </div>
       <button
         type="button"
@@ -137,7 +138,7 @@ function BundleBar() {
         disabled={busy}
         onClick={() => {
           setBusy(true);
-          void applyBundleNow().catch(() => setBusy(false));
+          void applyBundleNow().catch(() => { setBusy(false); setError(true); });
         }}
       >
         <RefreshCw size={16} aria-hidden className={busy ? 'spin' : undefined} />

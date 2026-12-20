@@ -1,5 +1,5 @@
 // 原生壳（Capacitor 安卓、Tauri 桌面）启动时检查发布页 manifest.json，有新版本就提示。
-// 浏览器里的 Web 版总是最新的，不检查。任何失败（断网、跨域、格式不对）都静默放弃，不打扰用户。
+// 网页界面包由 appUpdate.ts 单独检查。任何失败（断网、跨域、格式不对）都静默放弃，不打扰用户。
 // manifest 结构见 apps/download/README.md。「设置 → 客户端」也用这里的 fetchManifest 读版本和安装包信息（浏览器里同样会读）。
 import { App } from '@capacitor/app';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
@@ -16,7 +16,7 @@ export type ShellKind = 'android' | 'tauri';
 interface TauriInternals {
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 }
-function tauri(): TauriInternals | null {
+export function tauri(): TauriInternals | null {
   const ti = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
   return ti && typeof ti.invoke === 'function' ? ti : null;
 }
@@ -43,6 +43,7 @@ export async function currentVersion(kind: ShellKind): Promise<string | null> {
 }
 
 export interface ManifestPackage {
+  version?: string;
   file?: string;
   display_name?: string;
   bytes?: number;

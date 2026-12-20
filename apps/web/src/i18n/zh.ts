@@ -517,6 +517,10 @@ const zh = {
 
   'update.bundleBar.label': '界面更新提示',
   'update.bundleBar.title': '界面有更新',
+  'update.webTitle': '网页端',
+  'update.webReady': '发现新界面，刷新后生效',
+  'update.applyFailed': '请先保存更改，再重试更新',
+  'update.uiCheckFailed': '界面更新检查失败，请稍后重试',
   'update.bundleBar.sub': '已在后台下载好，下次打开自动生效',
   'update.bundleBar.now': '现在更新',
   'update.bundleBar.later': '下次打开再更新',

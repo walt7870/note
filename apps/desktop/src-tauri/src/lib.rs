@@ -28,6 +28,7 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 mod i18n;
 mod updates;
+mod ui_update;
 
 const MAIN: &str = "main";
 const MEMO_ROUTE: &str = "#/memo";
@@ -134,6 +135,8 @@ fn build_main_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let ui = ui_update::attach(&mut context);
     let app = tauri::Builder::default()
         // 单实例必须最先注册
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -151,9 +154,13 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(ui)
         .manage(updates::Pending::default())
         .manage(i18n::TrayItems::default())
         .invoke_handler(tauri::generate_handler![
+            ui_update::ui_ready,
+            ui_update::ui_check,
+            ui_update::ui_apply,
             updates::update_status,
             updates::install_update,
             i18n::set_ui_lang
@@ -228,7 +235,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("启动 笔记 桌面端失败");
 
     app.run(|app, event| {

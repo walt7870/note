@@ -68,6 +68,7 @@ const windows = process.env.WIN_FILE
 // 浏览器扩展「笔记剪藏」：Chrome / Edge 加载已解压的扩展（apps/clipper/pack.sh 打包）
 const extension = process.env.EXT_FILE
   ? {
+      version: release.version,
       file: env('EXT_FILE'),
       display_name: `笔记剪藏-${release.version}-浏览器扩展.zip`,
       bytes: Number(env('EXT_BYTES')),

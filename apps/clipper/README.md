@@ -22,6 +22,8 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 
 ## 升级
 
+从 0.6.0.3 起，浏览器启动、打开弹窗和每 6 小时的定时检查会读取公开发布清单，手动检查可在插件设置中执行。检查请求不带 Cookie 或个人令牌。发现新版本时工具栏显示 ↑，弹窗和设置页提供 ZIP 链接。解压版只提示，不自动覆盖代码。
+
 1. 下载新版 zip，解压后**覆盖原来的 `note-clipper` 文件夹**（路径不变）。
 2. 在 `chrome://extensions` 找到「笔记剪藏」，点「重新加载」。没点之前，旧代码会继续运行。
 3. 已打开的网页刷新一下，才会用上新的页面脚本。
@@ -197,7 +199,7 @@ const r = await NoteClipperSW.runSync('xhs', {
     ```
   - 没有 Playwright 自带的 Chromium 时，可用本机正式版 Chrome：加 `NOTE_E2E_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`，测试改用 CDP `Extensions.loadUnpacked` 装入扩展（见上面「开发注意」第 1 条）。`PLAYWRIGHT_DIR` 里装 `playwright-core` 即可（在 `node_modules/playwright` 放一个指向它的链接）。
   - 权限弹窗、工具栏点击、右键菜单、快捷键无法由 Playwright 触发。测试副本直接授予主机权限，入口改为调用它们共用的函数：`NoteClipperSW.handleMenu`、`clip.clipPage`、`runSync`；弹窗页用 `?tabId=` 指定目标标签页。
-- **打包**：`apps/clipper/pack.sh` 生成 `apps/clipper/dist/note-clipper-<版本>.zip`。版本取仓库根目录 `release.json`；`dist/` 不进 git。
+- **打包**：`apps/clipper/pack.sh` 生成 `apps/clipper/dist/note-clipper-<版本>.zip`。版本取插件清单与仓库根目录 `release.json` 中较新的版本；`dist/` 不进 git。
 - **发布**：`scripts/release-clients.sh` 会调用 `pack.sh`（`--skip-build` 时直接用已有 zip），核对 zip 内版本与 `release.json` 一致、带 `key`，再和 APK、Windows 安装包一起写进 SHA256SUMS、发布页、`manifest.json` 的 `extension` 字段和 GitHub release。zip 发布后，`apps/clipper` 里任何改动（包括本 README，它也打进了 zip）都要在 `release.json` 升版本，否则上传会因同版本内容不同被拒绝。
 
 ## 第三方代码

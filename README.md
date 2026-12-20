@@ -202,7 +202,7 @@ MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_i
 
 ## 发布客户端
 
-版本号只在仓库根的 [`release.json`](release.json) 里改：`version` 是各端的版本号，`android_version_code` 是安卓 versionCode（每次发布都要增大），`notes` 是更新说明。安卓 `build.gradle`、Windows 构建脚本和 Web 都从这里读取，不要在别处手改版本号。
+独立插件更新可单独递增 `apps/clipper/manifest.json` 的第四段，发布时更新下载清单中的 `extension.version` 和 ZIP。整套客户端版本号在仓库根的 [`release.json`](release.json) 里改：`version` 是各端的版本号，`android_version_code` 是安卓 versionCode（每次发布都要增大），`notes` 是更新说明。安卓 `build.gradle`、Windows 构建脚本和 Web 都从这里读取，不要在别处手改版本号。
 
 ```bash
 # 构建并校验，产物在 dist-release/（不上传）

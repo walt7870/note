@@ -153,7 +153,17 @@ chrome.storage.onChanged.addListener(async (changes) => {
 
 // ---------- 界面语言：显式选择存在 storage.local（uiLang），弹窗、右键菜单、站点页面上的面板都跟着换 ----------
 
+async function checkUpdate(force) {
+  const btn = $('check-update');
+  btn.disabled = true;
+  $('update-status').textContent = t('update.checking');
+  try { await showUpdate($('update-status'), force, true); }
+  finally { btn.disabled = false; }
+}
+$('check-update').onclick = () => checkUpdate(true);
+
 function renderLang() {
+  void checkUpdate(false);
   I18n.applyDom(document);
   $('lang').value = I18n.preference || '';
   // 已显示的结果提示是旧语言，收起；按钮、占位、站点列表按新语言重画
@@ -172,4 +182,5 @@ I18n.init().then(() => {
   I18n.applyDom(document);
   $('lang').value = I18n.preference || '';
   load();
+  void checkUpdate(false);
 });

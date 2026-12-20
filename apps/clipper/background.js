@@ -25,7 +25,7 @@ self.NoteClipperFiles = {
 // 语言包与语言选择要先于其他脚本加载（适配器、收藏、同步都会用到文案）
 self.NoteClipperFiles.i18n = ['lib/i18n/zh.js', 'lib/i18n/en.js', 'lib/i18n/core.js'];
 
-importScripts(...self.NoteClipperFiles.i18n, 'lib/registry.js', ...self.NoteClipperFiles.adapters, 'lib/api.js', 'lib/clip.js', 'lib/sync.js');
+importScripts(...self.NoteClipperFiles.i18n, 'lib/registry.js', ...self.NoteClipperFiles.adapters, 'lib/api.js', 'lib/clip.js', 'lib/sync.js', 'lib/update.js');
 
 const { getSettings, patchSettings, api, normalizeServer, ApiError } = self.NoteClipperApi;
 const Clip = self.NoteClipperClip;
@@ -131,6 +131,7 @@ async function rememberDestination(result, form = {}) {
 
 // 扩展自己页面（弹窗、设置页）可用的操作
 const PAGE_HANDLERS = {
+  'update.check': (m) => self.NoteClipperUpdate.check(m.force === true),
   async 'settings.get'() {
     const s = await getSettings();
     // 令牌不回传给界面，只告诉是否已设置

@@ -58,3 +58,16 @@ function el(tag, attrs = {}, ...children) {
 
 // 先按浏览器语言填好文字，读到设置里的显式选择后若不同再刷新一次
 I18n.applyDom(document);
+
+async function showUpdate(box, manual = false, settingsPage = false) {
+  const r = await send('update.check', { force: manual });
+  if (!settingsPage && !r.available) return;
+  const current = chrome.runtime.getManifest().version;
+  box.hidden = false;
+  box.textContent = r.available ? t('popup.update.available', { latest: r.latest, current })
+    : t(r.ok ? 'update.latest' : 'update.failed', { current });
+  if (r.available) {
+    box.append(' ', el('a', { href: r.href, target: '_blank', rel: 'noopener noreferrer', text: t('popup.update.download') }));
+    box.append(el('div', { class: 'muted small', text: t('popup.update.howto') }));
+  }
+}

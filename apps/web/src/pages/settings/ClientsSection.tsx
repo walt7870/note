@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } fro
 import { ArrowUpCircle, CheckCircle2, Download, ExternalLink, Monitor, Puzzle, RefreshCw, Smartphone, TabletSmartphone, TriangleAlert } from 'lucide-react';
 import { QrCode } from '../../components/QrCode';
 import { InstallButton, useApkInstall } from '../../components/UpdateBanner';
-import { appUpdateInfo, bundleLabel, checkBundle, hasAppUpdate, usePendingBundle, type AppUpdateInfo } from '../../lib/appUpdate';
+import { applyBundleNow, appUpdateInfo, bundleLabel, checkBundle, hasAppUpdate, usePendingBundle, type AppUpdateInfo } from '../../lib/appUpdate';
 import {
   DOWNLOAD_PAGE, checkNow, currentVersion, devicePlatform, downloadHref, downloadPage, fetchManifest, inShell, isDesktopChromium, openDownloadPage, packageHref, releaseNotes, shellKind,
   type DevicePlatform, type Manifest, type ManualCheck,
@@ -221,7 +221,7 @@ export function ClientsSection() {
       <Card
         id="client-ext"
         icon={<Puzzle size={18} aria-hidden />}
-        title={t('settings.clients.ext.title')}
+        title={t('settings.clients.ext.title') + (ext?.version ? ' · ' + ext.version : '')}
         current={extHere}
         currentLabel={t('settings.clients.ext.fits')}
         sub={
@@ -269,7 +269,7 @@ export function ClientsSection() {
         {t('settings.clients.desc')}
       </SectionHead>
 
-      {shell && <ShellStatus />}
+      <ShellStatus />
 
       {load.state === 'loading' && (
         <div className="client-loading" aria-busy="true" aria-label={t('settings.clients.loadingLabel')}>
@@ -333,6 +333,7 @@ export function ClientsSection() {
 function ShellStatus() {
   const kind = shellKind();
   const [version, setVersion] = useState<string | null>(null);
+  const [applyFailed, setApplyFailed] = useState(false);
   const [bundle, setBundle] = useState<AppUpdateInfo | null>(null);
   const [bundleCheck, setBundleCheck] = useState<'ready' | 'latest' | 'failed' | null>(null);
   const pendingBundle = usePendingBundle();
@@ -349,9 +350,9 @@ function ShellStatus() {
     setChecking(true);
     setResult(null);
     setBundleCheck(null);
-    const [r, b] = await Promise.all([checkNow(), hasAppUpdate() ? checkBundle().then((x) => x.status, () => 'failed' as const) : Promise.resolve(null)]);
+    const [r, b] = await Promise.all([kind ? checkNow() : null, checkBundle()]);
     setResult(r);
-    setBundleCheck(b);
+    setBundleCheck(b.status);
     setChecking(false);
   };
   const inst = useApkInstall(result?.status === 'newer' ? result.apk : undefined);
@@ -359,7 +360,7 @@ function ShellStatus() {
     <div className="client-shell" role="group" aria-label={t('settings.clients.shell.label')}>
       <CheckCircle2 size={18} aria-hidden className="client-shell-ic" />
       <div className="client-shell-text">
-        <strong>{version ? t('settings.clients.shell.titleVersion', { version }) : t('settings.clients.shell.title')}</strong>
+        <strong>{!inShell() ? t('update.webTitle') : version ? t('settings.clients.shell.titleVersion', { version }) : t('settings.clients.shell.title')}</strong>
         {result?.status === 'latest' && <span>{t('settings.clients.shell.latest')}</span>}
         {result?.status === 'newer' && <span className="is-new">{t('settings.clients.shell.newer', { latest: result.latest, current: result.current })}</span>}
         {result?.status === 'failed' && <span className="is-error">{t('settings.clients.shell.failed')}</span>}
@@ -372,8 +373,11 @@ function ShellStatus() {
               : t('settings.clients.shell.bundle', { label: bundleLabel(bundle.bundle_id) })}
           </span>
         )}
-        {bundle && (pendingBundle || bundleCheck === 'ready') && <span>{t('settings.clients.shell.bundleReady')}</span>}
-        {bundle && !pendingBundle && bundleCheck === 'latest' && <span>{t('settings.clients.shell.bundleLatest')}</span>}
+        {!bundle && <span>{t('settings.clients.shell.bundle', { label: bundleLabel(__BUILD_ID__) })}</span>}
+        {bundleCheck === 'failed' && <span className="is-error">{t('update.uiCheckFailed')}</span>}
+        {applyFailed && <span className="is-error">{t('update.applyFailed')}</span>}
+        {(pendingBundle || bundleCheck === 'ready') && <span>{inShell() ? t('settings.clients.shell.bundleReady') : t('update.webReady')}</span>}
+        {!pendingBundle && bundleCheck === 'latest' && <span>{t('settings.clients.shell.bundleLatest')}</span>}
       </div>
       <div className="client-shell-actions">
         {result?.status === 'newer' &&
@@ -385,12 +389,11 @@ function ShellStatus() {
               {t('update.goDownload')}
             </ExtLink>
           ))}
-        {kind && (
-          <button type="button" className="btn" onClick={() => void check()} disabled={checking} aria-busy={checking}>
+        {pendingBundle && <button type="button" className="btn btn-primary" onClick={() => void applyBundleNow().catch(() => setApplyFailed(true))}>{t('update.bundleBar.now')}</button>}
+        <button type="button" className="btn" onClick={() => void check()} disabled={checking} aria-busy={checking}>
             <RefreshCw size={14} aria-hidden className={checking ? 'spin' : undefined} />
             {checking ? t('settings.clients.shell.checking') : t('settings.clients.shell.check')}
-          </button>
-        )}
+        </button>
       </div>
     </div>
   );

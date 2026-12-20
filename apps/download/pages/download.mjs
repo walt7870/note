@@ -40,7 +40,7 @@ export function platformCards(m, L, { compact = false } = {}) {
     cards.push(`<article class="plat" data-platform="extension"${compact ? '' : ' id="extension"'}>
   <div class="plat-h"><span class="badge-ic">${ic('puzzle', 20)}</span><h3>${t('plat.ext.title')}</h3>${tag}</div>
   <p class="plat-desc">${t('plat.ext.desc')}</p>
-  <p class="plat-meta">${t('plat.ext.meta', { browsers: esc(extBrowsers(L, e)) })}</p>
+  <p class="plat-meta">${t('plat.ext.meta', { browsers: esc(extBrowsers(L, e)) })}${e.version ? ' · v' + esc(e.version) : ''}</p>
   ${btn(e, t('plat.ext.btn'))}${sub('install-extension')}
 </article>`);
   }

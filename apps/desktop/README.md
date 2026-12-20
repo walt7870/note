@@ -71,6 +71,12 @@
 - **Capabilities**（`src-tauri/capabilities/main.json`）只给主窗口一个权限 `core:app:allow-version`。托盘、快捷键、单实例、窗口状态、打开外链都在 Rust 侧完成，前端调用不到。opener 插件启动时关掉了 `open_js_links_on_click`，不注入前端脚本。实测前端调用 `plugin:opener|open_url` 会被拒绝
 - `withGlobalTauri: false`，不暴露 `window.__TAURI__`。
 
+## 界面热更新（新壳）
+
+网页、安卓和新版桌面壳共用部署生成的界面包。桌面壳单独校验 Ed25519 签名，公钥在 `scripts/ui-public.pem`，部署机私钥在仓库外 `~/.config/note/ui-signing/private.pem`，也可通过 `NOTE_UI_SIGNING_KEY` 指定文件。私钥需要单独安全备份。缺少私钥时部署跳过桌面签名。旧版 Windows 仍需先通过原有签名安装包升级一次。
+
+客户端只加载签名有效、时间更新且兼容的资源。新包在下次启动时试用，收到界面 ready 后才替换上一份已确认包。未确认的试用包下次冷启动时回退，原先的窗口来源和数据目录不变。
+
 ## 自动更新（0.4.0 起）
 
 用 `tauri-plugin-updater`，代码在 `src-tauri/src/updates.rs`：

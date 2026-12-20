@@ -96,6 +96,10 @@ print(json.dumps({
     "sha256": hashlib.sha256(open(z, "rb").read()).hexdigest(),
 }, ensure_ascii=False))
 PYEOF
+  # 独立签名，旧 Android 客户端仍按原有 SHA-256 下载。自部署没有私钥时只提供原有更新。
+  if [[ -f "${NOTE_UI_SIGNING_KEY:-$HOME/.config/note/ui-signing/private.pem}" ]]; then
+    node "$ROOT/scripts/sign-ui.mjs" desktop "$ZIP" > "$ZIP.sig"
+  fi
   log "界面热更新包：bundle-$BID.zip（$(du -h "$ZIP" | cut -f1)）"
 else
   log "没有 apps/web/dist，本次只发布接口"

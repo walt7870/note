@@ -7,6 +7,12 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$root/release.json")"
+# 独立发布的插件可领先整套客户端一个补丁版本，完整发布升级后仍跟随 release.json。
+version="$(python3 - "$version" "$here/manifest.json" <<'PYVERSION'
+import sys,json
+print(max(sys.argv[1],json.load(open(sys.argv[2]))["version"],key=lambda v:tuple(map(int,v.split(".")))))
+PYVERSION
+)"
 if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
   echo "release.json 的 version 不是浏览器扩展能用的格式（1–4 段数字）：$version" >&2
   exit 1

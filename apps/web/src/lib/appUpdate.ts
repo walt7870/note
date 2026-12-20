@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { useSyncExternalStore } from 'react';
 import { t } from '../i18n';
+import { inShell, tauri } from './update';
 
 export interface AppUpdateInfo {
   shell_api: number;
@@ -44,23 +45,78 @@ export function usePendingBundle(): string | null {
   );
 }
 
+type Result = { status: 'ready' | 'latest' | 'failed'; id?: string };
+let checking: Promise<Result> | null = null;
 let started = false;
-/** 在应用根部、首屏渲染后调用一次：告诉壳「这个界面启动成功」，并监听新界面包下载完成。 */
-export async function startAppUpdate() {
-  if (started || !hasAppUpdate()) return;
-  started = true;
+
+async function pollBundle(): Promise<Result> {
+  if (hasAppUpdate()) return AppUpdate.checkBundle();
+  const desktop = tauri();
+  if (desktop) return await desktop.invoke('ui_check') as Result;
+  if (inShell()) return { status: 'failed' };
+  const ctl = new AbortController();
+  const timer = window.setTimeout(() => ctl.abort(), 8000);
   try {
-    await AppUpdate.addListener('bundleReady', (e) => setPending(e.id));
-    const info = await AppUpdate.ready();
-    if (info.pending_id) setPending(info.pending_id);
-  } catch (e) {
-    console.warn('AppUpdate unavailable', e);
+    const res = await fetch('./build-info.json', { cache: 'no-store', signal: ctl.signal });
+    if (!res.ok) throw Error('build-info');
+    const info = await res.json();
+    if (!Number.isSafeInteger(info.built_at) || typeof info.id !== 'string' ||
+        !info.id.startsWith(String(info.built_at) + '-') || !/^\d{10,16}-[0-9a-z]{4,40}$/.test(info.id)) throw Error('invalid build');
+    return info.built_at > __BUILD_AT__ ? { status: 'ready', id: info.id } : { status: 'latest' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
+export function checkBundle(): Promise<Result> {
+  if (!checking) {
+    checking = pollBundle().then((r) => {
+      if (r.status === 'ready' && r.id) setPending(r.id);
+      if (r.status === 'latest' && !inShell()) setPending(null);
+      return r;
+    }).catch(() => ({ status: 'failed' as const })).finally(() => { checking = null; });
+  }
+  return checking;
+}
+
+// One scheduler per window. Hidden pages check once on returning, never force a reload.
+export async function startAppUpdate() {
+  if (started) return;
+  started = true;
+  const native = hasAppUpdate();
+  const desktop = tauri();
+  if (native) {
+    try {
+      await AppUpdate.addListener('bundleReady', (e) => setPending(e.id));
+      const info = await AppUpdate.ready();
+      if (info.pending_id) setPending(info.pending_id);
+    } catch (e) { console.warn('AppUpdate unavailable', e); }
+  } else if (desktop) {
+    try { await desktop.invoke('ui_ready', { id: __BUILD_ID__ }); }
+    catch { return; } // Old shells retain their signed installer updater.
+  } else if (inShell() || import.meta.env.DEV) return;
+  let last = native ? Date.now() : 0;
+  const tick = () => {
+    if (document.hidden || Date.now() - last < 5 * 60_000) return;
+    last = Date.now();
+    void checkBundle();
+  };
+  window.setTimeout(tick, 3000);
+  window.setInterval(tick, 15 * 60_000);
+  document.addEventListener('visibilitychange', tick);
+  window.addEventListener('online', tick);
+}
+
 export const appUpdateInfo = () => AppUpdate.info();
-export const checkBundle = () => AppUpdate.checkBundle();
-export const applyBundleNow = () => AppUpdate.applyNow();
+export async function applyBundleNow() {
+  if (document.querySelector('.save-dirty,.save-saving,.save-error,.save-conflict')) {
+    throw Error('unsaved');
+  }
+  if (hasAppUpdate()) return AppUpdate.applyNow();
+  const desktop = tauri();
+  if (desktop) return desktop.invoke('ui_apply');
+  window.location.reload();
+}
 
 /** 下载并交给系统安装。onProgress 收到 0–1 的进度（服务器没给总大小时为 null）。 */
 export async function installApk(pkg: { file: string; sha256: string; version_code: number }, onProgress: (p: number | null) => void) {

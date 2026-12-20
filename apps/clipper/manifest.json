@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "default_locale": "zh_CN",
-  "version": "0.2.0",
+  "version": "0.6.0.3",
   "description": "__MSG_extDescription__",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsZUk9Xv2aWuLpHqHoYr7q/knflu+bIU+ZmyrKEqXx8hLEBRX0LP/xOs3dFaxl9n3yfa1WZSLlVzxSZ5NdCEEj9Thp8nzm4bqNQnndR9UaGuxXsLbNwq6bKeuBU5L0biDbg1Vqu1N9BoiEy/OtvCldd9iMXJaSwQZ+wpXQRhkG2+eZ4HjhN/q9tmanssNWuYNRwqPgx6f0c2GTv7H9YaeB9Zsi+fO0LBPmMvYtgA0oJ9FYSDAYc2haFRljJxdpmdqDKs4Rjd67Xini9xBWlFrF/MY1GLF9Arj2jF0sgC/S65t15rKZCreMu+fO3PDWRhmZ9zgXWe1+jFTZF04npJg8wIDAQAB",
@@ -28,6 +28,7 @@
     "service_worker": "background.js"
   },
   "permissions": [
+    "alarms",
     "storage",
     "activeTab",
     "contextMenus",

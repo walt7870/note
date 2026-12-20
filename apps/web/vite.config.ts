@@ -45,7 +45,7 @@ function buildInfo(): Plugin {
     name: 'note-build-info',
     apply: 'build',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'build-info.json', source: JSON.stringify({ id: buildId, built_at: builtAt, version: release.version, min_shell_api: MIN_SHELL_API }) });
+      this.emitFile({ type: 'asset', fileName: 'build-info.json', source: JSON.stringify({ id: buildId, built_at: builtAt, version: release.version, min_shell_api: MIN_SHELL_API, min_desktop_api: 1 }) });
     },
   };
 }

@@ -523,6 +523,10 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
 
   'update.bundleBar.label': 'Interface update',
   'update.bundleBar.title': 'Interface update ready',
+  'update.webTitle': 'Web app',
+  'update.webReady': 'A new interface is ready. Refresh to apply it.',
+  'update.applyFailed': 'Save your changes and try updating again.',
+  'update.uiCheckFailed': 'Could not check for interface updates. Please retry later.',
   'update.bundleBar.sub': 'Downloaded in the background. It applies next time you open the app.',
   'update.bundleBar.now': 'Update now',
   'update.bundleBar.later': 'Update next time',
