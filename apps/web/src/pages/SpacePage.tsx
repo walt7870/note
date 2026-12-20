@@ -274,7 +274,7 @@ export function SpacePage({ route }: { route: Route }) {
               draggable={!q}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', n.id);
+                e.dataTransfer.setData('application/x-note-tree-node', n.id);
                 setDrag({ id: n.id });
               }}
               onDragEnd={() => setDrag(null)}
