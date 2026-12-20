@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, FolderOpen } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -9,6 +9,7 @@ import { startShareBridge, useDropState, useReceiving, useShares } from './lib/b
 import { bumpNotes, refreshAll, useData } from './lib/data';
 import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
 import { href, navigate, useRoute, type Route } from './lib/router';
+import { startPath } from './lib/startPage';
 import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
 import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
 import { InboxPage } from './pages/InboxPage';
@@ -95,7 +96,7 @@ export function App() {
           onLogin={() => {
             setExpired(false);
             setAuthed(true);
-            if (route.path === '/' || route.path === '/login') navigate(isPhone() ? '/memo' : '/inbox', true);
+            if (route.path === '/' || route.path === '/login') navigate(startPath(isPhone()), true);
           }}
         />
       </>
@@ -123,7 +124,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
   const section = route.parts[0] ?? '';
   const shares = useShares();
   useEffect(() => {
-    if (section === '' || section === 'login') navigate(shares.length ? '/share' : isPhone() ? '/memo' : '/inbox', true);
+    if (section === '' || section === 'login') navigate(shares.length ? '/share' : startPath(isPhone()), true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [section]);
   useEffect(() => {
@@ -399,7 +400,7 @@ function UserFoot({ active }: { active: boolean }) {
   const name = displayName(user);
   return (
     <div className="user-foot">
-      <a className={`user-chip ${active ? 'is-on' : ''}`} href="#/settings/account" title={user ? t('nav.userTitle', { name, email: user.email }) : t('nav.account')} aria-label={user ? t('nav.accountOf', { name }) : t('nav.account')}>
+      <a className={`user-chip ${active ? 'is-on' : ''}`} href="#/settings" title={user ? t('nav.userTitle', { name, email: user.email }) : t('nav.account')} aria-label={user ? t('nav.accountOf', { name }) : t('nav.account')}>
         <span className="avatar" aria-hidden>
           {initialOf(user)}
         </span>
@@ -420,10 +421,11 @@ function BottomNav({ section }: { section: string }) {
   const { inbox } = useData();
   const items = [
     { key: ['inbox'], label: t('nav.inbox'), icon: <Inbox size={22} aria-hidden />, to: '/inbox', badge: inbox?.count ? countText(inbox.count, inbox.more) : undefined },
-    { key: ['memo'], label: t('nav.memo'), icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
+    { key: ['memo'], label: t('nav.memoShort'), icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
     { key: ['recent'], label: t('nav.recent'), icon: <Clock3 size={22} aria-hidden />, to: '/recent' },
-    { key: ['spaces', 'space', 'tag', 'settings', 'files'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
+    { key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' },
+    { key: ['settings', 'files'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
   ];
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>

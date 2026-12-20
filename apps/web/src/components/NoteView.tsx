@@ -593,7 +593,7 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
               <span className="show-narrow">{canFile ? t('note.action.fileShort') : t('note.action.move')}</span>
             </button>
             {note.status === 'archived' ? (
-              <button className="btn" onClick={() => void doStatus('filed', t('note.action.unarchived'))} aria-label={t('note.action.unarchive')} title={t('note.action.unarchive')}>
+              <button className="btn" onClick={() => void doStatus(note.space_id ? 'filed' : 'inbox', t('note.action.unarchived'))} aria-label={t('note.action.unarchive')} title={t('note.action.unarchive')}>
                 <ArchiveRestore size={15} aria-hidden />
                 <span className="hide-narrow">{t('note.action.unarchive')}</span>
               </button>

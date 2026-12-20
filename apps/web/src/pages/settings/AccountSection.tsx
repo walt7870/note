@@ -159,17 +159,17 @@ export function StorageBar({ s, kind = 'images' }: { s: Storage; kind?: 'images'
   );
 }
 
-function StorageMeter() {
+export function StorageMeter({ kind = 'images' }: { kind?: 'images' | 'files' }) {
   const [s, setS] = useState<Storage | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => {
     setErr(null);
     try {
-      setS(await api.myStorage());
+      setS(await (kind === 'files' ? api.filesUsage() : api.myStorage()));
     } catch (e) {
       setErr(errorMessage(e));
     }
-  }, []);
+  }, [kind]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -184,7 +184,7 @@ function StorageMeter() {
       </p>
     );
   if (!s) return <span className="skeleton" style={{ width: 220, height: 12 }} aria-label={t('common.loading')} />;
-  return <StorageBar s={s} />;
+  return <StorageBar s={s} kind={kind} />;
 }
 
 function PasswordDialog({ open, email, onClose }: { open: boolean; email: string; onClose: () => void }) {

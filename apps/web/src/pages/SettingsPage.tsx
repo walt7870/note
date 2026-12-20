@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  AlertCircle, Check, Copy, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, TriangleAlert, UserRound, X,
+  AlertCircle, Archive, ChevronLeft, Trash2, Check, Copy, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, TriangleAlert, UserRound, X,
 } from 'lucide-react';
 import {
   checkContrast, contrastWarnings, parseTheme, PRESET_ORDER, resolveTheme, serializeTheme, themeVars,
@@ -10,6 +10,7 @@ import { api, ApiError, errorMessage } from '../api/client';
 import { ConfirmDialog } from '../components/Dialog';
 import { PaneHeader } from '../components/Split';
 import { CopyButton, Row, Segmented } from './settings/parts';
+import { ProfileHome, RecoverySection } from './settings/ProfileHome';
 import { AccountSection } from './settings/AccountSection';
 import { AdminSection } from './settings/AdminSection';
 import { TokensSection } from './settings/TokensSection';
@@ -97,30 +98,33 @@ function tidy(th: Theme): Theme {
 }
 const same = (a: Theme | null, b: Theme | null) => JSON.stringify(a && tidy(a)) === JSON.stringify(b && tidy(b));
 
-type Tab = 'account' | 'appearance' | 'tokens' | 'admin' | 'clients' | 'about';
+type Tab = 'archived' | 'trash' | 'account' | 'appearance' | 'tokens' | 'admin' | 'clients' | 'about';
 const TABS: { key: Tab; label: string; icon: ReactNode; admin?: boolean }[] = [
   { key: 'account', label: t('settings.tab.account'), icon: <UserRound size={16} aria-hidden /> },
   { key: 'appearance', label: t('settings.tab.appearance'), icon: <Palette size={16} aria-hidden /> },
   { key: 'tokens', label: t('settings.tab.tokens'), icon: <KeyRound size={16} aria-hidden /> },
   { key: 'admin', label: t('settings.tab.admin'), icon: <ShieldCheck size={16} aria-hidden />, admin: true },
   { key: 'clients', label: t('settings.tab.clients'), icon: <Smartphone size={16} aria-hidden /> },
+  { key: 'archived', label: t('list.status.archived'), icon: <Archive size={16} aria-hidden /> },
+  { key: 'trash', label: t('list.status.trash'), icon: <Trash2 size={16} aria-hidden /> },
   { key: 'about', label: t('settings.tab.about'), icon: <Info size={16} aria-hidden /> },
 ];
 
-/** 设置：#/settings/<分区>，桌面左侧分区导航，手机顶部横向分段。 */
+/** 设置：#/settings/<分区>，未指定分区时显示个人主页。 */
 export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () => void }) {
   const admin = isAdmin();
   const tabs = TABS.filter((x) => !x.admin || admin);
   const want = route.parts[1] as Tab | undefined;
-  const tab: Tab = tabs.some((x) => x.key === want) ? want! : 'account';
+  const tab = tabs.find((x) => x.key === want)?.key;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.closest('.single-page')?.scrollTo({ top: 0 });
   }, [tab]);
+  if (!tab) return <ProfileHome />;
   return (
     <div className="single-page settings-page">
       <div className="page-wrap page-wide" ref={ref}>
-        <PaneHeader title={t('settings.title')} />
+        <PaneHeader title={<a className="profile-back" href="#/settings"><ChevronLeft size={22} aria-hidden />{t('profile.me')}</a>} />
         <div className="settings-layout">
           <nav className="settings-nav" aria-label={t('settings.navLabel')}>
             {tabs.map((x) => (
@@ -131,6 +135,7 @@ export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () =
             ))}
           </nav>
           <div className="settings-body">
+            {(tab === 'archived' || tab === 'trash') && <RecoverySection key={tab} status={tab} />}
             {tab === 'account' && <AccountSection onLogout={onLogout} />}
             {tab === 'appearance' && <AppearanceSection />}
             {tab === 'tokens' && <TokensSection />}

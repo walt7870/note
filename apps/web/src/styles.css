@@ -951,7 +951,7 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; background: var(--bg); }
   .sidebar { display: none; }
   .main { margin: 0; border-radius: 0; box-shadow: none; }
-  .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
   .recent-filter button { height: 40px; }
   .in-detail .tabbar { display: none; }
   .tab { position: relative; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: 11px; }
@@ -1128,15 +1128,13 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .section-actions { display: flex; gap: 8px; flex: none; }
 @media (max-width: 1099px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .settings-nav { position: static; flex-direction: row; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); gap: 4px; margin: 0 -4px; padding: 0 4px; }
-  .settings-nav::-webkit-scrollbar { display: none; }
-  .settings-tab { flex: none; border-radius: 0; height: 40px; padding: 0 10px; margin-bottom: -1px; border-bottom: 2px solid transparent; background: none !important; }
-  .settings-tab.is-on { border-bottom-color: var(--accent); }
+  .settings-nav { display: none; }
 }
 @media (max-width: 699px) {
   .section-head { flex-direction: column; gap: 10px; }
   .section-actions .btn { height: 44px; }
-  .settings-tab { height: 44px; }
+  .account-card { flex-wrap: wrap; padding: 12px; gap: 10px; }
+  .account-card .account-main { min-width: min(180px, 70%); }
 }
 
 /* ================= 设置：账号 ================= */
@@ -1340,4 +1338,54 @@ span.storage-warn.storage-danger { color: var(--danger); }
 }
 @media (pointer: coarse) {
   .lang-switch.is-compact button { min-height: 44px; }
+}
+
+/* 个人主页与设置子页 */
+.profile-home .page-wrap { max-width: 970px; }
+.profile-back { display: inline-flex; align-items: center; min-height: 44px; gap: 4px; font-size: var(--fs-l); }
+.profile-back:hover { color: var(--accent-ink); }
+.profile-card, .profile-group { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--panel); }
+.profile-card { display: flex; align-items: center; padding: 12px; background: linear-gradient(110deg, var(--accent-soft), var(--panel) 72%); }
+.profile-user { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: var(--r-m); }
+.profile-user > svg { flex: none; color: var(--text-3); }
+.profile-user .avatar { background: var(--accent); color: var(--on-accent); }
+.profile-name { display: flex; align-items: center; gap: 8px; }
+.profile-name strong, .profile-user .account-mail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.profile-name strong { font-size: var(--fs-l); }
+.profile-name .chip { flex: none; }
+.profile-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 48%; }
+.profile-stats a { display: grid; align-content: center; text-align: center; padding: 4px; color: var(--text-2); font-size: var(--fs-s); border-radius: var(--r-m); }
+.profile-stats strong { font-size: 20px; color: var(--text); font-variant-numeric: tabular-nums; }
+.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 24px; }
+.profile-grid h2 { font-weight: 600; font-size: var(--fs-m); color: var(--text-2); margin: 0 0 8px 4px; }
+.profile-group { padding: 4px 8px; }
+.profile-row { display: flex; align-items: center; min-height: 48px; padding: 6px 10px; gap: 12px; font-size: var(--fs-m); border-radius: var(--r-m); }
+.profile-row > span { flex: 1; }
+.profile-row > svg { color: var(--accent-ink); flex: none; }
+.profile-row > svg:last-child, .profile-row small { color: var(--text-3); }
+.profile-row small, .profile-row select { font-size: var(--fs-s); }
+.profile-row select { width: auto; max-width: 48%; height: 36px; cursor: pointer; color: var(--text-2); background: var(--panel); padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-m); }
+.profile-stats a:hover, .profile-user:hover, a.profile-row:hover { background: var(--hover); }
+.profile-storage { grid-column: 1 / -1; }
+.profile-storage .profile-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; padding: 18px; font-size: var(--fs-m); }
+.profile-storage .storage { margin-top: 10px; min-width: 0; }
+.profile-excerpt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-s); color: var(--text-2); }
+.profile-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; }
+@media (max-width: 799px) {
+  .profile-card { display: block; padding: 8px; }
+  .profile-user { padding: 10px 8px 14px; gap: 10px; }
+  .profile-stats { width: 100%; padding-top: 6px; border-top: 1px solid var(--line); }
+  .profile-grid, .profile-storage .profile-group { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .profile-grid { margin-top: 18px; }
+  .profile-links { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .profile-links .profile-row { grid-column: span 3; font-size: var(--fs-s); }
+  .profile-links .profile-row:nth-child(-n+3) { grid-column: span 2; flex-direction: column; gap: 6px; padding: 12px 0; text-align: center; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .profile-links .profile-row:nth-child(-n+3) svg:first-child { width: 22px; height: 22px; }
+  .profile-links .profile-row:nth-child(-n+3) svg:last-child { display: none; }
+  .profile-links .profile-row:nth-child(-n+3) span { flex: none; }
+  .profile-stats strong { line-height: 1.4; }
+  .profile-stats a { align-content: start; }
+  .profile-storage .profile-group { padding: 14px; }
+  .profile-row { min-height: 50px; padding: 4px 8px; gap: 10px; }
+  .profile-row select { height: 42px; }
 }
