@@ -18,6 +18,7 @@ interface Props {
   note: NoteSummary;
   to: string;
   active?: boolean;
+  action?: React.ReactNode;
   selectable?: boolean;
   selected?: boolean;
   /** 已有选中项时为 true：触屏上显示勾选框，点按切换选中而不是打开。 */
@@ -56,7 +57,7 @@ function swallowNextClick() {
   timer = window.setTimeout(done, 10000);
 }
 
-export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp, time = note.updated_at }: Props) {
+export function NoteRow({ note, to, active, selectable, selected, selectMode, onSelect, showSnippet, hideApp, action, time = note.updated_at }: Props) {
   const app = note.source_app && note.source_app !== 'manual' && !hideApp ? APP_LABELS[note.source_app] : null;
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
 
@@ -136,6 +137,7 @@ export function NoteRow({ note, to, active, selectable, selected, selectMode, on
           </span>
         </span>
       </a>
+      {action}
     </li>
   );
 }

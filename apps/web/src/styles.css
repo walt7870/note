@@ -346,6 +346,18 @@ select.input { appearance: none; padding-right: 28px; background-image: linear-g
 .fchip.is-on { background: var(--text); border-color: var(--text); color: var(--bg); }
 .fchip.is-on .n { color: inherit; opacity: .75; }
 
+/* 收件箱 */
+.inbox-filters { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.inbox-filters select { flex: 1; min-width: 0; }
+.inbox-filters .segmented { flex: none; }
+@media (max-width: 399px) {
+  .pane-head:has(+ .inbox-filters) .pane-head-main { display: block; }
+  .pane-head:has(+ .inbox-filters) .pane-sub { font-size: var(--fs-xs); }
+}
+.inbox-move { flex: none; align-self: center; display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 44px; min-height: 44px; margin-right: 6px; font-size: var(--fs-xs); color: var(--accent-ink); border-radius: var(--r-m); }
+.inbox-move:hover { background: var(--accent-soft); }
+.note-row:has(.inbox-move) .row-main { padding-right: 6px; }
+
 /* 批量操作 */
 .batch-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px 4px 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-s); }
 .batch-bar.is-on { background: var(--selected); }
@@ -686,6 +698,8 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .dialog-message { color: var(--text-2); line-height: 1.6; margin-bottom: 8px; }
 .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; flex-wrap: wrap; }
 .location-picker { display: flex; flex-direction: column; }
+.location-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.location-actions .text-link { padding: 0 4px; gap: 4px; }
 
 .toast-region { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; z-index: 60; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 6px 6px 14px; border-radius: var(--r-l); background: var(--text); color: var(--bg); box-shadow: var(--shadow-pop); font-size: var(--fs-m); pointer-events: auto; animation: pop 160ms var(--ease); }

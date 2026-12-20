@@ -1156,6 +1156,10 @@ const zh = {
   'list.selectNote': '选择一条笔记查看',
 
   // 收件箱
+  'inbox.latest': '最新',
+  'inbox.group': '按来源',
+  'inbox.moveOne': '将「{title}」归入知识库',
+  'inbox.allClips': '查看全部收藏',
   'inbox.title': '收件箱',
   'inbox.sub.count': '{n} 条待整理',
   'inbox.sub.empty': '没有待整理的内容',
@@ -1203,8 +1207,8 @@ const zh = {
   'inbox.trashDialog.title': '把 {count} 条移到回收站？',
   'inbox.trashDialog.confirm': '移到回收站',
   'inbox.trashDialog.message': '移到回收站后不再出现在收件箱和搜索结果中。',
-  'inbox.detail.title': '选择一条内容',
-  'inbox.detail.desc': '查看、编辑，或归入知识库。',
+  'inbox.detail.title': '这里是还没分类的笔记',
+  'inbox.detail.desc': '点「归入」整理单条，或多选后批量整理。已归入的收藏可在「最近」里找到。',
 
   // 速记
   'memo.title': '速记',

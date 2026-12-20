@@ -235,7 +235,7 @@
   }
 
   /** 截取当前标签页的可见区域，存为附件笔记。 */
-  async function clipScreenshot(tabId, remark) {
+  async function clipScreenshot(tabId, remark, form = {}) {
     const tab = await chrome.tabs.get(tabId);
     const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
     const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
@@ -246,7 +246,10 @@
         kind: 'clip',
         title,
         body_md: (remark && remark.trim() ? remark.trim() + '\n\n' : '') + t('note.shotUploading'),
-        status: 'inbox',
+        status: form.space_id ? 'filed' : 'inbox',
+        space_id: form.space_id || undefined,
+        parent_id: form.parent_id || undefined,
+        tags: form.tags || [],
         source: http ? { app: NC.detectApp(tab.url), url: tab.url, device: DEVICE, meta: { title: (tab.title || '').slice(0, 500) } } : { app: 'manual', device: DEVICE },
       },
     });

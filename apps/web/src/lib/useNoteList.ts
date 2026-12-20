@@ -60,7 +60,8 @@ export function useNoteList(query: ListQuery | null) {
       if (!list) return list;
       if (query?.sort === 'recent') {
         const rest = list.filter((x) => x.id !== n.id);
-        if (n.status === 'trash' || (query.kind && !query.kind.split(',').includes(n.kind))) return rest;
+        if (n.status === 'trash' || (query.status && n.status !== query.status) ||
+            (query.app && query.app !== n.source_app) || (query.kind && !query.kind.split(',').includes(n.kind))) return rest;
         // 深链接可能打开较早、尚未翻到的笔记。编辑后应立即进入首屏。
         const at = n.recent_at ?? n.updated_at;
         const index = rest.findIndex((x) => {
@@ -73,7 +74,7 @@ export function useNoteList(query: ListQuery | null) {
       }
       return list.map((x) => (x.id === n.id ? { ...x, ...n, snippet: x.snippet, excerpt: x.excerpt } : x));
     });
-  }), [query?.sort, query?.kind, next]);
+  }), [query?.sort, query?.kind, query?.status, query?.app, next]);
 
   const loadMore = async () => {
     if (!query || !next || loadingMore) return;

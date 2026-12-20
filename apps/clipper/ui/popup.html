@@ -39,16 +39,30 @@
         <span class="label" data-i18n="popup.selection"></span>
         <blockquote id="selection-text"></blockquote>
       </div>
-      <div class="row2">
-        <div class="field">
-          <label for="space" data-i18n="popup.field.space"></label>
-          <select id="space"><option value="" data-i18n="popup.inbox"></option></select>
+      <fieldset id="destination">
+        <legend data-i18n="popup.field.space"></legend>
+        <div class="destination-modes">
+          <label><input type="radio" name="destination" id="to-inbox" checked><span data-i18n="popup.later"></span></label>
+          <label><input type="radio" name="destination" id="to-space"><span data-i18n="popup.spaces"></span></label>
+          <button class="link-btn" id="new-space" type="button" data-i18n="popup.newSpace"></button>
         </div>
-        <div class="field" id="folder-field" hidden>
-          <label for="folder" data-i18n="popup.field.folder"></label>
-          <select id="folder"><option value="" data-i18n="popup.rootFolder"></option></select>
+        <div id="space-fields" hidden>
+          <select id="space" data-i18n-attr="aria-label:popup.spaces"></select>
+          <div id="folder-field" hidden>
+            <select id="folder" data-i18n-attr="aria-label:popup.field.folder"></select>
+            <button class="link-btn" id="new-folder" type="button" data-i18n="popup.newFolder"></button>
+          </div>
         </div>
-      </div>
+        <div id="create-location" hidden>
+          <input type="text" id="location-name" maxlength="100" autocomplete="off">
+          <button type="button" class="btn btn-primary btn-small" id="create" data-i18n="popup.create"></button>
+          <button type="button" class="btn btn-small" id="cancel-create" data-i18n="popup.cancel"></button>
+        </div>
+        <div class="small muted" id="destination-hint" role="status"></div>
+        <div id="destination-error" class="field-error" role="alert" hidden>
+          <span></span> <button class="link-btn" type="button" id="retry-location" data-i18n="popup.retry"></button>
+        </div>
+      </fieldset>
       <div class="field">
         <label for="tags" data-i18n="popup.field.tags"></label>
         <input type="text" id="tags" data-i18n-attr="placeholder:popup.tagsPlaceholder">
@@ -67,6 +81,11 @@
       </div>
       <div id="clip-result" class="notice" role="status" aria-live="polite" hidden></div>
     </form>
+    <nav id="shortcuts" hidden>
+      <a id="open-recent" target="_blank" rel="noopener" data-i18n="popup.recent"></a>
+      <a id="open-inbox" target="_blank" rel="noopener" data-i18n="popup.inbox"></a>
+      <a id="open-spaces" target="_blank" rel="noopener" data-i18n="popup.allSpaces"></a>
+    </nav>
   </main>
 
   <main id="panel-sync" role="tabpanel" aria-labelledby="tab-sync" class="pad" hidden>

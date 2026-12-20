@@ -120,6 +120,15 @@ function err(e) {
   return { ok: false, error: e instanceof ApiError || (e && e.message) ? e.message : String(e), code: e && e.code };
 }
 
+// 只记录弹窗里真正新建成功的位置。重复收藏不会移动已有笔记，也不改偏好。
+async function rememberDestination(result, form = {}) {
+  if (result.created) {
+    const lastDestination = form.space_id ? { space_id: form.space_id, parent_id: form.parent_id || null } : null;
+    await patchSettings({ lastDestination }).catch(() => {});
+  }
+  return result;
+}
+
 // 扩展自己页面（弹窗、设置页）可用的操作
 const PAGE_HANDLERS = {
   async 'settings.get'() {
@@ -135,6 +144,10 @@ const PAGE_HANDLERS = {
       patch.serverUrl = u;
     }
     if (typeof m.token === 'string' && m.token.trim()) patch.token = m.token.trim();
+    const current = await getSettings();
+    if ((patch.serverUrl && patch.serverUrl !== current.serverUrl) || (patch.token && patch.token !== current.token)) {
+      patch.lastDestination = null;
+    }
     await patchSettings(patch);
     return { ok: true };
   },
@@ -159,6 +172,16 @@ const PAGE_HANDLERS = {
     const { data } = await api('/spaces');
     return { ok: true, spaces: data };
   },
+  async 'spaces.create'(m) {
+    const { data } = await api('/spaces', { json: { name: m.name } });
+    return { ok: true, space: data };
+  },
+  async 'folders.create'(m) {
+    const { data } = await api('/notes', { json: {
+      kind: 'folder', title: m.name, status: 'filed', space_id: m.space_id, parent_id: m.parent_id,
+    } });
+    return { ok: true, folder: { id: data.id, title: data.title } };
+  },
   async 'spaces.tree'(m) {
     const { data } = await api(`/spaces/${encodeURIComponent(m.id)}/tree`);
     return { ok: true, tree: data };
@@ -167,10 +190,10 @@ const PAGE_HANDLERS = {
     return { ok: true, info: await Clip.inspect(m.tabId) };
   },
   async 'clip.page'(m) {
-    return Clip.clipPage(m.tabId, m.form || {});
+    return rememberDestination(await Clip.clipPage(m.tabId, m.form), m.form);
   },
   async 'clip.screenshot'(m) {
-    return Clip.clipScreenshot(m.tabId, m.remark);
+    return rememberDestination(await Clip.clipScreenshot(m.tabId, m.remark, m.form), m.form);
   },
   async 'sync.run'(m) {
     // 不等同步结束：结果写进 lastSync，界面监听存储变化

@@ -25,33 +25,189 @@ function showResult(kind, text, link) {
     box.append(' ');
     box.append(el('a', { href: link, target: '_blank', rel: 'noopener', text: t('popup.openNote') }));
   }
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 function parseTags(s) {
   return Array.from(new Set(String(s || '').split(/[\s,，、]+/).map((t) => t.replace(/^#/, '').trim()).filter(Boolean)));
 }
 
-async function loadSpaces() {
-  const r = await send('spaces.list');
-  if (!r.ok) return; // 读不到知识库时只能存进收件箱，不阻塞收藏
-  for (const sp of r.spaces) $('space').append(el('option', { value: sp.id, text: sp.name }));
+let loading = false;
+let saving = false;
+let creating = '';
+let missingFolder = false;
+let retryLoad = null;
+let loadError = '';
+const space = $('space');
+const folder = $('folder');
+
+function destinationError(message = '', retry) {
+  if (!creating) {
+    loadError = message;
+    retryLoad = retry;
+  }
+  $('destination-error').hidden = !message;
+  $('destination-error').querySelector('span').textContent = message;
+  $('retry-location').hidden = !retry;
+  $('retry-location').onclick = retry || null;
 }
 
-async function loadFolders(spaceId) {
-  const sel = $('folder');
-  sel.replaceChildren(el('option', { value: '', text: t('popup.rootFolder') }));
-  $('folder-field').hidden = !spaceId;
-  if (!spaceId) return;
-  const r = await send('spaces.tree', { id: spaceId });
-  if (!r.ok) return;
-  const walk = (nodes, depth) => {
+function renderDestination() {
+  const filing = $('to-space').checked;
+  $('space-fields').hidden = !filing;
+  $('folder-field').hidden = !space.value;
+  $('destination').disabled = loading || saving;
+  $('create-location').hidden = !creating;
+  space.disabled = folder.disabled = !!creating;
+  $('new-space').hidden = !!creating;
+  $('new-folder').hidden = !!creating || missingFolder;
+  $('save').disabled = $('shot').disabled = loading || saving || !!creating ||
+    (filing && (!space.value || missingFolder));
+  $('destination-hint').textContent = loading ? t('popup.loadingLocation')
+    : !creating && !filing ? t('popup.laterHint') : '';
+}
+
+async function loadSpaces() {
+  loading = true;
+  destinationError();
+  renderDestination();
+  const r = await send('spaces.list');
+  loading = false;
+  space.replaceChildren(new Option(t('popup.chooseSpace'), ''));
+  if (!r.ok) {
+    if (settings.lastDestination) $('to-space').checked = true;
+    destinationError(r.error, loadSpaces);
+    return renderDestination();
+  }
+  for (const sp of r.spaces) space.add(new Option(sp.name, sp.id));
+  const last = settings.lastDestination;
+  if (last && r.spaces.some((s) => s.id === last.space_id)) {
+    space.value = last.space_id;
+    $('to-space').checked = true;
+    return loadFolders(last.parent_id);
+  }
+  if (last) {
+    $('to-space').checked = true;
+    destinationError(t('popup.gone'));
+  }
+  renderDestination();
+}
+
+async function loadFolders(previous = null) {
+  destinationError();
+  folder.replaceChildren(new Option(t('popup.rootFolder'), ''));
+  missingFolder = false;
+  if (!space.value) return renderDestination();
+  loading = true;
+  renderDestination();
+  const r = await send('spaces.tree', { id: space.value });
+  loading = false;
+  if (!r.ok) {
+    missingFolder = true;
+    destinationError(r.error, () => loadFolders(previous));
+    return renderDestination();
+  }
+  const walk = (nodes, prefix) => {
     for (const n of nodes) {
-      if (n.kind !== 'folder') continue;
-      sel.append(el('option', { value: n.id, text: `${'　'.repeat(depth)}${n.title}` }));
-      walk(n.children || [], depth + 1);
+      const path = prefix + n.title;
+      if (n.kind === 'folder') folder.add(new Option(path, n.id));
+      if (n.children) walk(n.children, path + ' / ');
     }
   };
-  walk(r.tree, 0);
+  walk(r.tree, '');
+  if (previous) {
+    folder.value = previous;
+    if (!folder.value) {
+      missingFolder = true;
+      destinationError(t('popup.gone'));
+    }
+  }
+  renderDestination();
+}
+
+function editLocation(kind) {
+  creating = kind;
+  if (kind) destinationError();
+  else destinationError(loadError, retryLoad);
+  renderDestination();
+  if (kind) {
+    const field = $('location-name');
+    field.value = '';
+    field.placeholder = t(kind === 'space' ? 'popup.spaceName' : 'popup.folderName');
+    field.setAttribute('aria-label', field.placeholder);
+    field.focus();
+  }
+}
+
+async function createLocation() {
+  if (loading || !creating) return;
+  const name = $('location-name').value.trim();
+  if (!name) return $('location-name').focus();
+  const isSpace = creating === 'space';
+  loading = true;
+  renderDestination();
+  const r = isSpace ? await send('spaces.create', { name })
+    : await send('folders.create', { name, space_id: space.value, parent_id: folder.value || null });
+  loading = false;
+  if (!r.ok) {
+    destinationError(r.error);
+    renderDestination();
+    return $('location-name').focus();
+  }
+  if (isSpace) {
+    space.add(new Option(r.space.name, r.space.id, false, true));
+    $('to-space').checked = true;
+    folder.replaceChildren(new Option(t('popup.rootFolder'), ''));
+  } else {
+    const prefix = folder.value ? folder.selectedOptions[0].text + ' / ' : '';
+    folder.add(new Option(prefix + r.folder.title, r.folder.id, false, true));
+  }
+  missingFolder = false;
+  creating = '';
+  destinationError();
+  renderDestination();
+  $('save').focus();
+}
+
+function destination() {
+  const filing = $('to-space').checked;
+  return {
+    space_id: filing ? space.value : undefined,
+    parent_id: filing && folder.value ? folder.value : undefined,
+    tags: parseTags($('tags').value).slice(0, 50),
+  };
+}
+
+function destinationLabel() {
+  if (!$('to-space').checked) return t('popup.inbox');
+  return space.selectedOptions[0].text + (folder.value ? ' / ' + folder.selectedOptions[0].text : '');
+}
+
+function initDestination() {
+  for (const id of ['to-space', 'to-inbox']) {
+    $(id).onchange = () => {
+      if (creating) editLocation('');
+      $('destination-error').hidden = !$('to-space').checked || !loadError;
+      renderDestination();
+    };
+  }
+  space.onchange = () => loadFolders();
+  folder.onchange = () => {
+    missingFolder = false;
+    destinationError();
+    renderDestination();
+  };
+  $('new-space').onclick = () => editLocation('space');
+  $('new-folder').onclick = () => editLocation('folder');
+  $('cancel-create').onclick = () => editLocation('');
+  $('create').onclick = createLocation;
+  $('location-name').onkeydown = (e) => {
+    if (e.isComposing || !['Enter', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === 'Enter') createLocation();
+    else editLocation('');
+  };
+  loadSpaces();
 }
 
 async function initClip() {
@@ -82,32 +238,31 @@ async function initClip() {
   }
   if (info.warning) showResult('warn', info.warning);
   $('title').focus();
-  loadSpaces();
+  initDestination();
 }
 
 async function onSave(e) {
   e.preventDefault();
   const btn = $('save');
-  btn.disabled = true;
-  $('shot').disabled = true;
+  if (btn.disabled) return;
+  saving = true;
+  renderDestination();
   btn.textContent = t($('save-images').checked ? 'popup.savingImages' : 'popup.saving');
   $('clip-result').hidden = true;
   const form = {
     title: $('title').value.trim(),
     remark: $('remark').value,
-    tags: parseTags($('tags').value),
-    space_id: $('space').value || undefined,
-    parent_id: $('folder').value || undefined,
+    ...destination(),
     save_body: $('save-body').checked,
     save_images: $('save-images').checked,
     selection: info.selection || '',
   };
   const r = await send('clip.page', { tabId, form });
-  btn.disabled = false;
-  $('shot').disabled = false;
+  saving = false;
+  renderDestination();
   btn.textContent = t('popup.save');
   if (!r.ok) return showResult('error', t('popup.saveFailed', { error: String(r.error || '').replace(/[。.]$/, '') }));
-  let text = t(r.created ? 'popup.saved' : 'popup.duplicate');
+  let text = r.created ? t('popup.saved', { where: destinationLabel() }) : t('popup.duplicate');
   if (r.images && (r.images.saved || r.images.failed)) {
     const parts = [t('popup.img.saved', { count: r.images.saved })];
     if (r.images.failed) parts.push(t('popup.img.failed', { count: r.images.failed }));
@@ -119,13 +274,17 @@ async function onSave(e) {
 
 async function onShot() {
   const btn = $('shot');
-  btn.disabled = true;
+  if (btn.disabled) return;
+  saving = true;
+  renderDestination();
+  $('clip-result').hidden = true;
   btn.textContent = t('popup.shooting');
-  const r = await send('clip.screenshot', { tabId, remark: $('remark').value });
-  btn.disabled = false;
+  const r = await send('clip.screenshot', { tabId, remark: $('remark').value, form: destination() });
+  saving = false;
+  renderDestination();
   btn.textContent = t('popup.shot');
   if (!r.ok) return showResult('error', t('popup.shotFailed', { error: r.error }));
-  showResult('ok', t('popup.shotSaved'), r.note_url);
+  showResult('ok', t('popup.shotSaved', { where: destinationLabel() }), r.note_url);
 }
 
 // ---------- 站点同步 ----------
@@ -184,7 +343,7 @@ async function init() {
   $('tab-sync').addEventListener('click', () => selectTab('sync'));
   $('clip-form').addEventListener('submit', onSave);
   $('shot').addEventListener('click', onShot);
-  $('space').addEventListener('change', () => loadFolders($('space').value));
+
 
   const q = new URLSearchParams(location.search);
   if (q.get('tabId')) tabId = Number(q.get('tabId'));
@@ -199,6 +358,10 @@ async function init() {
     document.querySelector('.tabs').hidden = true;
     return;
   }
+  for (const page of ['recent', 'inbox', 'spaces']) {
+    $('open-' + page).href = settings.serverUrl + '#/' + (page === 'recent' ? 'recent?view=clips' : page);
+  }
+  $('shortcuts').hidden = false;
   selectTab(q.get('panel') === 'sync' ? 'sync' : 'clip');
   initClip();
 }

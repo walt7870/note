@@ -1175,6 +1175,10 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
   'list.selectItem': 'Select "{title}"',
   'list.selectNote': 'Select a note to view it',
 
+  'inbox.latest': 'Newest',
+  'inbox.group': 'Grouped',
+  'inbox.moveOne': 'Move {title} to a space',
+  'inbox.allClips': 'View all clips',
   'inbox.title': 'Inbox',
   'inbox.sub.count': '{n} to organize',
   'inbox.sub.empty': 'Nothing to organize',
@@ -1230,7 +1234,7 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
   'inbox.trashDialog.confirm': 'Move to Trash',
   'inbox.trashDialog.message': 'Items in Trash no longer appear in your inbox or search results.',
   'inbox.detail.title': 'Select an item',
-  'inbox.detail.desc': 'View it, edit it, or move it to a space.',
+  'inbox.detail.desc': 'Move a note to a space or select several at once. Find saved clips in Recent, including those already filed.',
 
   'memo.title': 'Quick note',
   'memo.sub': 'Jot it down now. It goes to your inbox so you can organize it later.',

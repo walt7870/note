@@ -41,7 +41,7 @@ export function Dialog({ open, title, onClose, children, footer, wide, required 
           <header className="dialog-head">
             <h2 id={titleId}>{title}</h2>
             {!required && (
-              <button className="icon-btn icon-btn-sm" aria-label={t('common.close')} onClick={onClose}>
+              <button type="button" className="icon-btn icon-btn-sm" aria-label={t('common.close')} onClick={onClose}>
                 <X size={17} />
               </button>
             )}
@@ -127,10 +127,10 @@ export function PromptDialog({ open, title, label, initial = '', confirmLabel, p
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button className="btn btn-primary" disabled={busy} onClick={submit}>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>
             {busy ? t('shell.dialog.working') : confirmLabel}
           </button>
         </>
@@ -146,7 +146,10 @@ export function PromptDialog({ open, title, label, initial = '', confirmLabel, p
           placeholder={placeholder}
           maxLength={120}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit();
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
           }}
         />
       </label>

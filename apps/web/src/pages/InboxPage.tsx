@@ -33,13 +33,16 @@ async function patchWithRetry(n: NoteSummary, build: (cur: { version: number; ta
 }
 
 export function InboxPage({ route }: { route: Route }) {
-  const app = route.query.get('app') ?? '';
+  const app = APP_ORDER.find((k) => k === route.query.get('app'));
+  const grouped = route.query.get('view') === 'source';
+  const suffix = app ? `?app=${app}` : grouped ? '?view=source' : '';
+  const base = '/inbox' + suffix;
+  const back = () => navigate(base);
   const openId = route.parts[1];
   const toast = useToast();
   const { spaces } = useData();
-  const all = useNoteList({ status: 'inbox' });
-  const filtered = useNoteList(app ? { status: 'inbox', app } : null);
-  const list = app ? filtered : all;
+  const list = useNoteList({ status: 'inbox', kind: 'memo,doc,clip', sort: 'recent', app });
+  const [quickMove, setQuickMove] = useState<NoteSummary | null>(null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batch, setBatch] = useState<null | 'move' | 'tags' | 'trash'>(null);
@@ -48,7 +51,10 @@ export function InboxPage({ route }: { route: Route }) {
   const [batchTags, setBatchTags] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
 
-  useEffect(() => setSelected(new Set()), [app]);
+  useEffect(() => {
+    setSelected(new Set());
+    setSelecting(false);
+  }, [app]);
   const selectMode = selecting || selected.size > 0;
   const exitSelect = () => {
     setSelected(new Set());
@@ -60,25 +66,20 @@ export function InboxPage({ route }: { route: Route }) {
     setSelected((s) => new Set([...s].filter((id) => list.items!.some((n) => n.id === id))));
   }, [list.items]);
 
-  const counts = useMemo(() => {
-    const m = new Map<App, number>();
-    (all.items ?? []).forEach((n) => n.source_app && m.set(n.source_app, (m.get(n.source_app) ?? 0) + 1));
-    return m;
-  }, [all.items]);
-
   const groups = useMemo(() => {
     const items = list.items ?? [];
-    if (app) return [{ key: app, label: APP_LABELS[app as App] ?? app, items }];
+    if (!grouped || app) return [{ key: 'all', label: '', items }];
     const m = new Map<string, NoteSummary[]>();
     items.forEach((n) => {
       // 服务端新增的来源前端还不认识时归入「网页」，条目不能在分组视图里消失
       const k = !n.source_app ? 'manual' : APP_ORDER.includes(n.source_app as App) ? n.source_app : 'web';
-      m.set(k, [...(m.get(k) ?? []), n]);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(n);
     });
     return APP_ORDER.filter((k) => m.has(k)).map((k) => ({ key: k, label: APP_LABELS[k], items: m.get(k)! }));
-  }, [list.items, app]);
+  }, [list.items, app, grouped]);
 
-  const chosen = (list.items ?? []).filter((n) => selected.has(n.id));
+  const chosen = quickMove ? [quickMove] : (list.items ?? []).filter((n) => selected.has(n.id));
 
   const runBatch = async (action: BatchAction, fn: (n: NoteSummary) => Promise<unknown>) => {
     setBatchError(null);
@@ -96,13 +97,13 @@ export function InboxPage({ route }: { route: Route }) {
     const ok = chosen.length - failed.length;
     if (failed.length) {
       const summary = t(`inbox.batch.partial.${action}` as const, { ok, failed: failed.length });
-      setBatchError([summary, ...failed.slice(0, 3).map((f) => f.text)].join('\n'));
-      setSelected(new Set(failed.map((f) => f.id)));
+      setBatchError(quickMove ? failed[0].text : [summary, ...failed.slice(0, 3).map((f) => f.text)].join('\n'));
+      if (!quickMove) setSelected(new Set(failed.map((f) => f.id)));
       return false;
     }
     setSelected(new Set());
     setSelecting(false);
-    toast({ text: t(`inbox.batch.done.${action}` as const, { count: ok }) });
+    if (action !== 'move') toast({ text: t(`inbox.batch.done.${action}` as const, { count: ok }) });
     return true;
   };
 
@@ -111,6 +112,8 @@ export function InboxPage({ route }: { route: Route }) {
     const ok = await runBatch('move', (n) => api.moveNote(n.id, loc));
     if (ok) {
       setBatch(null);
+      setQuickMove(null);
+      if (chosen.some((n) => n.id === openId)) back();
       toast({ text: t('inbox.movedTo', { name }), action: { label: t('inbox.open'), run: () => navigate(`/space/${loc.space_id}`) } });
     }
   };
@@ -128,13 +131,13 @@ export function InboxPage({ route }: { route: Route }) {
     if (ok) setBatch(null);
   };
 
-  const listTo = (id: string) => `/inbox/${id}${app ? `?app=${app}` : ''}`;
+  const listTo = (id: string) => `/inbox/${id}${suffix}`;
   const allChecked = !!list.items?.length && list.items.every((n) => selected.has(n.id));
 
-  const total = all.items ? `${all.items.length}${all.next ? '+' : ''}` : null;
+  const total = list.items ? `${list.items.length}${list.next ? '+' : ''}` : null;
   const listPane = (
     <>
-      <PaneHeader title={t('inbox.title')} sub={total ? (all.items!.length ? t('inbox.sub.count', { n: total }) : t('inbox.sub.empty')) : undefined}>
+      <PaneHeader title={t('inbox.title')} sub={total ? (list.items!.length ? t('inbox.sub.count', { n: total }) : t('inbox.sub.empty')) : undefined}>
         {!!list.items?.length && (
           <button
             className={`icon-btn ${selectMode ? 'is-on' : ''}`}
@@ -151,20 +154,22 @@ export function InboxPage({ route }: { route: Route }) {
           {t('inbox.pasteLink')}
         </a>
       </PaneHeader>
-      {(counts.size > 0 || app) && (
-        <div className="chips" role="tablist" aria-label={t('inbox.filter.aria')}>
-          <a role="tab" aria-selected={!app} className={`fchip ${!app ? 'is-on' : ''}`} href="#/inbox">
-            {t('inbox.filter.all')} {all.items && <span className="n">{total}</span>}
-          </a>
-          {APP_ORDER.filter((k) => counts.has(k) || k === app).map((k) => (
-            <a key={k} role="tab" aria-selected={app === k} className={`fchip ${app === k ? 'is-on' : ''}`} href={`#/inbox?app=${k}`}>
-              {APP_LABELS[k]} <span className="n">{counts.get(k) ?? 0}</span>
-            </a>
-          ))}
-        </div>
-      )}
-      {list.items && list.items.length > 0 && (
-        <div className={`batch-bar ${selectMode ? 'is-on' : ''}`}>
+      <div className="inbox-filters">
+        <select className="input input-sm" aria-label={t('inbox.filter.aria')} value={app || ''}
+          onChange={(e) => navigate(e.target.value ? `/inbox?app=${e.target.value}` : '/inbox')}>
+          <option value="">{t('search.allSources')}</option>
+          {APP_ORDER.map((k) => <option key={k} value={k}>{APP_LABELS[k]}</option>)}
+        </select>
+        {!app && (
+          <div className="segmented">
+            <button className={!grouped ? 'is-on' : ''} aria-pressed={!grouped} onClick={() => navigate('/inbox')}>{t('inbox.latest')}</button>
+            <button className={grouped ? 'is-on' : ''} aria-pressed={grouped} onClick={() => navigate('/inbox?view=source')}>{t('inbox.group')}</button>
+          </div>
+        )}
+        {app && <a className="text-link" href="#/inbox">{t('inbox.filter.all')}</a>}
+      </div>
+      {selectMode && !!list.items?.length && (
+        <div className="batch-bar is-on">
           <label className="row-check" title={t('inbox.selectAll')}>
             <input
               type="checkbox"
@@ -177,7 +182,7 @@ export function InboxPage({ route }: { route: Route }) {
             />
           </label>
           {selected.size === 0 ? (
-            <span className="batch-hint">{selectMode ? t('inbox.batch.hintSelecting') : t('inbox.batch.hint')}</span>
+            <span className="batch-hint">{t('inbox.batch.hintSelecting')}</span>
           ) : (
             <>
               <span className="batch-count num">{t('inbox.batch.selected', { count: selected.size })}</span>
@@ -186,7 +191,7 @@ export function InboxPage({ route }: { route: Route }) {
                   <FolderInput size={15} aria-hidden />
                   {t('inbox.batch.move')}
                 </button>
-                <button className="btn btn-small" disabled={!!busy} onClick={() => setBatch('tags')}>
+                <button className="btn btn-small" disabled={!!busy} aria-label={t('inbox.batch.tags')} onClick={() => setBatch('tags')}>
                   <Tags size={15} aria-hidden />
                   <span className="hide-xs">{t('inbox.batch.tags')}</span>
                 </button>
@@ -200,11 +205,9 @@ export function InboxPage({ route }: { route: Route }) {
               </div>
             </>
           )}
-          {selectMode && (
-            <button className="icon-btn icon-btn-sm batch-exit" onClick={exitSelect} aria-label={t('inbox.select.exit')} title={t('inbox.select.exit')}>
-              <X size={16} />
-            </button>
-          )}
+          <button className="icon-btn icon-btn-sm batch-exit" onClick={exitSelect} aria-label={t('inbox.select.exit')} title={t('inbox.select.exit')}>
+            <X size={16} />
+          </button>
         </div>
       )}
       {busy && (
@@ -222,7 +225,7 @@ export function InboxPage({ route }: { route: Route }) {
           </button>
         </div>
       )}
-      <div className="list-scroll">
+      <div className="list-scroll" key={base}>
         {!list.items || list.items.length === 0 ? (
           <ListState
             error={list.error}
@@ -230,7 +233,7 @@ export function InboxPage({ route }: { route: Route }) {
             loading={!list.items && !list.error}
             empty={
               app ? (
-                <EmptyState icon={<Inbox size={26} />} title={t('inbox.empty.appTitle', { app: APP_LABELS[app as App] ?? app })} desc={t('inbox.empty.appDesc')}>
+                <EmptyState icon={<Inbox size={26} />} title={t('inbox.empty.appTitle', { app: APP_LABELS[app] })} desc={t('inbox.empty.appDesc')}>
                   <a className="btn" href="#/inbox">
                     {t('inbox.empty.allSources')}
                   </a>
@@ -241,6 +244,7 @@ export function InboxPage({ route }: { route: Route }) {
                     <ClipboardPaste size={17} aria-hidden />
                     {t('inbox.pasteLink')}
                   </a>
+                  <a className="text-link" href="#/recent?view=clips">{t('inbox.allClips')}</a>
                   <a className="text-link" href="#/memo">
                     {t('inbox.empty.writeMemo')}
                   </a>
@@ -251,7 +255,7 @@ export function InboxPage({ route }: { route: Route }) {
         ) : (
           groups.map((g) => (
             <div key={g.key} className="group">
-              {!app && (
+              {grouped && !app && (
                 <h2 className="group-h">
                   {g.label}
                   <span className="num">{g.items.length}</span>
@@ -265,7 +269,20 @@ export function InboxPage({ route }: { route: Route }) {
                     to={listTo(n.id)}
                     active={n.id === openId}
                     selectable
-                    hideApp
+                    hideApp={grouped || !!app}
+                    time={n.recent_at}
+                    action={!selectMode && (
+                      <button className="inbox-move" disabled={!!busy} title={t('inbox.batch.move')}
+                        aria-label={t('inbox.moveOne', { title: n.title || t('list.untitled') })}
+                        onClick={() => {
+                          setQuickMove(n);
+                          setBatchError(null);
+                          setBatch('move');
+                        }}>
+                        <FolderInput size={16} aria-hidden />
+                        {t('inbox.batch.move')}
+                      </button>
+                    )}
                     selectMode={selectMode}
                     selected={selected.has(n.id)}
                     onSelect={(v) =>
@@ -282,7 +299,8 @@ export function InboxPage({ route }: { route: Route }) {
             </div>
           ))
         )}
-        {list.next && (
+        {list.next && list.error && <ListState error={list.error} onRetry={list.loadMore} />}
+        {list.next && !list.error && (
           <button className="btn load-more" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
             {list.loadingMore ? t('common.loading') : t('list.loadMore')}
           </button>
@@ -298,6 +316,7 @@ export function InboxPage({ route }: { route: Route }) {
         error={batchError}
         onClose={() => {
           setBatch(null);
+          setQuickMove(null);
           setBatchError(null);
         }}
         onSubmit={(loc) => void doMove(loc)}
@@ -349,8 +368,12 @@ export function InboxPage({ route }: { route: Route }) {
     <Split
       hasDetail={!!openId}
       list={listPane}
-      empty={<EmptyState compact icon={<Inbox size={24} />} title={t('inbox.detail.title')} desc={t('inbox.detail.desc')} />}
-      detail={openId && <NoteView id={openId} onBack={() => navigate(app ? `/inbox?app=${app}` : '/inbox')} backLabel={t('inbox.title')} />}
+      empty={
+        <EmptyState compact icon={<Inbox size={24} />} title={t('inbox.detail.title')} desc={t('inbox.detail.desc')}>
+          <a className="text-link" href="#/recent?view=clips">{t('inbox.allClips')}</a>
+        </EmptyState>
+      }
+      detail={openId && <NoteView id={openId} onBack={back} backLabel={t('inbox.title')} />}
     />
   );
 }

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../api/client';
 import type { TreeNode } from '../api/types';
-import { useData } from '../lib/data';
+import { refreshSpaces, useData } from '../lib/data';
+import { PromptDialog } from './Dialog';
+import { Plus } from 'lucide-react';
 import { t } from '../i18n';
 
 export interface Location {
@@ -29,10 +31,37 @@ interface Props {
 /** 选择知识库与目录：两个下拉框，手机和桌面都好操作。 */
 export function LocationPicker({ value, onChange, excludeId, allowNone, noneLabel = t('space.picker.none') }: Props) {
   const { spaces } = useData();
+  const [creating, setCreating] = useState<'space' | 'folder' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const create = async (name: string) => {
+    if (busy || !creating) return;
+    setBusy(true);
+    setCreateError(null);
+    try {
+      if (creating === 'space') {
+        const space = await api.createSpace({ name });
+        await refreshSpaces();
+        onChange({ space_id: space.id, parent_id: null });
+      } else if (value.space_id) {
+        const { data } = await api.createNote({ kind: 'folder', ...value, title: name, status: 'filed' });
+        setRevision((v) => v + 1);
+        onChange({ ...value, parent_id: data.id });
+      }
+      setCreating(null);
+    } catch (e) {
+      setCreateError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const folderLabel = value.parent_id ? t('space.newSubfolder') : t('space.newFolder');
   const [folders, setFolders] = useState<{ id: string; title: string; depth: number }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!value.space_id) {
+      setError(null);
       setFolders([]);
       return;
     }
@@ -46,7 +75,7 @@ export function LocationPicker({ value, onChange, excludeId, allowNone, noneLabe
     return () => {
       alive = false;
     };
-  }, [value.space_id, excludeId]);
+  }, [value.space_id, excludeId, revision]);
   return (
     <div className="location-picker">
       <label className="field">
@@ -84,7 +113,31 @@ export function LocationPicker({ value, onChange, excludeId, allowNone, noneLabe
         </label>
       )}
       {error && <p className="field-error">{t('space.picker.loadFailed', { error })}</p>}
-      {spaces && spaces.length === 0 && <p className="field-hint">{t('space.picker.noSpaces')}</p>}
+      <div className="location-actions">
+        <button type="button" className="text-link" onClick={() => setCreating('space')}>
+          <Plus size={15} aria-hidden />{t('space.new')}
+        </button>
+        {value.space_id && folders && (
+          <button type="button" className="text-link" onClick={() => setCreating('folder')}>
+            <Plus size={15} aria-hidden />{folderLabel}
+          </button>
+        )}
+        {error && <button type="button" className="text-link" onClick={() => setRevision((v) => v + 1)}>{t('common.retry')}</button>}
+      </div>
+      <PromptDialog
+        open={!!creating}
+        title={creating === 'space' ? t('space.new') : folderLabel}
+        label={creating === 'space' ? t('space.nameLabel') : t('space.folderName')}
+        confirmLabel={t('space.create.confirm')}
+        busy={busy}
+        error={createError}
+        onClose={() => {
+          if (busy || !creating) return;
+          setCreating(null);
+          setCreateError(null);
+        }}
+        onSubmit={create}
+      />
     </div>
   );
 }

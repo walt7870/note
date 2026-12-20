@@ -26,10 +26,11 @@ export function MoveDialog({ open, title, initial, excludeId, confirmLabel = t('
     <Dialog
       open={open}
       title={title}
+      required={busy}
       onClose={onClose}
       footer={
         <>
-          <button className="btn" onClick={onClose}>
+          <button className="btn" disabled={busy} onClick={onClose}>
             {t('common.cancel')}
           </button>
           <button className="btn btn-primary" disabled={busy || !loc.space_id} onClick={() => onSubmit(loc)}>

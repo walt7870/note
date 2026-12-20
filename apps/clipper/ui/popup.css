@@ -10,8 +10,21 @@ body { width: 380px; min-height: 200px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .url { margin: -6px 0 10px; }
 blockquote { margin: 0; padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--panel); font-size: 13px; color: var(--text-2); max-height: 84px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.row2 .field:only-child { grid-column: span 2; }
+#destination { border: 0; margin: 0 0 10px; padding: 0; min-width: 0; }
+#destination legend { padding: 0; color: var(--text-2); font-size: 12px; }
+.destination-modes, #folder-field, #create-location { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.destination-modes label { position: relative; flex: 1; cursor: pointer; }
+.destination-modes input { position: absolute; opacity: 0; }
+.destination-modes span { display: block; padding: 5px; text-align: center; border-radius: 6px; border: 1px solid var(--line-strong); }
+.destination-modes input:checked + span { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.destination-modes input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
+.link-btn { font: inherit; font-size: 12px; color: var(--accent); cursor: pointer; white-space: nowrap; background: none; border: 0; padding: 4px 0; }
+.link-btn:hover { text-decoration: underline; }
+#space-fields, #destination-hint:not(:empty), #destination-error { margin-top: 6px; overflow-wrap: anywhere; }
+#folder, #location-name { min-width: 0; }
+#shortcuts { display: flex; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; font-size: 12px; }
+#shortcuts a { text-decoration: none; }
+#shortcuts a:hover { text-decoration: underline; }
 .toggles { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 2px 0 12px; }
 .actions { display: flex; gap: 8px; }
 .actions .btn-primary { flex: 1; }

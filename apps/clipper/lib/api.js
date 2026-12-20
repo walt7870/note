@@ -7,6 +7,7 @@
   const DEFAULTS = {
     serverUrl: DEFAULT_SERVER,
     token: '',
+    lastDestination: null,
     sites: {}, // {[adapterId]: {enabled, auto}}
     lastSync: {}, // {[adapterId]: 结果摘要}
     knownIds: {}, // {[adapterId]: [item_id]}，增量同步用
