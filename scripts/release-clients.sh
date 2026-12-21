@@ -202,8 +202,8 @@ fi
 if [[ -f "$EXT_SRC" ]]; then
   command -v unzip >/dev/null || die "缺少命令：unzip"
   unzip -tqq "$EXT_SRC" >/dev/null || die "扩展 zip 已损坏：$EXT_SRC"
-  # zip 里必须是一个 note-clipper/ 文件夹，manifest 版本与 release.json 一致，并带固定扩展 ID 的 key
-  EXT_MANIFEST="$(unzip -p "$EXT_SRC" note-clipper/manifest.json 2>/dev/null)" || die "扩展 zip 里没有 note-clipper/manifest.json"
+  # zip 根目录必须有 manifest.json，manifest 版本与 release.json 一致，并带固定扩展 ID 的 key
+  EXT_MANIFEST="$(unzip -p "$EXT_SRC" manifest.json 2>/dev/null)" || die "扩展 zip 里没有 manifest.json"
   E_VER="$(printf '%s' "$EXT_MANIFEST" | jq -r '.version // ""')"
   [[ "$E_VER" == "$VERSION" ]] || die "扩展 zip 内版本 ${E_VER:-无} 与 release.json $VERSION 不一致（--skip-build 时请先运行 apps/clipper/pack.sh）"
   [[ "$(printf '%s' "$EXT_MANIFEST" | jq -r '.manifest_version')" == 3 ]] || die "扩展 manifest_version 不是 3"
@@ -447,7 +447,7 @@ if [[ "$GITHUB" == 1 ]]; then
     fi
     if [[ -f "$OUT/note-clipper-$VERSION.zip" ]]; then
       echo
-      echo "浏览器扩展「笔记剪藏」（\`note-clipper-$VERSION.zip\`，Chrome / Edge）：解压后在 \`chrome://extensions\` 或 \`edge://extensions\` 开启开发者模式，点「加载已解压的扩展程序」选 \`note-clipper\` 文件夹。升级时解压覆盖原文件夹，再点「重新加载」，设置会保留。"
+      echo "浏览器扩展「笔记剪藏」（\`note-clipper-$VERSION.zip\`，Chrome / Edge）：在扩展管理页开启开发者模式，拖入 ZIP。若不支持拖放，将 ZIP 内容解压到专用文件夹后加载。原目录升级可覆盖文件并点「重新加载」，请勿先移除扩展。"
     fi
   } > "$NOTES"
   ASSETS=("$OUT/note-$VERSION.apk" "$OUT/SHA256SUMS")

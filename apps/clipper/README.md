@@ -12,9 +12,9 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 需要电脑版 Chrome 或 Edge 116 及以上（`manifest.json` 的 `minimum_chrome_version`）。
 
 1. 从发布页 <https://www.niuwancheng.cn/note/download/>（或「设置 → 客户端」）下载 `note-clipper-<版本>.zip`，可以用卡片上的 SHA-256 核对。开发时也可以直接用本目录。
-2. 解压到一个**长期保留**的位置，例如 `~/Applications/note-clipper/`。不要放在「下载」目录里随手删掉：浏览器每次启动都从这个文件夹加载扩展。
-3. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），打开「开发者模式」。
-4. 点「加载已解压的扩展程序」，选解压出的 `note-clipper` 文件夹（含 `manifest.json` 的那一层）；也可以把文件夹直接拖进页面。
+2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），打开「开发者模式」。
+3. 从 0.6.0.5 起可直接拖入 ZIP。旧包拖入会提示 “Could not unzip extension for install”，请下载新版。
+4. 不支持拖放时解压到长期保留的专用目录，点「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的那一层。
 5. 首次安装会自动打开设置页，填服务地址和 API 令牌（见下一节）。
 
 - **开发者模式要一直开着**：关掉后，浏览器会在下次启动时停用已解压的扩展。Chrome 偶尔会提示「停用开发者模式扩展」，选保留即可。
@@ -24,8 +24,8 @@ Chrome / Edge（Manifest V3）扩展，做两件事：
 
 从 0.6.0.3 起，浏览器启动、打开弹窗和每 6 小时的定时检查会读取公开发布清单，手动检查可在插件设置中执行。检查请求不带 Cookie 或个人令牌。发现新版本时工具栏显示 ↑，弹窗和设置页提供 ZIP 链接。解压版只提示，不自动覆盖代码。
 
-1. 下载新版 zip，解压后**覆盖原来的 `note-clipper` 文件夹**（路径不变）。
-2. 在 `chrome://extensions` 找到「笔记剪藏」，点「重新加载」。没点之前，旧代码会继续运行。
+1. 直接拖入新版 ZIP，确认卡片上的版本号已更新。请勿先移除扩展，以免清空设置。
+2. 若版本号未更新，解压新版，把包含 `manifest.json` 的目录里的文件覆盖到原目录，在扩展管理页点「重新加载」。
 3. 已打开的网页刷新一下，才会用上新的页面脚本。
 
 `manifest.json` 带固定的 `key`，扩展 ID 恒为 `niofcpnikdohhfaajgecaicfcffhmjkg`，与文件夹位置无关，所以服务地址、令牌、站点授权和同步记录都会保留。不要先「移除」扩展再加载：移除会清掉扩展存储里的设置。回退到上一版同理，用发布页「上一个版本」里的 zip 覆盖即可。

@@ -125,7 +125,7 @@ scripts/release-clients.sh --build-windows          # 先调用 apps/desktop/scr
 流程、签名和回退规则见 `scripts/release-clients.sh` 开头的注释和 `apps/mobile/README.md`「签名与发布」。要点：
 
 - 发布前在仓库根 `release.json` 里改 `version`、`android_version_code`（必须比已发布的大）、`notes` 和 `notes_en`（英文，与 `notes` 逐条对应；暂时没有可以删掉，英文页显示中文）。
-- 浏览器扩展：脚本调用 `apps/clipper/pack.sh` 打包（`--skip-build` 时直接用 `apps/clipper/dist/note-clipper-<version>.zip`），核对 zip 内 `note-clipper/manifest.json` 的版本与 `release.json` 一致、`manifest_version` 为 3、带 `key`。没有 zip 时警告并跳过，这一版就不发布扩展。zip 与安装包一样进 SHA256SUMS、远端校验和 GitHub release 附件。
+- 浏览器扩展：脚本调用 `apps/clipper/pack.sh` 打包（`--skip-build` 时直接用 `apps/clipper/dist/note-clipper-<version>.zip`），核对 zip 内 `manifest.json` 的版本与 `release.json` 一致、`manifest_version` 为 3、带 `key`。没有 zip 时警告并跳过，这一版就不发布扩展。zip 与安装包一样进 SHA256SUMS、远端校验和 GitHub release 附件。
 - 签名连续性：本机密钥的证书必须与上次发布的 `apk.cert_sha256` 一致，否则拒绝（防止换机器后误用新生成的密钥）。
 - 同一个版本号不能换包：线上已有该版本且 SHA-256 不同时，上传会被拒绝；扩展 zip 同样适用，所以 zip 发布后改了 `apps/clipper`（包括它的 README）要升版本。
 - `released_at`：同一版本重复执行时，APK、Windows 包、扩展 zip 都没变才保留原发布时间，任何一个变了都记为重新发布。

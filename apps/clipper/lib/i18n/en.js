@@ -102,7 +102,7 @@
     'update.failed': 'Version {current}. Check failed. Try again later.',
     'popup.update.available': 'Note Clipper {latest} is available (you have {current}).',
     'popup.update.download': 'Download',
-    'popup.update.howto': 'Unzip it over the existing folder, then click Reload on the extensions page. Your settings and sign-in are kept.',
+    'popup.update.howto': 'Enable Developer mode, drop the new ZIP onto the extensions page, check the version and refresh open tabs. Or unzip over the existing folder and click Reload. Do not remove the extension first.',
 
     'options.title': 'Note Clipper settings',
     'options.lang.heading': 'Language',

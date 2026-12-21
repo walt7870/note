@@ -101,7 +101,7 @@
     'update.failed': '当前版本 {current}，检查失败，请稍后重试。',
     'popup.update.available': '笔记剪藏 {latest} 可以更新了（当前 {current}）。',
     'popup.update.download': '下载新版',
-    'popup.update.howto': '解压覆盖原来的文件夹，再在扩展管理页点「重新加载」即可，设置和登录都会保留。',
+    'popup.update.howto': '开启开发者模式，拖入新版 ZIP，核对版本后刷新网页。也可解压覆盖原目录，点「重新加载」。请勿先移除扩展。',
 
     // 设置页
     'options.title': '笔记剪藏 · 设置',

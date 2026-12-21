@@ -136,14 +136,14 @@ export default {
     'Closing the window keeps Note in the system tray. Press <kbd>Ctrl+Alt+N</kbd> anytime to open a quick note.',
   ],
   'dl.ext.steps': [
-    'Download the extension zip and <b>unzip</b> it. Put the resulting <code>note-clipper</code> folder somewhere permanent: the browser loads it from there on every launch, so don’t leave it in a Downloads folder that gets cleaned up.',
+    'Download the Note Clipper ZIP and keep it intact.',
     'Open <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge, turn on <b>Developer mode</b> in the top-right corner, and leave it on.',
-    'Click <b>Load unpacked</b> and select the <code>note-clipper</code> folder (the one that directly contains <code>manifest.json</code>).',
+    'Drag the ZIP (version <b>0.6.0.5 or later</b>) onto the extensions page. If dragging is unavailable, extract it to a permanent, dedicated folder. Click <b>Load unpacked</b> and select the folder containing <code>manifest.json</code>.',
     'In the Note web app, open <b>Settings → API tokens</b>, create a token with <b>Read</b> and <b>Write</b> checked, and copy it. It’s shown only once.',
     'The extension opens its settings page. Enter <code>{server}</code> as the server address, paste your token, click <b>Save</b>, then <b>Test connection</b>. When you see your email, you’re all set.',
     'On any page, click the extension button in the toolbar or press <kbd>Alt+Shift+S</kbd> to save it. To sync your saves from other platforms, see the <a href="{guide}#sync">guide</a>.',
   ],
-  'dl.ext.upgrade': '<b>Updating:</b> Download and unzip the new version over your existing <code>note-clipper</code> folder, then click Reload on the extension’s card. Your settings are kept. Don’t click Remove first, or your settings will be cleared.',
+  'dl.ext.upgrade': '<b>Updating</b> — Drop the new ZIP onto the extensions page, check the new version and refresh open tabs. If the old version remains, extract the contents over the existing folder and click Reload. Removing the extension clears your settings.',
   'dl.web.steps': [
     'Open <a href="{app}"><code>www.niuwancheng.cn/note</code></a> in your browser and sign in with your email and password.',
     'iPhone and iPad: in Safari, tap <b>Share → Add to Home Screen</b> to open it like an app from then on.',
@@ -186,7 +186,7 @@ export default {
   'faq.webview.a': ['Windows 10 and 11 usually come with the Microsoft Edge WebView2 Runtime. If it’s missing, the installer tries to install it online. If you’re offline, search Microsoft’s website for “WebView2 Runtime”, install it, and try again.'],
   'faq.extload.q': 'The extension fails to load or says the manifest is missing',
   'faq.extload.a': [
-    'Usually the wrong folder was selected. <strong>Unzip</strong> the download first, then select the unzipped <code>note-clipper</code> folder, the one that directly contains <code>manifest.json</code>. Don’t select the zip itself or the folder around it.',
+    'For “Could not unzip extension for install”, download version 0.6.0.5 or later. Older ZIPs include an extra directory. Extract them and select the folder directly containing <code>manifest.json</code>.',
     'If it says your browser is too old, update Chrome or Edge. If an installed extension suddenly shows an error, the folder was probably moved or deleted: put it back and click Reload.',
   ],
   'faq.devmode.q': 'The browser asks me to disable developer mode extensions',

@@ -136,14 +136,14 @@ export default {
     '关闭窗口时笔记会留在系统托盘；任何时候按 <kbd>Ctrl+Alt+N</kbd> 打开速记。',
   ],
   'dl.ext.steps': [
-    '下载扩展压缩包并<b>解压</b>，把得到的 <code>note-clipper</code> 文件夹放在长期保留的位置（浏览器每次启动都从这里加载，别放在会被清理的「下载」里）。',
+    '下载笔记剪藏 ZIP，保留压缩包。',
     'Chrome 地址栏打开 <code>chrome://extensions</code>，Edge 打开 <code>edge://extensions</code>，打开右上角的<b>开发者模式</b>，并一直保持打开。',
-    '点<b>加载已解压的扩展程序</b>，选择 <code>note-clipper</code> 文件夹（直接包含 <code>manifest.json</code> 的那一层）。',
+    '将 <b>0.6.0.5 及以上</b>的 ZIP 直接拖入扩展管理页。如果浏览器不支持拖放，解压到长期保留的专用文件夹，点<b>加载已解压的扩展程序</b>，选直接包含 <code>manifest.json</code> 的文件夹。',
     '在笔记网页版打开<b>设置 → API 令牌</b>，新建一个令牌，勾选<b>读取</b>和<b>写入</b>，复制下来（只显示一次）。',
     '扩展会自动打开设置页：服务地址填 <code>{server}</code>，粘贴令牌，点<b>保存</b>再点<b>测试连接</b>，显示你的邮箱即成功。',
     '在网页上点工具栏的扩展按钮或按 <kbd>Alt+Shift+S</kbd> 收藏；同步平台收藏见<a href="{guide}#sync">使用指南</a>。',
   ],
-  'dl.ext.upgrade': '<b>升级：</b>下载新版解压，覆盖原来的 <code>note-clipper</code> 文件夹，到扩展页点这个扩展的「重新加载」。设置都会保留。不要先点「移除」，那样会清掉设置。',
+  'dl.ext.upgrade': '<b>升级</b>时直接拖入新版 ZIP，确认卡片版本号已更新，再刷新原网页。若仍显示旧版本，将解压后的文件覆盖到原目录，点「重新加载」。请勿先移除扩展，以免丢失设置。',
   'dl.web.steps': [
     '用浏览器打开 <a href="{app}"><code>www.niuwancheng.cn/note</code></a>，用邮箱和密码登录。',
     'iPhone、iPad：在 Safari 里点<b>分享 → 添加到主屏幕</b>，以后像 App 一样从桌面打开。',
@@ -186,7 +186,7 @@ export default {
   'faq.webview.a': ['Windows 10 和 11 一般已自带 Microsoft Edge WebView2 运行时。如果提示缺少，安装程序会尝试联网安装；没有网络时，可在微软官网搜索「WebView2 运行时」下载安装后重试。'],
   'faq.extload.q': '浏览器扩展提示「无法加载」或「清单文件缺失」',
   'faq.extload.a': [
-    '多数是选错了文件夹：要先把压缩包<strong>解压</strong>，再选解压出的 <code>note-clipper</code> 文件夹，也就是直接包含 <code>manifest.json</code> 的那一层；不能选压缩包本身，也不能选它外面那层文件夹。',
+    '遇到 “Could not unzip extension for install” 请重新下载 0.6.0.5 或更新的 ZIP。旧版 ZIP 多了一层目录，需要解压后选择直接包含 <code>manifest.json</code> 的文件夹。',
     '提示版本过低时，把 Chrome 或 Edge 更新到最新。已经装好的扩展突然报错，通常是文件夹被移动或删除了：放回原处后点「重新加载」。',
   ],
   'faq.devmode.q': '浏览器提示「停用开发者模式扩展」',

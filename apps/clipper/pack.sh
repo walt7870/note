@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 打包「笔记剪藏」扩展：apps/clipper/dist/note-clipper-<版本>.zip
-# - 版本取仓库根目录 release.json 的 version，写进打包副本的 manifest.json；
-# - zip 里是一个文件夹 note-clipper/（解压后整个文件夹拿去「加载已解压的扩展程序」）；
+# - 版本取插件与仓库根目录 release.json 中较新的 version，写进打包副本的 manifest.json；
+# - 浏览器拖放安装要求 manifest.json 在 ZIP 根目录；
 # - 去掉测试、打包脚本与系统文件；文件时间固定、按名称排序，同一份源码打出的 zip 字节相同。
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,6 +40,6 @@ fi
 zip_path="$out/note-clipper-$version.zip"
 rm -f "$zip_path"
 find "$pkg" -exec touch -t 202001010000 {} +
-(cd "$stage" && find note-clipper -type f | LC_ALL=C sort | zip -qX -D "$zip_path" -@)
+(cd "$pkg" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -qX -D "$zip_path" -@)
 echo "已生成 ${zip_path}（版本 ${version}）"
 shasum -a 256 "$zip_path"
