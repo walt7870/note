@@ -1389,3 +1389,11 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .profile-row { min-height: 50px; padding: 4px 8px; gap: 10px; }
   .profile-row select { height: 42px; }
 }
+
+.space-documents { list-style: none; margin: 0; padding: 0 8px; }
+.space-documents li + li { border-top: 1px solid var(--line); }
+.space-documents a { display: block; padding: 14px 12px; border-radius: var(--r-m); overflow-wrap: anywhere; }
+.space-documents a:hover { background: var(--hover); }
+.space-documents a[aria-current] { background: var(--accent-soft); }
+.space-documents strong { font-size: var(--fs-m); font-weight: 600; line-height: 1.55; }
+.space-documents span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); font-size: var(--fs-s); margin-top: 5px; }

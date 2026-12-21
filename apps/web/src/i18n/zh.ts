@@ -706,6 +706,8 @@ const zh = {
   'space.new': '新建知识库',
   'space.empty.title': '还没有知识库',
   'space.empty.desc': '按主题建几个知识库，再把收件箱里的内容归进去。',
+  'space.documentCount': '{count} 篇知识文档',
+  'space.directory': '完整目录与素材',
   'space.noteCount': '{count} 篇',
   'space.noteCountDesc': '{count} 篇，{desc}',
   'space.descNoteCount': '{desc}，{count} 篇',

@@ -510,6 +510,7 @@ async fn spaces_tree_move_cycle_delete_usage_tags() {
             .clone()
     };
     assert_eq!(find(other_id)["note_count"], 1);
+    assert_eq!(find(other_id)["document_count"], 0);
     assert_eq!(find(&space_id)["icon"], "📚");
     let keys: Vec<&String> = spaces[0].as_object().unwrap().keys().collect();
     assert_eq!(
@@ -522,7 +523,8 @@ async fn spaces_tree_move_cycle_delete_usage_tags() {
             "sort_order",
             "created_at",
             "updated_at",
-            "note_count"
+            "note_count",
+            "document_count"
         ]
     );
 
@@ -792,4 +794,28 @@ async fn recent_orders_by_writing_and_saving_not_organization() {
             .len(),
         1
     );
+}
+
+#[tokio::test]
+async fn document_count_excludes_clips_and_archived_documents() {
+    let env = TestEnv::new(Opts::default()).await;
+    let space = env.post("/spaces", json!({"name":"Documents"})).await.data;
+    let id = space["id"].as_str().unwrap();
+    for (kind, status) in [("doc", "filed"), ("doc", "archived"), ("memo", "filed")] {
+        let response = env
+            .post(
+                "/notes",
+                json!({"kind":kind,"space_id":id,"body_md":"Body","status":status}),
+            )
+            .await;
+        assert_eq!(response.status, 201);
+    }
+    let spaces = env.get("/spaces").await.data;
+    assert_eq!(spaces[0]["document_count"], 1);
+    assert_eq!(spaces[0]["note_count"], 3);
+    let tree = env.get(&format!("/spaces/{id}/tree")).await.data;
+    assert_eq!(tree[0]["excerpt"], "Body");
+    assert_eq!(tree[1]["status"], "archived");
+    assert_eq!(tree[1]["excerpt"], "");
+    assert!(tree[2].get("excerpt").is_none());
 }

@@ -1346,7 +1346,8 @@ impl Store {
     // ---------- 知识库 ----------
 
     const SPACE_SELECT: &'static str = "SELECT sp.id, sp.name, sp.description, sp.icon, sp.sort_order, sp.created_at, sp.updated_at,
-               (SELECT COUNT(*) FROM notes n WHERE n.space_id = sp.id AND n.user_id = sp.user_id AND n.status != 'trash' AND n.kind != 'folder') AS note_count
+               (SELECT COUNT(*) FROM notes n WHERE n.space_id = sp.id AND n.user_id = sp.user_id AND n.status != 'trash' AND n.kind != 'folder') AS note_count,
+               (SELECT COUNT(*) FROM notes n WHERE n.space_id = sp.id AND n.user_id = sp.user_id AND n.status = 'filed' AND n.kind = 'doc') AS document_count
          FROM spaces sp WHERE sp.user_id = ?";
 
     fn space_json(r: &Row) -> rusqlite::Result<Value> {
@@ -1359,6 +1360,7 @@ impl Store {
             "created_at": r.get::<_, String>(5)?,
             "updated_at": r.get::<_, String>(6)?,
             "note_count": r.get::<_, i64>(7)?,
+            "document_count": r.get::<_, i64>(8)?,
         }))
     }
 
@@ -1558,12 +1560,14 @@ impl Store {
         if !self.space_exists(c, uid, space_id)? {
             return Err(not_found("知识库不存在"));
         }
-        type TreeRow = (String, String, String, Option<String>, f64);
+        type TreeRow = (String, String, String, Option<String>, f64, String, String);
         let rows: Vec<TreeRow> = c
             .prepare(
-                "SELECT id, title, kind, parent_id, sort_order FROM notes WHERE space_id = ? AND user_id = ? AND status != 'trash' ORDER BY sort_order, created_at, id",
+                "SELECT id, title, kind, parent_id, sort_order, status,
+                    CASE WHEN kind='doc' AND status='filed' THEN substr(excerpt, 1, 120) ELSE '' END
+             FROM notes WHERE space_id = ? AND user_id = ? AND status != 'trash' ORDER BY sort_order, created_at, id",
             )?
-            .query_map(params![space_id, uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .query_map(params![space_id, uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
             .collect::<Result<_, _>>()?;
         // 父节点在回收站或不存在时，提升到顶层显示
         let present: std::collections::HashSet<&str> = rows.iter().map(|r| r.0.as_str()).collect();
@@ -1595,7 +1599,12 @@ impl Store {
                     })
                     .unwrap_or_default()
             };
-            json!({ "id": r.0, "title": r.1, "kind": r.2, "sort_order": num_value(r.4), "children": kids })
+            let mut node = json!({ "id": r.0, "title": r.1, "kind": r.2, "sort_order": num_value(r.4), "children": kids });
+            if r.2 == "doc" {
+                node["status"] = json!(r.5);
+                node["excerpt"] = json!(r.6);
+            }
+            node
         }
         Ok(Value::Array(
             roots

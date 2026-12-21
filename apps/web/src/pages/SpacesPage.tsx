@@ -67,7 +67,7 @@ export function SpacesPage() {
                   <span className="card-main">
                     <span className="card-title">{s.name}</span>
                     <span className="card-sub">
-                      {s.description ? t('space.noteCountDesc', { count: s.note_count, desc: s.description }) : t('space.noteCount', { count: s.note_count })}
+                      {s.document_count == null ? t('space.noteCount', { count: s.note_count }) : t('space.documentCount', { count: s.document_count })}{s.description && ' · ' + s.description}
                     </span>
                   </span>
                   <ChevronRight size={16} aria-hidden className="card-chev" />

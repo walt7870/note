@@ -120,11 +120,14 @@ export interface Space {
   icon: string | null;
   sort_order: number;
   note_count: number;
+  document_count?: number;
   created_at: string;
   updated_at: string;
 }
 
 export interface TreeNode {
+  status?: Status;
+  excerpt?: string;
   id: string;
   title: string;
   kind: Kind;

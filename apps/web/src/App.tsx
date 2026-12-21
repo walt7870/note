@@ -327,7 +327,7 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
               >
                 <BookOpen size={16} aria-hidden />
                 <span className="side-label">{s.name}</span>
-                <span className="count">{s.note_count}</span>
+                <span className="count">{s.document_count ?? s.note_count}</span>
               </a>
               <Menu
                 className="row-menu"

@@ -72,6 +72,7 @@ export function SpacePage({ route }: { route: Route }) {
   const [opError, setOpError] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; over?: string; pos?: DropPos } | null>(null);
   const [filter, setFilter] = useState('');
+  const [directory, setDirectory] = useState(false);
 
   const load = useCallback(
     async (quiet = false) => {
@@ -101,7 +102,7 @@ export function SpacePage({ route }: { route: Route }) {
       onNoteUpdated((n) =>
         setTree((t) => {
           if (!t) return t;
-          const rename = (nodes: TreeNode[]): TreeNode[] => nodes.map((x) => ({ ...x, title: x.id === n.id ? n.title : x.title, children: rename(x.children) }));
+          const rename = (nodes: TreeNode[]): TreeNode[] => nodes.map((x) => ({ ...x, ...(x.id === n.id ? { title: n.title, kind: n.kind, status: n.status, excerpt: n.excerpt } : {}), children: rename(x.children) }));
           return rename(t);
         }),
       ),
@@ -144,6 +145,7 @@ export function SpacePage({ route }: { route: Route }) {
         parent_id: creating.parent,
         client_id: uuid(),
       });
+      if (creating.kind === 'folder') setDirectory(true);
       if (creating.parent) setExpanded((s) => new Set([...s, creating.parent!]));
       closeDlg();
       bumpNotes();
@@ -259,7 +261,13 @@ export function SpacePage({ route }: { route: Route }) {
       return kids.length ? [{ ...n, children: kids }] : [];
     });
   const shown = tree && q ? filterTree(tree) : tree;
-  const countDocs = (nodes: TreeNode[]): number => nodes.reduce((a, n) => a + (n.kind === 'folder' ? 0 : 1) + countDocs(n.children), 0);
+  const collectDocs = (nodes: TreeNode[]): TreeNode[] => nodes.flatMap(n => [
+    ...(n.kind === 'doc' && (!n.status || n.status === 'filed') ? [n] : []),
+    ...collectDocs(n.children),
+  ]);
+  const docs = collectDocs(tree ?? []);
+  const reading = !directory && docs.length > 0;
+  const matches = docs.filter(n => !q || (n.title + ' ' + (n.excerpt ?? '')).toLowerCase().includes(q));
 
   const renderNodes = (nodes: TreeNode[], depth: number) => (
     <ul className={depth === 0 ? 'tree' : 'tree-children'} role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? t('space.tree.label') : undefined}>
@@ -356,17 +364,11 @@ export function SpacePage({ route }: { route: Route }) {
     );
   }
 
-  const docCount = tree ? countDocs(tree) : null;
-  const sub =
-    docCount === null
-      ? space?.description
-      : space?.description
-        ? t('space.descNoteCount', { desc: space.description, count: docCount })
-        : t('space.noteCount', { count: docCount });
+  const sub = tree ? t('space.documentCount', { count: docs.length }) : space?.description;
   const listPane = (
     <>
       <PaneHeader title={space?.name ?? t('space.fallbackName')} sub={sub || undefined}>
-        <a className="icon-btn" href={href('/search?space_id=' + spaceId)} aria-label={t('knowledge.within')} title={t('knowledge.within')}>
+        <a className="icon-btn" href={href('/search?space_id=' + spaceId + (reading ? '&scope=knowledge' : ''))} aria-label={t('knowledge.within')} title={t('knowledge.within')}>
           <Search size={17} aria-hidden />
         </a>
         <Menu
@@ -400,6 +402,12 @@ export function SpacePage({ route }: { route: Route }) {
             {t('gallery.title')}
           </a>
         </div>
+        {!!docs.length && (
+          <div className="segmented recent-filter" role="group" aria-label={t('knowledge.scope')}>
+            <button aria-pressed={reading} className={reading ? 'is-on' : ''} onClick={() => setDirectory(false)}>{t('knowledge.docs')}</button>
+            <button aria-pressed={!reading} className={!reading ? 'is-on' : ''} onClick={() => setDirectory(true)}>{t('space.directory')}</button>
+          </div>
+        )}
         {!!tree?.length && (
           <label className="filter-input">
             <ListFilter size={15} aria-hidden />
@@ -451,13 +459,24 @@ export function SpacePage({ route }: { route: Route }) {
               </EmptyState>
             }
           />
-        ) : shown && shown.length === 0 ? (
+        ) : reading && matches.length ? (
+          <ul className="space-documents">
+            {matches.map(n => (
+              <li key={n.id}>
+                <a href={href('/space/' + spaceId + '/' + n.id)} aria-current={openId === n.id ? 'page' : undefined}>
+                  <strong>{n.title || t('note.untitled')}</strong>
+                  {n.excerpt && <span>{n.excerpt}</span>}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : reading || (shown && shown.length === 0) ? (
           <p className="tree-none">{t('space.tree.noMatch', { q: filter.trim() })}</p>
         ) : (
           renderNodes(shown ?? [], 0)
         )}
       </div>
-      {!!tree?.length && <p className="pane-foot hide-touch">{q ? t('space.tree.noDragWhileFilter') : t('space.tree.dragHint')}</p>}
+      {!reading && !!tree?.length && <p className="pane-foot hide-touch">{q ? t('space.tree.noDragWhileFilter') : t('space.tree.dragHint')}</p>}
 
       <PromptDialog
         open={!!creating}
@@ -477,6 +496,7 @@ export function SpacePage({ route }: { route: Route }) {
         onSaved={(note) => {
           const parent = addingLink?.parent?.id;
           setAddingLink(null);
+          setDirectory(true);
           if (parent) setExpanded((s) => new Set([...s, parent]));
           bumpNotes();
           void load(true);
