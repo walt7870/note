@@ -267,7 +267,7 @@ try {
   await pop.fill('#remark', '值得再读一遍');
   await pop.check('#save-images');
   await pop.waitForSelector('#new-space:enabled');
-  check(await pop.isChecked('#to-inbox') && await pop.locator('#space option').count() === 1, '导入不创建平台库，默认稍后整理');
+  check(await pop.isChecked('#to-inbox') && await pop.locator('#space option').count() === 0, '导入不创建平台库，默认稍后整理');
   await shot(pop, '02-popup-clip');
   await pop.click('#new-space');
   await pop.fill('#location-name', '设计参考');
@@ -296,6 +296,12 @@ try {
   check(bn && bn.attachments.length === 1 && bn.body_md.includes('/note/api/v1/attachments/') && !bn.body_md.includes('/img/one.png'), '图片存成附件并替换正文链接', bn && bn.attachments);
   check(bn && bn.source.app === 'web' && bn.source.meta.author === '博主甲' && bn.source.meta.published_at === '2026-11-20T01:30:00.000Z' && bn.source.meta.provided_by === 'clipper', '来源 meta：作者、发布时间', bn && bn.source);
   await pop.reload();
+  await pop.waitForSelector('#clip-form:not([hidden])');
+  check(await pop.isChecked('#to-inbox'), '上次按主题保存，本次仍先存收件箱');
+  for (const scope of ['materials', 'pending', 'knowledge']) {
+    check(await pop.getAttribute('#open-' + scope, 'href') === SERVER + '#/search?scope=' + scope, '跨平台检索 ' + scope);
+  }
+  await pop.click('label:has(#to-space)');
   await pop.waitForFunction((id) => document.querySelector('#folder').value === id, destination.parent_id);
   check(await pop.isChecked('#to-space') && await pop.inputValue('#space') === destination.space_id, '下次剪藏恢复上次成功的位置');
   await pop.click('label:has(#to-inbox)');
@@ -305,6 +311,7 @@ try {
   check((await swEval(async () => (await chrome.storage.local.get('lastDestination')).lastDestination)).parent_id === destination.parent_id, '重复收藏不改变上次使用位置');
   await swEval((space_id) => chrome.storage.local.set({ lastDestination: { space_id, parent_id: 'removed' } }), destination.space_id);
   await pop.reload();
+  await pop.click('label:has(#to-space)');
   await pop.waitForSelector('#destination-error:not([hidden])');
   check(await pop.isDisabled('#save'), '记住的目录已删除时不会悄悄存到根目录');
   await pop.click('label:has(#to-inbox)');

@@ -327,7 +327,7 @@ export default {
     '<b>Screenshot:</b> Capture visible area in the popup saves what’s on screen as an image attachment.',
   ],
   'guide.web.p': 'Rather not install the extension? Click <b>Paste link</b> in the web app’s Inbox, or <b>Add link</b> in a space or folder.',
-  'guide.sync.intro': 'The browser extension can sync everything you’ve saved on Xiaohongshu, Bilibili, Zhihu, and Douyin into Note. Each platform gets its own space (for example, Xiaohongshu saves), and boards or collections become folders.',
+  'guide.sync.intro': 'New saves from Xiaohongshu, Bilibili, Zhihu and Douyin go to Inbox. Platform and album details stay with the source. Find related items in To organize and combine clips and notes from different sources into a topic document. Sync keeps existing items in place.',
   'guide.sync.steps': [
     'In the extension’s settings, turn on the sites you want under <b>Site sync</b>. Your browser will ask for permission to access each site; click Allow.',
     'In the same browser, sign in to that site and open your <b>saved items</b> page.',

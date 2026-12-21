@@ -75,7 +75,6 @@ async function loadSpaces() {
   loading = false;
   space.replaceChildren(new Option(t('popup.chooseSpace'), ''));
   if (!r.ok) {
-    if (settings.lastDestination) $('to-space').checked = true;
     destinationError(r.error, loadSpaces);
     return renderDestination();
   }
@@ -83,11 +82,9 @@ async function loadSpaces() {
   const last = settings.lastDestination;
   if (last && r.spaces.some((s) => s.id === last.space_id)) {
     space.value = last.space_id;
-    $('to-space').checked = true;
     return loadFolders(last.parent_id);
   }
   if (last) {
-    $('to-space').checked = true;
     destinationError(t('popup.gone'));
   }
   renderDestination();
@@ -187,6 +184,7 @@ function initDestination() {
   for (const id of ['to-space', 'to-inbox']) {
     $(id).onchange = () => {
       if (creating) editLocation('');
+      if (id === 'to-space' && !space.options.length) return loadSpaces();
       $('destination-error').hidden = !$('to-space').checked || !loadError;
       renderDestination();
     };
@@ -207,7 +205,9 @@ function initDestination() {
     if (e.key === 'Enter') createLocation();
     else editLocation('');
   };
-  loadSpaces();
+  // 收件箱无需查询知识库。仅在用户选择按主题存放时取回上次的位置。
+  $('to-inbox').checked = true;
+  renderDestination();
 }
 
 async function initClip() {
@@ -358,8 +358,12 @@ async function init() {
     document.querySelector('.tabs').hidden = true;
     return;
   }
-  for (const page of ['recent', 'inbox', 'spaces']) {
-    $('open-' + page).href = settings.serverUrl + '#/' + (page === 'recent' ? 'recent?view=clips' : page);
+  const links = {
+    recent: 'recent?view=clips', inbox: 'inbox', spaces: 'spaces',
+    pending: 'search?scope=pending', knowledge: 'search?scope=knowledge', materials: 'search?scope=materials',
+  };
+  for (const [page, path] of Object.entries(links)) {
+    $('open-' + page).href = settings.serverUrl + '#/' + path;
   }
   $('shortcuts').hidden = false;
   selectTab(q.get('panel') === 'sync' ? 'sync' : 'clip');
