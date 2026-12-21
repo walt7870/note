@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::AsyncWriteExt;
 
 use crate::app::{St, authenticate, no_content, ok_json, opt_str, parse_query, q_first, read_json};
-use crate::attachments::{sign_attachment, verify_attachment_sig};
+use crate::attachments::{SIGNATURE_TTL_SECONDS, sign_attachment_ttl, verify_attachment_sig};
 use crate::auth::RateLimiter;
 use crate::errors::{ApiError, ApiResult, bad_request, not_found};
 use crate::jsutil::{js_trim, now_iso, truncate};
@@ -38,6 +38,12 @@ pub const IMPORT_CONCURRENCY: usize = 2;
 /// 文本读取接口一次最多返回的字节数
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 const MAX_NAME: usize = 200;
+/// 需求附件的 parent_id 前缀（`req:<需求 id>`）：这类文件属于需求，不出现在「文件」列表和搜索里。
+pub const REQ_PARENT_PREFIX: &str = "req:";
+
+pub fn req_parent(req_id: &str) -> String {
+    format!("{REQ_PARENT_PREFIX}{req_id}")
+}
 const MAX_DEPTH: usize = 32;
 
 // ───────────────────────────── 运行状态 ─────────────────────────────
@@ -151,9 +157,9 @@ pub struct FileRow {
     pub updated_at: String,
 }
 
-const COLS: &str = "id, user_id, parent_id, kind, name, size, mime, sha256, backend, object_key, status, source_url, error, created_at, updated_at";
+pub(crate) const COLS: &str = "id, user_id, parent_id, kind, name, size, mime, sha256, backend, object_key, status, source_url, error, created_at, updated_at";
 
-fn row_of(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
+pub(crate) fn row_of(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
     Ok(FileRow {
         id: r.get(0)?,
         user_id: r.get(1)?,
@@ -526,6 +532,11 @@ pub fn is_text(mime: &str) -> bool {
 
 /// `lang`：失败原因（存库的是中文原文）按请求语言翻译后返回。
 fn file_json(st: &St, f: &FileRow, lang: crate::i18n::Lang) -> Value {
+    file_json_ttl(st, f, lang, SIGNATURE_TTL_SECONDS)
+}
+
+/// 同 `file_json`，下载地址的签名有效期为 `ttl` 秒（需求附件给读者签短时效）。
+pub fn file_json_ttl(st: &St, f: &FileRow, lang: crate::i18n::Lang, ttl: i64) -> Value {
     let mut v = json!({
         "id": f.id,
         "kind": f.kind,
@@ -549,7 +560,8 @@ fn file_json(st: &St, f: &FileRow, lang: crate::i18n::Lang) -> Value {
             }
         }
         if f.status == "ready" {
-            let (exp, sig) = sign_attachment(&st.config.signing_secret, &f.user_id, &sig_id(&f.id));
+            let (exp, sig) =
+                sign_attachment_ttl(&st.config.signing_secret, &f.user_id, &sig_id(&f.id), ttl);
             let base = format!(
                 "{}/files/{}/download?exp={exp}&sig={sig}",
                 st.api_prefix, f.id
@@ -783,7 +795,7 @@ pub async fn list_files(
                     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
                 );
                 let mut stmt = c.prepare(&format!(
-                    "SELECT {COLS} FROM files WHERE user_id = ? AND name LIKE ? ESCAPE '\\' ORDER BY kind DESC, updated_at DESC LIMIT 200"
+                    "SELECT {COLS} FROM files WHERE user_id = ? AND name LIKE ? ESCAPE '\\' AND (parent_id IS NULL OR parent_id NOT LIKE 'req:%') ORDER BY kind DESC, updated_at DESC LIMIT 200"
                 ))?;
                 stmt.query_map(params![uid, like], row_of)?
                     .collect::<rusqlite::Result<_>>()?
@@ -880,6 +892,10 @@ pub async fn upload_file(
     let folder = q_first(&q, "folder")
         .filter(|s| !s.is_empty())
         .map(String::from);
+    // 需求附件：只有需求作者能上传，文件挂在 `req:<id>` 下
+    let req_id = q_first(&q, "req_id")
+        .filter(|s| !s.is_empty())
+        .map(String::from);
     let len = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
@@ -894,11 +910,17 @@ pub async fn upload_file(
         ));
     }
     let default_quota = st.files.0.cfg.default_quota;
-    let (u2, p2, f2) = (uid.clone(), parent.clone(), folder.clone());
+    let (u2, p2, f2, r2) = (uid.clone(), parent.clone(), folder.clone(), req_id.clone());
     let (target, used, quota) = st
         .db
         .run(move |c| {
-            let target = target_folder(c, &u2, p2.as_deref(), f2.as_deref())?;
+            let target = match &r2 {
+                Some(r) => {
+                    crate::requirements::check_attachment_slot(c, &u2, r)?;
+                    Some(req_parent(r))
+                }
+                None => target_folder(c, &u2, p2.as_deref(), f2.as_deref())?,
+            };
             let (used, _) = files_used(c, &u2)?;
             let (quota, _) = files_quota(c, &u2, default_quota)?;
             Ok((target, used, quota))
@@ -963,10 +985,12 @@ async fn finish_store(
     let res = st
         .db
         .run(move |c| {
-            // 文件夹可能在上传期间被删掉，这时放到根目录
+            // 文件夹可能在上传期间被删掉，这时放到根目录；需求被删掉时放弃这次上传
             let mut r = r2;
-            if let Some(p) = &r.parent_id {
-                if get_file(c, &r.user_id, p)?.is_none() {
+            if let Some(p) = r.parent_id.clone() {
+                if let Some(req) = p.strip_prefix(REQ_PARENT_PREFIX) {
+                    crate::requirements::check_attachment_slot(c, &r.user_id, req)?;
+                } else if get_file(c, &r.user_id, &p)?.is_none() {
                     r.parent_id = None;
                 }
             }
@@ -1628,6 +1652,11 @@ pub async fn file_text(
         .unwrap_or(200_000)
         .clamp(1, MAX_TEXT_BYTES);
     let f = st.db.run(move |c| must_get(c, &uid, &id)).await?;
+    Ok(ok_json(200, &read_text(&st, &f, max).await?))
+}
+
+/// 按 UTF-8 读出文本文件的开头（最多 `max` 字节）。调用方负责权限检查。
+pub async fn read_text(st: &St, f: &FileRow, max: usize) -> ApiResult<Value> {
     if f.kind != "file" || f.status != "ready" {
         return Err(ApiError::new(409, "not_ready", "文件还没有准备好"));
     }
@@ -1674,10 +1703,9 @@ pub async fn file_text(
     let truncated = buf.len() > max || (f.size as usize) > max;
     buf.truncate(max);
     let text = String::from_utf8_lossy(trim_utf8_tail(&buf)).into_owned();
-    Ok(ok_json(
-        200,
-        &json!({ "id": f.id, "name": f.name, "mime": mime, "size": f.size, "text": text, "truncated": truncated }),
-    ))
+    Ok(
+        json!({ "id": f.id, "name": f.name, "mime": mime, "size": f.size, "text": text, "truncated": truncated }),
+    )
 }
 
 /// 服务重启时中断的转存的失败原因（存库为中文，读出时按语言翻译）。

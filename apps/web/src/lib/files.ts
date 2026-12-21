@@ -118,11 +118,13 @@ export function uploadFile(
   parentId: string | null,
   onProgress: (sent: number) => void,
   onXhr?: (x: XMLHttpRequest) => void,
+  /** 作为这条需求的附件上传（不进「文件」列表），此时忽略 parentId */
+  reqId?: string,
 ): Promise<FileItem> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     onXhr?.(xhr);
-    xhr.open('POST', buildUrl('/files/upload', { name, parent_id: parentId }));
+    xhr.open('POST', buildUrl('/files/upload', reqId ? { name, req_id: reqId } : { name, parent_id: parentId }));
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');

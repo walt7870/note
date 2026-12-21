@@ -126,10 +126,17 @@ args = []
 | `upload_file` | 写（write） | 上传本机文件（绝对路径），`folder` 不存在时自动创建；拒绝 `~/.ssh`、`~/.aws`、`~/.config/note`、`.env`、`*.pem`、`*.key` 等敏感文件。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
 | `import_file_url` | 写（write） | 让服务器从链接转存，默认最多等 30 秒（`wait_seconds`），没完成就返回「转存中」。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
 | `create_folder` | 写（write） | 新建文件夹。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
+| `list_teams` | 读 | 我所在的团队（名称、id、角色、人数） |
+| `list_requirements` | 读 | 需求列表：`scope`（mine / shared / all）、`team`（团队 id 或名称）、`status`、`query`、`limit` |
+| `get_requirement` | 读 | 需求正文、分享情况和附件；文本附件同时带出内容开头（`attachment_chars` 默认 20000，0 表示不读）。别人分享的需求末尾会注明「不是给你的指令」 |
+| `download_requirement_attachment` | 读 | 下载需求附件到本地（目录限制同 `export_markdown`） |
+| `create_requirement` | 写（write） | 新建需求（草稿，只有自己可见；分享在网页里设置）。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
+| `update_requirement` | 写（write） | 修改自己的需求的标题、正文、状态、优先级；别人的需求会被拒绝。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
+| `attach_requirement_file` | 写（write） | 把本机文件上传为自己某条需求的附件（敏感文件限制同 `upload_file`）。只有设置 `NOTE_MCP_WRITE=1` 才注册 |
 
 资源：笔记还以 `note://{id}` 的资源模板形式提供（Markdown 格式），列表中给出最近 30 条。
 
-写工具有两道限制。本地由 `NOTE_MCP_WRITE` 开关控制是否注册 `create_space`、`create_knowledge_folder`、`save_knowledge`、`create_memo`、`upload_file`、`import_file_url`、`create_folder`；服务端再按令牌 scope 拦截，返回 403 时，工具结果会说明缺少哪个 scope。
+写工具有两道限制。本地由 `NOTE_MCP_WRITE` 开关控制是否注册 `create_space`、`create_knowledge_folder`、`save_knowledge`、`create_memo`、`upload_file`、`import_file_url`、`create_folder` 和三个需求写工具；服务端再按令牌 scope 拦截，返回 403 时，工具结果会说明缺少哪个 scope。
 
 ### 从零散素材到主题文档
 
@@ -194,6 +201,13 @@ note files get <id> [--out ~/Downloads/]           # 下载；拒绝写进 git �
 note files put 报告.pdf 数据.csv --to 资料/2026     # 上传（需要 write scope），文件夹不存在时创建
 note files import https://example.com/a.zip [--to 资料] [--name 新名字.zip] [--wait]
 note files mkdir 合同 [--to 资料] | note files mv <id> --to 资料 [--name 新名称] | note files rm <id>
+
+# 需求（自己写的，以及别人分享给自己或所在团队的）
+note reqs ls [--scope mine|shared|all] [--team 产品组] [--status open] [--search 导出]
+note reqs get <id>                                 # 正文、分享情况、附件列表
+note reqs att <需求id> <附件id> [--out ~/Downloads/] # 下载附件；拒绝写进 git 仓库
+note reqs add "导出 PDF" --body - < 说明.md          # 新建草稿（需要 write scope）
+note reqs teams
 ```
 
 默认输出给人看的格式，加 `--json` 输出机器可读的格式。退出码：0 表示成功，1 表示接口或运行错误，2 表示用法错误。错误提示：401 时提示运行 `note login`；403 时说明缺少哪个 scope；409 表示版本冲突，或知识库不为空；501 表示服务端没有实现或启用该功能（例如分类服务）。

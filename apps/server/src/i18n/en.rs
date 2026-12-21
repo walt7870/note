@@ -639,6 +639,58 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "name 不能包含控制字符",
         "name can't contain control characters.",
     ),
+    // ---------- 团队 ----------
+    ("团队不存在", "Team not found."),
+    (
+        "只有团队所有者可以这样做",
+        "Only the team owner can do this.",
+    ),
+    ("团队名称不能为空", "Team name can't be empty."),
+    ("最多加入 {n} 个团队", "You can join up to {n} teams."),
+    (
+        "这个团队已满（最多 {n} 人）",
+        "This team is full (up to {n} members).",
+    ),
+    ("请输入邀请码", "Enter an invite code."),
+    (
+        "邀请码无效，请向团队所有者确认",
+        "Invalid invite code. Check it with the team owner.",
+    ),
+    (
+        "所有者不能退出团队；不再需要这个团队时可以解散它",
+        "The owner can't leave the team. Delete the team if it's no longer needed.",
+    ),
+    ("成员不存在", "Member not found."),
+    // ---------- 需求 ----------
+    ("需求不存在", "Requirement not found."),
+    (
+        "只有作者可以修改这条需求",
+        "Only the author can change this requirement.",
+    ),
+    (
+        "每条需求最多 {n} 个附件",
+        "A requirement can have up to {n} attachments.",
+    ),
+    ("附件不存在", "Attachment not found."),
+    ("需求标题不能为空", "Requirement title can't be empty."),
+    ("version 必须是整数", "version must be an integer."),
+    (
+        "版本冲突：需求已在其他地方修改",
+        "Version conflict: this requirement was changed somewhere else.",
+    ),
+    ("{key} 必须是 id 数组", "{key} must be an array of ids."),
+    (
+        "最多分享给 {n} 个团队或成员",
+        "You can share with up to {n} teams or members.",
+    ),
+    (
+        "只能分享给自己所在的团队",
+        "You can only share with teams you belong to.",
+    ),
+    (
+        "只能分享给同一团队的成员",
+        "You can only share with members of your teams.",
+    ),
     ("模板", "Theme"),
     ("布尔值", "boolean"),
     ("数字", "number"),

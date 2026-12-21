@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { NoteClient, NoteApiError, parseSince } from './client.js';
 import { loadConfig, writeConfigFile, maskToken, checkConfigPermissions, readConfigFile, normalizeBaseUrl, DEFAULT_BASE_URL } from './config.js';
-import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes } from './format.js';
+import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes, formatRequirementSummary, formatRequirementHeader } from './format.js';
 import { noteToMarkdown } from './markdown.js';
 import { exportNote, ExportPathError, resolveDownloadTarget } from './export.js';
 
@@ -41,6 +41,14 @@ const HELP = `note —— 个人笔记命令行（API 客户端）
   note files mv <id> [--to <文件夹>|--root] [--name <新名称>]
                                                  移动或改名
   note files rm <id>                              删除（文件夹连同里面的文件）
+
+  需求（网页「需求」页；可读到自己写的、以及别人分享给自己或所在团队的）：
+  note reqs ls [--scope mine|shared|all] [--team <团队名称或id>] [--status draft|open|doing|done|closed] [--search <关键词>] [--limit N] [--json]
+  note reqs get <id> [--json]                    读取正文、分享情况与附件列表
+  note reqs att <需求id> <附件id> [--out <文件或目录>]
+                                                 下载附件（默认当前目录）；拒绝写进 git 仓库目录
+  note reqs add <标题> [--body <正文|->] [--json]  新建需求（草稿，只有自己可见）
+  note reqs teams [--json]                       我所在的团队
 
 环境变量：NOTE_BASE_URL、NOTE_TOKEN（优先于配置文件）、NOTE_EXPORT_DIRS（冒号分隔，额外允许的导出目录）、
           NOTE_CONFIG_DIR（改配置目录，默认 ~/.config/note）
@@ -491,6 +499,66 @@ const COMMANDS = {
         }
         default:
           throw new UsageError(`未知的 files 子命令：${sub}`);
+      }
+    },
+  },
+  reqs: {
+    options: {
+      scope: { type: 'string' },
+      team: { type: 'string' },
+      status: { type: 'string' },
+      search: { type: 'string' },
+      limit: { type: 'string' },
+      out: { type: 'string', short: 'o' },
+      body: { type: 'string' },
+    },
+    async run(ctx) {
+      need(ctx, 1, 'ls|get|att|add|teams');
+      const [sub, ...args] = ctx.positionals;
+      const v = ctx.values;
+      const client = ctx.client();
+      switch (sub) {
+        case 'ls': {
+          if (v.scope && !['mine', 'shared', 'all'].includes(v.scope)) throw new UsageError('--scope 只能是 mine、shared 或 all');
+          const team_id = v.team ? await client.resolveTeamId(v.team) : undefined;
+          const r = await client.listRequirements({ scope: v.scope, team_id, status: v.status, q: v.search, limit: v.limit ? Number(v.limit) : undefined });
+          if (v.json) return ctx.json(r);
+          if (!r.items.length) return ctx.out('（没有符合条件的需求）');
+          ctx.out(r.items.map(formatRequirementSummary).join('\n'));
+          if (r.next_offset != null) ctx.out('\n（还有更多，加大 --limit 查看）');
+          return;
+        }
+        case 'get': {
+          if (!args[0]) throw new UsageError('缺少参数：<id>');
+          const r = await client.getRequirement(args[0]);
+          if (v.json) return ctx.json({ ...r, attachments: r.attachments.map((a) => ({ ...a, download_url: a.download_url ? client.absoluteUrl(a.download_url) : undefined })) });
+          return ctx.out(`${formatRequirementHeader(r)}\n\n${r.body || '（正文为空）'}`);
+        }
+        case 'att': {
+          if (args.length < 2) throw new UsageError('缺少参数：<需求id> <附件id>');
+          const r = await client.getRequirement(args[0]);
+          const f = r.attachments.find((x) => x.id === args[1]);
+          if (!f) throw new NoteApiError(`需求「${r.title}」里没有这个附件：${args[1]}`, { code: 'not_found' });
+          const target = resolveDownloadTarget(f.name, v.out, { env: ctx.io.env, mode: 'cli', cwd: ctx.io.cwd });
+          const res = await client.downloadTo(f, target);
+          if (v.json) return ctx.json({ id: f.id, ...res });
+          return ctx.out(`已保存：${res.path}（${formatBytes(res.bytes)}）`);
+        }
+        case 'add': {
+          if (!args[0]) throw new UsageError('缺少参数：<标题>');
+          const body = v.body === '-' ? await readAllStdin(ctx.io.stdin) : v.body;
+          const r = await client.createRequirement({ title: args[0], body });
+          if (v.json) return ctx.json(r);
+          return ctx.out(`已新建需求：${r.title}  [${r.id}]（草稿，只有自己可见；在网页里设置分享）`);
+        }
+        case 'teams': {
+          const { items } = await client.listTeams();
+          if (v.json) return ctx.json(items);
+          if (!items.length) return ctx.out('（还没有加入任何团队）');
+          return ctx.out(items.map((t) => `${t.name}  [${t.id}]  ${t.role === 'owner' ? '所有者' : '成员'} · ${t.member_count} 人`).join('\n'));
+        }
+        default:
+          throw new UsageError(`未知的 reqs 子命令：${sub}`);
       }
     },
   },

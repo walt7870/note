@@ -463,18 +463,28 @@ async fn list_thumbnails_and_space_gallery() {
     let space = env.post("/spaces", json!({"name": "相册"})).await.data;
     let sid = space["id"].as_str().unwrap().to_string();
     let n = env
-        .post("/notes", json!({"kind": "doc", "title": "旅行", "body_md": "", "space_id": sid}))
+        .post(
+            "/notes",
+            json!({"kind": "doc", "title": "旅行", "body_md": "", "space_id": sid}),
+        )
         .await
         .data;
     let nid = n["id"].as_str().unwrap().to_string();
     for i in 0..4u32 {
         let r = env
-            .upload(&fixtures::plain_jpeg(30 + i, 20), &format!("{i}.jpg"), "image/jpeg", Some(&nid), None)
+            .upload(
+                &fixtures::plain_jpeg(30 + i, 20),
+                &format!("{i}.jpg"),
+                "image/jpeg",
+                Some(&nid),
+                None,
+            )
             .await;
         assert_eq!(r.status, 201);
     }
     // 一张无法预览的：计数，但不出现在缩略图里
-    env.upload(HEIC, "x.heic", "image/heic", Some(&nid), None).await;
+    env.upload(HEIC, "x.heic", "image/heic", Some(&nid), None)
+        .await;
     let plain = memo(&env).await;
 
     let list = env.get("/notes?limit=10").await.data;
@@ -501,7 +511,13 @@ async fn list_thumbnails_and_space_gallery() {
     assert_eq!(a[0]["note_id"], nid.as_str());
     assert_eq!(a[0]["note_title"], "旅行");
     let cur = g1.data["next_cursor"].as_str().unwrap();
-    let g2 = env.get(&format!("/spaces/{sid}/images?limit=3&cursor={}", urlencode(cur))).await.data;
+    let g2 = env
+        .get(&format!(
+            "/spaces/{sid}/images?limit=3&cursor={}",
+            urlencode(cur)
+        ))
+        .await
+        .data;
     assert_eq!(g2["items"].as_array().unwrap().len(), 1);
     assert_eq!(g2["next_cursor"], Value::Null);
     // 移到回收站后图库里不再显示
@@ -512,7 +528,14 @@ async fn list_thumbnails_and_space_gallery() {
     let other = env.create_user("o@example.com", "member");
     let ot = env.token_for(&other, &["read"]);
     let r = env
-        .req_with("GET", &format!("/spaces/{sid}/images"), ReqOpts { token: Some(Some(&ot)), ..Default::default() })
+        .req_with(
+            "GET",
+            &format!("/spaces/{sid}/images"),
+            ReqOpts {
+                token: Some(Some(&ot)),
+                ..Default::default()
+            },
+        )
         .await;
     assert_eq!(r.status, 404);
 }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Archive, BookOpen, ChevronRight, CloudUpload, Files, FolderOpen, House, Info, KeyRound,
+  Archive, BookOpen, ChevronRight, ClipboardList, CloudUpload, Files, FolderOpen, House, Info, KeyRound,
   Palette, RotateCcw, ShieldCheck, Smartphone, Trash2, UserRound, type LucideIcon,
 } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
@@ -82,6 +82,7 @@ export function ProfileHome() {
             <h2>{t('profile.content')}</h2>
             <div className="profile-group profile-links">
               <LinkRow to="#/files" icon={FolderOpen}>{t('profile.files')}</LinkRow>
+              <LinkRow to="#/reqs" icon={ClipboardList}>{t('nav.reqs')}</LinkRow>
               <LinkRow to="#/search?scope=materials" icon={Files}>{t('knowledge.raw')}</LinkRow>
               <LinkRow to="#/search?scope=knowledge" icon={BookOpen}>{t('knowledge.docs')}</LinkRow>
               <LinkRow to="#/settings/archived" icon={Archive}>{t('list.status.archived')}</LinkRow>

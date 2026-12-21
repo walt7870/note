@@ -1,4 +1,4 @@
-import { ArrowUpCircle, BookOpen, ChevronRight, FolderOpen, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, ChevronRight, ClipboardList, FolderOpen, Pencil, Plus, Settings, Smartphone, Trash2 } from 'lucide-react';
 import { Menu } from '../components/Menu';
 import { t } from '../i18n';
 import { EmptyState, ListState, PaneHeader } from '../components/Split';
@@ -93,6 +93,18 @@ export function SpacesPage() {
               <span className="card-main">
                 <span className="card-title">{t('space.filesCard.title')}</span>
                 <span className="card-sub">{t('space.filesCard.desc')}</span>
+              </span>
+              <ChevronRight size={16} aria-hidden className="card-chev" />
+            </a>
+          </li>
+          <li className="card-item">
+            <a className="card-link" href={href('/reqs')}>
+              <span className="tile">
+                <ClipboardList size={18} aria-hidden />
+              </span>
+              <span className="card-main">
+                <span className="card-title">{t('space.reqsCard.title')}</span>
+                <span className="card-sub">{t('space.reqsCard.desc')}</span>
               </span>
               <ChevronRight size={16} aria-hidden className="card-chev" />
             </a>

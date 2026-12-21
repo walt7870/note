@@ -118,6 +118,11 @@ export function resetAccounts() {
 }
 resetAccounts();
 
+/** 需求与团队模拟用：按 id 取账号（名字、邮箱）。 */
+export function mockUserById(id: string): MockUser | undefined {
+  return users.find((u) => u.id === id);
+}
+
 export function sessionOf(auth: string | undefined): { user: MockUser; scopes: string[]; token: string } | null {
   const tok = auth?.replace(/^Bearer /, '') ?? '';
   const s = sessions.get(tok);

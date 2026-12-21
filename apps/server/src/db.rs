@@ -290,6 +290,49 @@ const MIGRATIONS: &[&str] = &[
       );
       CREATE INDEX knowledge_material ON knowledge_sources(material_id, material_version);
     "#,
+    // 需求与团队（docs/PLAN-requirements.md）：需求归作者所有，可分享给团队或同团队的个人，接收方只读。
+    // 需求附件是作者「文件」里的记录，parent_id 为 `req:<需求 id>`，不出现在「文件」列表里。
+    r#"
+      CREATE TABLE teams (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        invite_code TEXT NOT NULL UNIQUE,
+        created_by TEXT NOT NULL REFERENCES users(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE team_members (
+        team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        role TEXT NOT NULL DEFAULT 'member',   -- owner | member
+        joined_at TEXT NOT NULL,
+        PRIMARY KEY (team_id, user_id)
+      );
+      CREATE INDEX team_members_user ON team_members(user_id);
+
+      CREATE TABLE requirements (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'draft',      -- draft | open | doing | done | closed
+        priority TEXT NOT NULL DEFAULT 'normal',   -- low | normal | high | urgent
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX requirements_user ON requirements(user_id, updated_at);
+
+      -- 分享目标：team（团队全体成员）或 user（同团队的个人）
+      CREATE TABLE requirement_shares (
+        req_id TEXT NOT NULL REFERENCES requirements(id) ON DELETE CASCADE,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (req_id, target_type, target_id)
+      );
+      CREATE INDEX requirement_shares_target ON requirement_shares(target_type, target_id);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

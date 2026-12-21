@@ -77,7 +77,11 @@ pub fn is_package(name: &str) -> bool {
 pub fn cache_control(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
     // latest.json：Windows 客户端自动更新读取的版本信息，必须每次都拿最新的
-    if lower == "index.html" || lower == "manifest.json" || lower == "latest.json" || lower.ends_with(".html") {
+    if lower == "index.html"
+        || lower == "manifest.json"
+        || lower == "latest.json"
+        || lower.ends_with(".html")
+    {
         "no-cache"
     } else if is_package(name) && VERSIONED.is_match(name) {
         "public, max-age=31536000, immutable"

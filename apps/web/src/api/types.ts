@@ -318,3 +318,63 @@ export interface FileText {
   text: string;
   truncated: boolean;
 }
+
+// ---- 需求与团队（docs/API.md「需求」「团队」） ----
+export type ReqStatus = 'draft' | 'open' | 'doing' | 'done' | 'closed';
+export type ReqPriority = 'low' | 'normal' | 'high' | 'urgent';
+export const REQ_STATUSES: ReqStatus[] = ['draft', 'open', 'doing', 'done', 'closed'];
+export const REQ_PRIORITIES: ReqPriority[] = ['low', 'normal', 'high', 'urgent'];
+
+export interface RequirementSummary {
+  id: string;
+  title: string;
+  status: ReqStatus;
+  priority: ReqPriority;
+  version: number;
+  owner: { id: string; name: string };
+  mine: boolean;
+  excerpt: string;
+  attachment_count: number;
+  /** 只有作者能看到：分享给了几个团队、几个人 */
+  shared?: { teams: number; users: number };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Requirement extends Omit<RequirementSummary, 'excerpt' | 'attachment_count' | 'shared'> {
+  body: string;
+  attachments: FileItem[];
+  /** 作者视角：分享目标（active=false 表示对方已不在团队里，暂不可见） */
+  shares?: { teams: { id: string; name: string; active: boolean }[]; users: { id: string; name: string; active: boolean }[] };
+  /** 读者视角：经由哪些团队可见、是否直接分享给了自己 */
+  via?: { teams: { id: string; name: string }[]; direct: boolean };
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  role: 'owner' | 'member';
+  member_count: number;
+  /** 只有所有者能看到 */
+  invite_code?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: 'owner' | 'member';
+  joined_at: string;
+  active: boolean;
+}
+
+export interface TeamDetail extends Team {
+  members: TeamMember[];
+}
+
+export interface ShareTargets {
+  teams: { id: string; name: string }[];
+  users: { id: string; name: string; email: string }[];
+}

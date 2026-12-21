@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -22,6 +22,8 @@ import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { FilesPage } from './pages/FilesPage';
 import { SharePage } from './pages/SharePage';
+import { RequirementsPage } from './pages/RequirementsPage';
+import { TeamsPage } from './pages/TeamsPage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TagPage } from './pages/TagPage';
@@ -179,6 +181,12 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'files':
       page = <FilesPage key={route.parts[1] ?? ''} route={route} />;
       break;
+    case 'reqs':
+      page = <RequirementsPage route={route} />;
+      break;
+    case 'teams':
+      page = <TeamsPage route={route} />;
+      break;
     default:
       page = null;
   }
@@ -187,6 +195,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     (section === 'space' && route.parts[2]) ||
     (section === 'tag' && route.parts[2]) ||
     (section === 'search' && route.parts[1]) ||
+    (section === 'reqs' && route.parts[1]) ||
     section === 'note'
   );
 
@@ -259,8 +268,11 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
     { key: 'recent', label: t('nav.recent'), icon: <Clock3 size={16} aria-hidden />, to: '/recent' },
     { key: 'search', label: t('common.search'), icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
     { key: 'files', label: t('nav.files'), icon: <FolderOpen size={16} aria-hidden />, to: '/files' },
+    { key: 'reqs', label: t('nav.reqs'), icon: <ClipboardList size={16} aria-hidden />, to: '/reqs' },
     { key: 'share', label: t('nav.share'), icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
   ];
+  // 团队页从「需求」进入，侧栏仍高亮「需求」
+  const isOn = (k: string) => section === k || (k === 'reqs' && section === 'teams');
   const shownTags = allTags ? tags ?? [] : (tags ?? []).slice(0, 12);
   return (
     <nav className="sidebar" aria-label={t('nav.main')}>
@@ -273,7 +285,7 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
       <ul className="side-nav">
         {nav.map((n) => (
           <li key={n.key}>
-            <a className={`nav ${section === n.key ? 'is-on' : ''}`} href={href(n.to)} aria-current={section === n.key ? 'page' : undefined} title={n.label}>
+            <a className={`nav ${isOn(n.key) ? 'is-on' : ''}`} href={href(n.to)} aria-current={isOn(n.key) ? 'page' : undefined} title={n.label}>
               {n.icon}
               <span className="side-label">{n.label}</span>
               {n.count && <span className="count">{n.count}</span>}
@@ -425,7 +437,7 @@ function BottomNav({ section }: { section: string }) {
     { key: ['recent'], label: t('nav.recent'), icon: <Clock3 size={22} aria-hidden />, to: '/recent' },
     { key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' },
-    { key: ['settings', 'files'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
+    { key: ['settings', 'files', 'reqs', 'teams'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
   ];
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>

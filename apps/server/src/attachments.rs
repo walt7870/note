@@ -360,9 +360,23 @@ fn hmac(secret: &str, uid: &str, id: &str, exp: &str) -> String {
 
 /// 签名：有效期按小时取整，同一小时内签出的地址相同，便于浏览器缓存。返回 (exp, sig)。
 pub fn sign_attachment_at(secret: &str, uid: &str, id: &str, now_ms: i64) -> (i64, String) {
-    let exp =
-        ((now_ms as f64 / 1000.0 + SIGNATURE_TTL_SECONDS as f64) / 3600.0).ceil() as i64 * 3600;
+    sign_attachment_ttl_at(secret, uid, id, now_ms, SIGNATURE_TTL_SECONDS)
+}
+
+/// 指定有效期（秒）的签名；到期时间向上取整到整点，便于浏览器缓存。
+pub fn sign_attachment_ttl_at(
+    secret: &str,
+    uid: &str,
+    id: &str,
+    now_ms: i64,
+    ttl_seconds: i64,
+) -> (i64, String) {
+    let exp = ((now_ms as f64 / 1000.0 + ttl_seconds as f64) / 3600.0).ceil() as i64 * 3600;
     (exp, hmac(secret, uid, id, &exp.to_string()))
+}
+
+pub fn sign_attachment_ttl(secret: &str, uid: &str, id: &str, ttl_seconds: i64) -> (i64, String) {
+    sign_attachment_ttl_at(secret, uid, id, now_ms(), ttl_seconds)
 }
 
 pub fn sign_attachment(secret: &str, uid: &str, id: &str) -> (i64, String) {

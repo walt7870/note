@@ -149,6 +149,34 @@ function seedFor(user: string) {
   add(user, { kind: 'file', name: 'presentation-final.pptx', status: 'failed', source_url: 'https://example.com/private/presentation-final.pptx', error: '对方返回 HTTP 403', created_at: iso(20), updated_at: iso(19) });
 }
 
+// ---- 需求附件：parent_id 为 `req:<需求 id>`，不出现在「文件」列表和搜索里（与服务端一致） ----
+type ReqCheck = (user: string, reqId: string) => { status: number; code: string; message: string } | null;
+let reqCheck: ReqCheck = () => ({ status: 404, code: 'not_found', message: '需求不存在' });
+export function setReqUploadCheck(fn: ReqCheck) {
+  reqCheck = fn;
+}
+/** 需求附件（带签名下载地址）。 */
+export function reqFiles(owner: string, reqId: string) {
+  return [...files.values()]
+    .filter((f) => f.user === owner && f.parent_id === `req:${reqId}`)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((f) => {
+      const { parent_id: _p, backend: _b, ...rest } = view(f) as Record<string, unknown>;
+      return rest;
+    });
+}
+export function reqFileText(owner: string, reqId: string, fid: string) {
+  const f = files.get(fid);
+  return f && f.user === owner && f.parent_id === `req:${reqId}` ? f : undefined;
+}
+export function deleteReqFiles(owner: string, reqId: string, fid?: string) {
+  for (const f of [...files.values()]) if (f.user === owner && f.parent_id === `req:${reqId}` && (!fid || f.id === fid)) files.delete(f.id);
+}
+export function addReqFile(owner: string, reqId: string, name: string, data: Buffer, minutesAgo = 0) {
+  return fileWith(owner, name, data, `req:${reqId}`, minutesAgo);
+}
+export { isText as isTextMime };
+
 export function resetFiles() {
   files = new Map();
   seeded.clear();
@@ -232,7 +260,7 @@ export function handleFiles(
     const parent = url.searchParams.get('parent_id') || null;
     if (parent && mine(parent)?.kind !== 'folder') return fail(404, 'not_found', '文件夹不存在'), true;
     const items = q
-      ? [...files.values()].filter((f) => f.user === user && f.name.toLowerCase().includes(q.toLowerCase()))
+      ? [...files.values()].filter((f) => f.user === user && !f.parent_id?.startsWith('req:') && f.name.toLowerCase().includes(q.toLowerCase()))
       : children(user, parent);
     return send(200, { folder: q ? null : parent, path: q ? [] : crumbsOf(user, parent), items: items.map(view), usage: usage(user) }), true;
   }
@@ -247,8 +275,13 @@ export function handleFiles(
   if (path === '/files/upload' && method === 'POST') {
     const name = url.searchParams.get('name')?.trim();
     if (!name) return fail(400, 'bad_request', '缺少文件名（?name=）'), true;
-    const parent = url.searchParams.get('parent_id') || null;
-    if (!folderOk(parent)) return fail(404, 'not_found', '文件夹不存在'), true;
+    const reqId = url.searchParams.get('req_id') || null;
+    if (reqId) {
+      const bad = reqCheck(user, reqId);
+      if (bad) return fail(bad.status, bad.code, bad.message), true;
+    }
+    const parent = reqId ? `req:${reqId}` : url.searchParams.get('parent_id') || null;
+    if (!reqId && !folderOk(parent)) return fail(404, 'not_found', '文件夹不存在'), true;
     if (raw.length > MAX_FILE) return fail(413, 'file_too_large', '单个文件最大 1.0 GB'), true;
     const u = usage(user);
     if (u.used_bytes + raw.length > u.quota_bytes) return fail(413, 'quota_exceeded', '文件空间不够。删除不用的文件，或联系管理员扩容'), true;

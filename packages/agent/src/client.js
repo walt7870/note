@@ -19,6 +19,11 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
  *   progress?: { received: number, total: number|null }, download_url?: string, inline_url?: string, preview?: string|null, text?: boolean,
  *   path?: {id:string,name:string}[] }} FileItem
  * @typedef {{ used_bytes: number, count: number, quota_bytes: number, custom: boolean, max_file_bytes: number, backend: string }} FilesUsage
+ * @typedef {{ id: string, title: string, status: string, priority: string, version: number, owner: {id:string,name:string}, mine: boolean,
+ *   excerpt: string, attachment_count: number, shared?: {teams:number,users:number}, created_at: string, updated_at: string }} RequirementSummary
+ * @typedef {RequirementSummary & { body: string, attachments: FileItem[], shares?: {teams:{id:string,name:string,active:boolean}[], users:{id:string,name:string,active:boolean}[]},
+ *   via?: {teams:{id:string,name:string}[], direct:boolean} }} Requirement
+ * @typedef {{ id: string, name: string, role: 'owner'|'member', member_count: number, invite_code?: string, created_at: string, updated_at: string }} Team
  */
 
 /** 各路径所需 scope，用于 403 提示。 */
@@ -303,6 +308,67 @@ export class NoteClient {
   /** @param {string} id */
   deleteFile(id) {
     return this.request('DELETE', `/files/${encodeURIComponent(id)}`);
+  }
+
+  // ---------- 需求与团队 ----------
+
+  /**
+   * 列出可见的需求：scope=mine 我的、shared 别人分享给我的（含团队）、all 全部；team_id 只看分享到某个团队的。
+   * @param {{ scope?: 'mine'|'shared'|'all', team_id?: string, status?: string, q?: string, limit?: number, offset?: number }} [params]
+   * @returns {Promise<{ items: RequirementSummary[], next_offset: number|null }>}
+   */
+  listRequirements(params = {}) {
+    return this.request('GET', '/requirements', { query: params });
+  }
+
+  /** @param {string} id @returns {Promise<Requirement>} */
+  getRequirement(id) {
+    return this.request('GET', `/requirements/${encodeURIComponent(id)}`);
+  }
+
+  /** @param {{ title: string, body?: string, status?: string, priority?: string }} body @returns {Promise<Requirement>} */
+  createRequirement(body) {
+    return this.request('POST', '/requirements', { body });
+  }
+
+  /** @param {string} id @param {{ title?: string, body?: string, status?: string, priority?: string, version?: number }} body @returns {Promise<Requirement>} */
+  patchRequirement(id, body) {
+    return this.request('PATCH', `/requirements/${encodeURIComponent(id)}`, { body });
+  }
+
+  /** 需求附件的文本内容（读者也可读）。 @param {string} id @param {string} fid @param {number} [max] */
+  requirementAttachmentText(id, fid, max) {
+    return this.request('GET', `/requirements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fid)}/text`, { query: { max } });
+  }
+
+  /**
+   * 给自己的需求上传附件（流式）。
+   * @param {string} reqId @param {string} localPath @param {{ name?: string }} [opts]
+   * @returns {Promise<FileItem>}
+   */
+  uploadRequirementAttachment(reqId, localPath, opts = {}) {
+    const st = fs.statSync(localPath);
+    if (!st.isFile()) throw new NoteApiError(`不是普通文件：${localPath}`, { code: 'not_file' });
+    const name = opts.name || localPath.split(/[\\/]/).pop() || 'file';
+    const stream = /** @type {ReadableStream} */ (Readable.toWeb(fs.createReadStream(localPath)));
+    const timeoutMs = Math.max(120_000, Math.ceil(st.size / 1_000_000) * 1000);
+    return this.request('POST', '/files/upload', { query: { name, req_id: reqId }, raw: { stream, length: st.size }, timeoutMs });
+  }
+
+  /** @returns {Promise<{ items: Team[] }>} */
+  listTeams() {
+    return this.request('GET', '/teams');
+  }
+
+  /** 团队 id 或名称 → id（名称不区分大小写，必须唯一）。 @param {string} nameOrId */
+  async resolveTeamId(nameOrId) {
+    const { items } = await this.listTeams();
+    const byId = items.find((t) => t.id === nameOrId);
+    if (byId) return byId.id;
+    const hits = items.filter((t) => t.name.toLowerCase() === nameOrId.toLowerCase());
+    if (hits.length === 1) return hits[0].id;
+    if (hits.length > 1) throw new NoteApiError(`有多个团队叫「${nameOrId}」，请改用团队 id`, { code: 'ambiguous_team' });
+    throw new NoteApiError(`找不到团队「${nameOrId}」（只能查看自己所在的团队）`, { code: 'team_not_found' });
   }
 
   /** 下载地址（相对地址补全为绝对地址）。签名地址 7 天内有效，不需要令牌。 @param {string} rel */

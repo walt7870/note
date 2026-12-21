@@ -28,6 +28,7 @@ npm test             # 语言包键集合一致、没有写死的中文
   | `old@note.test` | `old-pass-2026` | 已停用 |
 
   固定会话令牌 `mock-token`（管理员）和 `mock-token-writer`（成员）方便脚本直接写 localStorage。邀请码 `H4NC8VZ2LBQE` 有效，`P2RT6YWAXM3S` 已用完；链接令牌 `demo-verify`、`demo-reset` 可用，`expired-verify`、`expired-reset` 已过期。邮件不真正发出，`GET /api/v1/__mock/mail` 列出「已发送」的验证和重置邮件及链接。个人主题按用户分开存；笔记等业务数据在 mock 里**没有**按用户隔离（真实服务端会隔离）。
+- 需求与团队（`dev/mock/requirements.ts`）按 API.md「需求与团队」的可见规则按用户区分：`mock-token` 是「产品组」所有者（邀请码 `PRODUCT123`），`mock-token-writer` 是「设计评审」所有者（邀请码 `DESIGN2026`），两人互为对方团队的成员；标题含 `fail-save` 的需求保存时返回 500，用来看保存失败的提示。
 - `dev/roundtrip.html`：在 dev 服务下打开，检查 Markdown 往返（标题、嵌套列表、任务列表、代码块、引用、链接、图片、表格）是否稳定。
 
 ### 连真实服务

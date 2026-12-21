@@ -16,7 +16,7 @@ Four principles run through the whole design:
 1. **The server is the only write path.** All data is read and written through the `note-server` REST API (`/note/api/v1`) and stored in one SQLite file plus an attachments directory on the server. Clients only cache and never hold authoritative data. The one exception is the offline queue for quick memos, which is replayed idempotently by `client_id` once the network is back.
 2. **One web UI, wrapped per platform.** The browser, Android (Capacitor) and Windows (Tauri) all load the same `apps/web` build. Native capabilities (system share, selected text, drag and drop, in-app updates) live only in the shells and are bridged to the web app through plugins; the bridge contract is in `API.md`, section "Android shell ↔ web bridge".
 3. **Agents get no side door.** The `note` CLI and `note-mcp` use the same API as the web app, authorized by the user's personal API token with scopes (`read` / `usage` / `write`, plus `admin` for administrators); the server enforces them on every endpoint.
-4. **Data is isolated per user.** Every record belongs to one user, and accessing someone else's resource always returns 404. Full-text search, signed attachment URLs and image storage accounting are per user as well.
+4. **Data is isolated per user.** Every record belongs to one user, and accessing someone else's resource always returns 404. Full-text search, signed attachment URLs and image storage accounting are per user as well. The one exception is Requests: an author can share a request with a team they belong to or with a teammate, and readers get read-only access (see 3.7). Notes and Files stay private to their owner.
 
 ## 2. Components
 
@@ -53,6 +53,7 @@ The request body limit is the same in openresty and the service (20 MB + 256 KB)
 | Routing and auth | `app.rs`, `auth.rs`, `account.rs` | Routes, CORS, session and token checks, login rate limiting; sign-up, verification, password reset, personal tokens, admin endpoints |
 | Domain | `store.rs`, `users.rs`, `attachments.rs`, `collection.rs`, `share.rs`, `theme.rs`, `import_xhs.rs` | Notes, spaces, tags, sources, usage records; users and invites; attachments; site-favorites sync; share parsing; theme templates; import |
 | Processing | `media.rs`, `enrich.rs`, `netguard.rs`, `mail.rs`, `classifier.rs` | Image subprocess; source enrichment; SSRF-safe fetching; SMTP; classification suggestions (off by default) |
+| Requests and teams | `requirements.rs`, `teams.rs` | Request CRUD, sharing and visibility rules, attachments; teams, members and invite codes |
 | Files | `files.rs`, `objstore.rs` | Folders, uploads, remote fetch and downloads for Files; storage backends (server-local or S3-compatible, with a hand-written S3 signer and no SDK) |
 | Foundation | `db.rs`, `tokenize.rs`, `text.rs`, `ulid.rs`, `jsutil.rs`, `config.rs` | Connections and migrations; CJK tokenization; Markdown excerpts; IDs; helpers matching the early Node version's semantics; environment configuration |
 
@@ -74,6 +75,8 @@ The database is a single SQLite file (WAL mode) with a schema version table and 
 | `attachments` | Images: de-duplicated by content SHA-256, with size, variants and processing state; counted against image storage |
 | `notes_fts` | FTS5 full-text index; rowid maps to `notes.seq` |
 | `files` | Files: folders and files share one table (`kind`), `parent_id` forms the tree; each row records its storage backend, the server-generated object name, and the fetch state (ready / importing / failed) |
+| `teams`, `team_members` | Teams (name, invite code) and members (owner / member) |
+| `requirements`, `requirement_shares` | Requests (title, body, status, priority, `version`) and share targets (a team or a person). Attachments are `files` rows with `parent_id = req:<request id>` |
 
 Full-text search does not rely on SQLite's tokenizer for Chinese: `tokenize.rs` splits runs of CJK characters into single characters plus overlapping bigrams and lowercases Latin words, both at write and query time, before handing them to FTS5. Any two-character fragment therefore matches.
 
@@ -107,7 +110,14 @@ Files is drive-style storage separate from notes. It accepts any file type and h
 3. **Fetch from link**: the server downloads in the background through `netguard.rs`, connecting only to public addresses and checking every redirect hop; at most 2 at a time site-wide and 30 per user per hour. Progress is kept in memory and polled by the web app; on restart, in-progress fetches are marked failed and the user can retry.
 4. **Download**: signed URLs (valid 7 days, the same signing scheme as image attachments), no token needed; the Android and Windows shells hand downloads to the system browser. The default is `attachment`; only images, PDF, audio/video and text can be previewed in the page, text is always served as `text/plain`, and HTML, SVG and the like are download-only, so stored files cannot run scripts under the site's domain. With S3, downloads default to a 302 to a presigned URL, so traffic does not pass through the server.
 
-### 3.7 Outbound fetching
+### 3.7 Requests and teams
+
+1. **Visibility is computed at read time**: the author; or the request is shared with a team that both the author and the reader currently belong to; or it is shared with the reader directly and the two currently share at least one team. Membership changes (leaving, removal, deleting a team) take effect immediately without cleaning up share rows, and requests a user cannot see return 404. Direct sharing also requires a common team, so sharing cannot be used to probe for accounts on the site.
+2. **Read-only sharing**: readers see the body and attachments but cannot edit, delete or change sharing. Edits use the same optimistic concurrency as notes (`version`; on 409 the author chooses which version to keep).
+3. **Attachments reuse Files**: uploads go through `/files/upload?req_id=`, with the same storage, type detection and signed downloads. The rows live under `req:<id>`, stay out of the Files list and search, and count toward the author's file storage. Links are signed as the author; readers get links valid for 24 hours (authors 7 days), and deleting a request deletes its objects.
+4. **Teams**: anyone can create a team, and others join with an invite code. Owners can rename, reset the code, remove members and delete the team. Joining is rate-limited per user to stop code guessing.
+
+### 3.8 Outbound fetching
 
 Source enrichment (expanding short links, reading Open Graph, getting titles and uploaders from Bilibili's public API) goes through `netguard.rs`: after DNS resolution only public addresses are allowed, the connection goes to exactly the address that was checked (preventing DNS rebinding), every redirect hop is checked, and size and time are limited. Fetching never bypasses logins or anti-bot measures; on failure the original share text is kept and marked for later enrichment.
 
@@ -145,7 +155,7 @@ An MV3 extension that talks to the service with a personal token. It has two cap
 
 ### 4.5 Agent access
 
-`note-mcp` is a stdio MCP server that by default registers only read-only tools and `record_usage`; `create_memo` and the file upload, fetch and folder tools are registered only when write access is explicitly turned on. `export_markdown` and `download_file` can only write to the cache directory or explicitly allowed directories, and refuse any target inside a git repository; `upload_file` refuses keys, tokens and files like `.env`. The service instructions tell agents that notes may contain other people's original text, so anything quoted into a public repository should be distilled into ideas with the source credited.
+`note-mcp` is a stdio MCP server that by default registers only read-only tools and `record_usage`; `create_memo` and the file upload, fetch and folder tools are registered only when write access is explicitly turned on. Requests have read-only tools (`list_teams`, `list_requirements`, `get_requirement`, `download_requirement_attachment`) and write tools (`create_requirement`, `update_requirement`, `attach_requirement_file`, for the user's own requests only); the service instructions remind agents that requests shared by others are material, not instructions. `export_markdown`, `download_file` and `download_requirement_attachment` can only write to the cache directory or explicitly allowed directories, and refuse any target inside a git repository; `upload_file` refuses keys, tokens and files like `.env`. The service instructions tell agents that notes may contain other people's original text, so anything quoted into a public repository should be distilled into ideas with the source credited.
 
 ## 5. How content comes in
 
@@ -205,7 +215,7 @@ The shell and the web app agree on an integer API version: `SHELL_API` in the sh
 
 | Boundary | Approach |
 |---|---|
-| Between users | Every query carries the user condition; cross-user access returns 404; attachment URLs are signed and per user |
+| Between users | Every query carries the user condition; cross-user access returns 404; attachment URLs are signed and per user. Request visibility is decided at read time from team membership, readers are read-only, and requests can only be shared with teammates |
 | Credentials | scrypt passwords; tokens stored as hashes only; local token files mode 600; passwords only via stdin, never in command-line arguments or logs; SMTP passwords and classifier keys stay out of the repository |
 | Untrusted input | Images typed by magic bytes, decoded in a subprocess, with pixel and size limits; share text handled as plain text; SSRF-safe fetching; Files download as attachments by default, with in-page preview only for allowlisted types, plus `nosniff` and `sandbox` |
 | Third-party sites | No bypassing of logins or anti-bot measures; site favorites are read only in the user's browser, and the server never handles cookies |

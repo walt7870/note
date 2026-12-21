@@ -552,3 +552,73 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 ### 管理员
 
 `GET /admin/users` 的每个用户多一个 `files_storage`（与 `FilesUsage` 前四个字段相同）；`PATCH /admin/users/:id {files_quota_mb}` 设置单独的文件空间（1–16777216，`null` 恢复默认）。命令行 `note-server files check-s3` 按当前环境变量检查 S3 配置（写入、读取、删除一个探测对象）。
+
+## 需求与团队（v1，2026-12-21）
+
+「需求」是用户整理自己需求说明的地方：标题、Markdown 正文、状态、优先级和附件。作者可以把需求分享到自己所在的团队，或分享给同一团队里的某个人；读者只读，不能修改、删除或改分享。团队由用户自己创建，凭邀请码加入，与公司侧的组织架构无关。
+
+### 可见规则
+
+一条需求对某个用户可见，当且仅当满足其一：
+
+1. 他是作者；
+2. 需求分享到了某个团队，而**作者和他当前都在这个团队里**；
+3. 需求直接分享给了他，而**作者和他当前至少同在一个团队**。
+
+成员关系按读取时计算：作者或读者退出、被移出团队、团队解散后，对应的分享立即失效（作者视角里标为 `active: false`）；重新加入后恢复。看不到的需求一律返回 404。
+
+### 数据类型
+
+```jsonc
+// RequirementSummary（列表）
+{
+  "id": "01M…", "title": "笔记批量导出为 PDF", "status": "draft" | "open" | "doing" | "done" | "closed",
+  "priority": "low" | "normal" | "high" | "urgent", "version": 3,
+  "owner": { "id": "…", "name": "林舟" }, "mine": true,
+  "excerpt": "正文开头的纯文本", "attachment_count": 2,
+  "shared": { "teams": 1, "users": 0 },          // 只有作者能看到
+  "created_at": "…", "updated_at": "…"
+}
+// Requirement（详情）= 上面去掉 excerpt / attachment_count / shared，另加：
+{
+  "body": "Markdown 正文",
+  "attachments": [FileItem…],                     // 见「文件」；没有 parent_id 和 backend
+  "shares": { "teams": [{ "id", "name", "active" }], "users": [{ "id", "name", "active" }] },  // 只给作者
+  "via": { "teams": [{ "id", "name" }], "direct": true }                                       // 只给读者：经由哪些团队、是否直接分享给自己
+}
+// Team
+{ "id": "…", "name": "产品组", "role": "owner" | "member", "member_count": 3, "invite_code": "K7P2M9QXRT", "created_at": "…", "updated_at": "…" }
+// invite_code 只有所有者能看到；GET /teams/:id 另带 members: [{ id, name, email, role, joined_at, active }]
+```
+
+附件的下载地址：作者 7 天有效，读者 24 小时有效（签名按作者身份生成，读者不需要访问作者的「文件」）。
+
+### 需求接口
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /requirements?scope=mine\|shared\|all&team_id=&status=&q=&limit=&offset=` | read | 列表，按更新时间倒序。`team_id` 只看分享到该团队的（必须是成员）；`q` 在标题和正文里查找；`limit` 默认 50、最多 200。返回 `{items, next_offset}` |
+| `POST /requirements {title, body?, status?, priority?}` | write | 新建，默认 `draft` / `normal`，只有自己可见。201 |
+| `GET /requirements/:id` | read | 详情 |
+| `PATCH /requirements/:id {title?, body?, status?, priority?, version?}` | write | 只有作者可以改（读者 403）。带 `version` 时做乐观并发：不一致返回 409 `version_conflict`，`current` 为最新内容 |
+| `DELETE /requirements/:id` | write | 只有作者；连同附件一起删除。204 |
+| `PUT /requirements/:id/shares {teams: [id], users: [id]}` | write | 整体替换分享目标。团队必须是自己所在的；个人必须和自己同在某个团队。返回 Requirement |
+| `GET /requirements/share-targets` | read | 可分享的目标：`{teams: [{id,name}], users: [{id,name,email}]}`（只列同团队的人，不能借此查找全站用户） |
+| `POST /files/upload?name=&req_id=` | write | 上传附件：同「文件」的上传，只是归到需求下（不出现在「文件」列表和搜索里，计入作者的文件空间）。每条需求最多 50 个附件，只能给自己的需求上传 |
+| `GET /requirements/:id/attachments/:fid/text?max=` | read | 文本附件的内容开头，读者也可以用；不是文本时 415 |
+| `DELETE /requirements/:id/attachments/:fid` | write | 只有作者。204 |
+
+上限：标题 200 字、正文 200000 字、每条需求分享目标 100 个。
+
+### 团队接口
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /teams` | read | 我所在的团队 |
+| `POST /teams {name}` | write | 新建，创建者为所有者；每人最多加入 50 个团队。201 返回 TeamDetail |
+| `GET /teams/:id` | read | 详情与成员；不是成员 404 |
+| `PATCH /teams/:id {name}` | write | 改名，只有所有者 |
+| `DELETE /teams/:id` | write | 解散，只有所有者；分享到该团队的记录一并删除，需求本身保留 |
+| `POST /teams/:id/invite-code` | write | 重置邀请码，只有所有者；旧码立即失效 |
+| `POST /teams/join {code}` | write | 凭邀请码加入（不区分大小写，忽略空格和连字符）。错码 404 `invalid_code`；每人一小时内输错 30 次后限流 429。每个团队最多 200 人 |
+| `DELETE /teams/:id/members/:uid` | write | 所有者移出成员；成员传自己的 id 即退出。所有者不能退出，只能解散 |

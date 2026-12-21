@@ -782,7 +782,18 @@ function SendDialog({ state, onCancel, onRetry, onClose }: { state: SendState | 
   );
 }
 
-function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClose: () => void; onSend?: (f: FileItem) => void }) {
+/** 文件预览（图片、音视频、文本）。需求附件的读者不能用 /files/:id/text，由 loadText 改走需求接口。 */
+export function PreviewDialog({
+  item,
+  onClose,
+  onSend,
+  loadText = (f) => api.fileText(f.id),
+}: {
+  item: FileItem | null;
+  onClose: () => void;
+  onSend?: (f: FileItem) => void;
+  loadText?: (f: FileItem) => Promise<FileTextData>;
+}) {
   const [text, setText] = useState<FileTextData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -790,8 +801,7 @@ function PreviewDialog({ item, onClose, onSend }: { item: FileItem | null; onClo
     setErr(null);
     if (!item || item.preview !== 'text') return;
     let live = true;
-    api
-      .fileText(item.id)
+    loadText(item)
       .then((r) => live && setText(r))
       .catch((e) => live && setErr(errorMessage(e)));
     return () => {

@@ -3,6 +3,7 @@ import type { Theme } from '@note/theme';
 import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
   Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
+  ReqPriority, ReqStatus, Requirement, RequirementSummary, ShareTargets, Team, TeamDetail,
 } from './types';
 
 import { lang, locale, t, type Key } from '../i18n/index.ts';
@@ -220,6 +221,27 @@ export const api = {
   patchFile: (id: string, body: { name?: string; parent_id?: string | null }) => send<FileItem>('PATCH', `/files/${encodeURIComponent(id)}`, body),
   deleteFile: (id: string) => send<unknown>('DELETE', `/files/${encodeURIComponent(id)}`),
   fileText: (id: string, max = 200_000) => get<FileText>(`/files/${encodeURIComponent(id)}/text`, { max }),
+  // ---- 需求与团队 ----
+  listRequirements: (q: { scope?: 'mine' | 'shared' | 'all'; team_id?: string; status?: string; q?: string; limit?: number; offset?: number }) =>
+    get<{ items: RequirementSummary[]; next_offset: number | null }>('/requirements', q),
+  getRequirement: (id: string) => get<Requirement>(`/requirements/${encodeURIComponent(id)}`),
+  createRequirement: (body: { title: string; body?: string; status?: ReqStatus; priority?: ReqPriority }) => send<Requirement>('POST', '/requirements', body),
+  patchRequirement: (id: string, body: { title?: string; body?: string; status?: ReqStatus; priority?: ReqPriority; version?: number }, keepalive = false) =>
+    request<Requirement>(`/requirements/${encodeURIComponent(id)}`, { method: 'PATCH', body, keepalive }).then((r) => r.data),
+  deleteRequirement: (id: string) => send<unknown>('DELETE', `/requirements/${encodeURIComponent(id)}`),
+  putRequirementShares: (id: string, body: { teams: string[]; users: string[] }) => send<Requirement>('PUT', `/requirements/${encodeURIComponent(id)}/shares`, body),
+  shareTargets: () => get<ShareTargets>('/requirements/share-targets'),
+  deleteRequirementAttachment: (id: string, fid: string) => send<unknown>('DELETE', `/requirements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fid)}`),
+  requirementAttachmentText: (id: string, fid: string, max = 200_000) =>
+    get<FileText>(`/requirements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fid)}/text`, { max }),
+  listTeams: () => get<{ items: Team[] }>('/teams'),
+  getTeam: (id: string) => get<TeamDetail>(`/teams/${encodeURIComponent(id)}`),
+  createTeam: (name: string) => send<TeamDetail>('POST', '/teams', { name }),
+  renameTeam: (id: string, name: string) => send<TeamDetail>('PATCH', `/teams/${encodeURIComponent(id)}`, { name }),
+  deleteTeam: (id: string) => send<unknown>('DELETE', `/teams/${encodeURIComponent(id)}`),
+  resetTeamCode: (id: string) => send<TeamDetail>('POST', `/teams/${encodeURIComponent(id)}/invite-code`),
+  joinTeam: (code: string) => send<TeamDetail>('POST', '/teams/join', { code }),
+  removeTeamMember: (id: string, uid: string) => send<unknown>('DELETE', `/teams/${encodeURIComponent(id)}/members/${encodeURIComponent(uid)}`),
   upload: (file: Blob, name: string, noteId?: string) => {
     const fd = new FormData();
     fd.append('file', file, name);
