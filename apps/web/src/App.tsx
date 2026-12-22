@@ -77,7 +77,7 @@ export function App() {
   // 注册、验证邮箱、找回、重置：登录与否都能打开，用同一套登录页外观
   const pub = route.parts[0];
   // 公网分享链接：不需要登录，也不显示应用导航
-  if (pub === 's') return <PublicSharePage route={route} />;
+  if (pub === 's') return <PublicSharePage key={route.parts[1] ?? ''} route={route} />;
   if (pub && PUBLIC_SECTIONS.includes(pub)) {
     return (
       <>

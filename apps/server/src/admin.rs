@@ -38,7 +38,7 @@ pub const USAGE: &str = "用法：
   note-server settings get
   note-server settings set registration invite|open|closed
   note-server settings set site-name <站点名称>
-  note-server token create --user <邮箱> --name <名称> --scopes read,usage[,write,admin]
+  note-server token create --user <邮箱> --name <名称> --scopes read,usage[,write,admin,secrets]
   note-server token list
   note-server token revoke <id>
   note-server backup <目标文件>          （在线备份数据库，目标文件不能已存在）

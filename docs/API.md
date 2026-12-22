@@ -642,7 +642,7 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 
 ```jsonc
 // ShareLink
-{ "id": "…", "url": "https://…/#/s/<令牌>", "state": "active" | "revoked" | "expired" | "used_up" | "locked",
+{ "id": "…", "token": "<令牌>", "url": "https://…/#/s/<令牌>", "state": "active" | "revoked" | "expired" | "used_up" | "locked",
   "expires_at": "…" | null, "max_views": 3 | null, "view_count": 1, "has_code": true, "created_at": "…" }
 ```
 

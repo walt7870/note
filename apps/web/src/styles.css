@@ -1204,6 +1204,7 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .scope-opt:hover { border-color: var(--line-strong); }
 .scope-opt.is-on { border-color: var(--accent); background: var(--accent-soft); }
 .scope-opt:focus-within { box-shadow: var(--ring); }
+.scope-opt.scope-danger.is-on { border-color: var(--warn); background: var(--warn-soft); }
 .scope-text { display: flex; flex-direction: column; gap: 2px; }
 .scope-name { font-weight: 500; }
 .field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

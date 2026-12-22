@@ -39,7 +39,7 @@
 - 密钥箱条目：`title`、`kind`（login / api_key / other）、`url`、`username` 明文存（便于列表与搜索）；`secret` 与 `notes` 用 XChaCha20-Poly1305 加密存。
   - 列表与详情默认不返回明文，点「显示 / 复制」才请求 `GET /vault/{id}/secret`；每次取明文记入访问日志（谁、何时、经网页 / 令牌 / 公网链接），所有者可查看。
   - 不进搜索、知识库、导出；不记入服务端日志。
-  - 加密密钥：`NOTE_VAULT_KEY_FILE`（默认 `<数据目录>/vault-key`，600），用 `note-server vault-keygen` 生成；线上放 `/etc/note-vault/vault-key`（目录属主 note，700）。**丢失即无法解密**，需单独备份，不随数据库备份。
+  - 加密密钥：`NOTE_VAULT_KEY_FILE`（默认 `<数据目录>/vault-key`，600），首次启动自动生成（也可以用 `note-server vault-keygen` 预先生成）；线上用默认位置 `/var/lib/note/vault-key`。**丢失即无法解密**，需单独备份，不随数据库备份。
 - 明文权限：网页登录会话（kind=session）可取明文；API 令牌必须精确带 `secrets` scope，`admin` 不隐含它。
 - 密钥文件：库里已有密文而密钥文件缺失 / 不匹配时拒绝启动，绝不重新生成；部署时在服务器上生成，属主 note、600，不读不打印。密文格式：版本字节 + nonce + 密文，AAD 为「条目 id + 字段名」。
 - MCP / CLI：`list_vault`、`get_vault_item`（元信息）默认可用；`reveal_secret` 需 `secrets` scope，返回内容标注为凭据、提醒不要写入文件或日志。
