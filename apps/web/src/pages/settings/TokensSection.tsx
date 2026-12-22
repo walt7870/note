@@ -15,6 +15,7 @@ const SCOPES: { value: TokenScope; label: string; desc: string }[] = [
   { value: 'read', label: t('settings.tokens.scope.read'), desc: t('settings.tokens.scope.readDesc') },
   { value: 'usage', label: t('settings.tokens.scope.usage'), desc: t('settings.tokens.scope.usageDesc') },
   { value: 'write', label: t('settings.tokens.scope.write'), desc: t('settings.tokens.scope.writeDesc') },
+  { value: 'secrets', label: t('settings.tokens.scope.secrets'), desc: t('settings.tokens.scope.secretsDesc') },
 ];
 const scopeList = (s: ApiTokenInfo['scopes']) => (Array.isArray(s) ? s : String(s).split(',').filter(Boolean)) as TokenScope[];
 const scopeLabel = (s: string) => SCOPES.find((x) => x.value === s)?.label ?? s;
@@ -218,7 +219,7 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
     setBusy(true);
     setError(null);
     try {
-      const order: TokenScope[] = ['read', 'usage', 'write'];
+      const order: TokenScope[] = ['read', 'usage', 'write', 'secrets'];
       const tk = await api.createToken(name.trim(), order.filter((s) => scopes.has(s)));
       setCreated(tk);
       const { token, ...info } = tk;
@@ -339,7 +340,7 @@ function CreateTokenDialog({ open, onClose, onCreated }: { open: boolean; onClos
         <fieldset className="field scope-set">
           <legend className="field-label">{t('settings.tokens.scopes')}</legend>
           {SCOPES.map((s) => (
-            <label key={s.value} className={`scope-opt ${scopes.has(s.value) ? 'is-on' : ''}`}>
+            <label key={s.value} className={`scope-opt ${scopes.has(s.value) ? 'is-on' : ''} ${s.value === 'secrets' ? 'scope-danger' : ''}`}>
               <input
                 type="checkbox"
                 checked={scopes.has(s.value)}

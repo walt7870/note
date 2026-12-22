@@ -17,10 +17,12 @@ const FILES: &[&str] = &[
     "files.rs",
     "netguard.rs",
     "requirements.rs",
+    "sharing.rs",
     "store.rs",
     "teams.rs",
     "theme.rs",
     "users.rs",
+    "vault.rs",
 ];
 
 /// 不扫描的源文件及理由。新增源文件必须放进 `FILES` 或这里（见 `every_source_file_is_classified`）。
@@ -50,6 +52,7 @@ const SKIP_FILES: &[(&str, &str)] = &[
     ("jsutil.rs", "无界面文案"),
     ("types.rs", "无界面文案"),
     ("ulid.rs", "无界面文案"),
+    ("vaultkey.rs", "密钥文件的启动错误与日志"),
     ("lib.rs", "模块声明"),
 ];
 

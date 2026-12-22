@@ -333,6 +333,64 @@ const MIGRATIONS: &[&str] = &[
       );
       CREATE INDEX requirement_shares_target ON requirement_shares(target_type, target_id);
     "#,
+    // 通用分享与密钥箱（docs/PLAN-sharing-vault.md）：需求、密钥箱、笔记、文件统一用 shares 分享给
+    // 个人 / 团队 / 公网链接；requirement_shares 的数据搬过来后删除。
+    // 密钥箱的 secret、notes 与公网链接令牌（token_enc）用独立密钥文件加密，库里只有密文。
+    r#"
+      CREATE TABLE shares (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES users(id),
+        res_type TEXT NOT NULL,          -- req | vault | note | file
+        res_id TEXT NOT NULL,
+        target_type TEXT NOT NULL,       -- user | team | public
+        target_id TEXT,                  -- public 为空
+        token_hash TEXT UNIQUE,          -- 公网链接令牌的 SHA-256
+        token_enc BLOB,                  -- 公网链接令牌密文（所有者再次复制用）
+        code_hash TEXT,                  -- 访问码 HMAC
+        expires_at TEXT,
+        max_views INTEGER,
+        view_count INTEGER NOT NULL DEFAULT 0,
+        failed_codes INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+      CREATE UNIQUE INDEX shares_member ON shares(res_type, res_id, target_type, target_id)
+        WHERE target_type != 'public';
+      CREATE INDEX shares_target ON shares(target_type, target_id);
+      CREATE INDEX shares_owner ON shares(owner_id, created_at);
+      INSERT INTO shares (id, owner_id, res_type, res_id, target_type, target_id, created_at)
+        SELECT 'm' || lower(hex(randomblob(12))), r.user_id, 'req', s.req_id, s.target_type, s.target_id, s.created_at
+        FROM requirement_shares s JOIN requirements r ON r.id = s.req_id;
+      DROP TABLE requirement_shares;
+
+      CREATE TABLE vault_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id),
+        kind TEXT NOT NULL DEFAULT 'login',   -- login | api_key | other
+        title TEXT NOT NULL,
+        url TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL DEFAULT '',
+        secret_enc BLOB,
+        notes_enc BLOB,
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX vault_items_user ON vault_items(user_id, updated_at);
+
+      -- 取明文的记录：所有者可查看谁在什么时候看过
+      CREATE TABLE vault_access_log (
+        id INTEGER PRIMARY KEY,
+        item_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        viewer_id TEXT,                 -- 公网链接为空
+        via TEXT NOT NULL,              -- web | token | public
+        share_id TEXT,
+        ip TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX vault_access_item ON vault_access_log(item_id, created_at);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
@@ -628,6 +686,59 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert_eq!(dates, ["edited", "saved", "2025-02-01T00:00:00.000Z"]);
+    }
+
+    /// 需求分享从 requirement_shares 搬到通用 shares 表，搬完删除旧表。
+    #[test]
+    fn requirement_shares_move_to_shares() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.db");
+        let before = SCHEMA_VERSION - 1;
+        {
+            let mut c = open_connection(&file).unwrap();
+            migrate_to(&mut c, before).unwrap();
+            c.execute_batch(
+                r#"
+                INSERT INTO users (id, email, password_hash, display_name, role, status, created_at)
+                  VALUES ('U1', 'a@example.com', 'x', 'A', 'member', 'active', 't'),
+                         ('U2', 'b@example.com', 'x', 'B', 'member', 'active', 't');
+                INSERT INTO teams (id, name, invite_code, created_by, created_at, updated_at) VALUES ('T1', '组', 'C1', 'U1', 't', 't');
+                INSERT INTO requirements (id, user_id, title, created_at, updated_at) VALUES ('R1', 'U1', '需求', 't', 't');
+                INSERT INTO requirement_shares (req_id, target_type, target_id, created_at)
+                  VALUES ('R1', 'team', 'T1', 't1'), ('R1', 'user', 'U2', 't2');
+                "#,
+            )
+            .unwrap();
+        }
+        let db = Db::open(&file, 1).unwrap();
+        let c = db.get().unwrap();
+        assert_eq!(current_version(&c).unwrap(), SCHEMA_VERSION);
+        let rows = c
+            .prepare("SELECT owner_id, res_type, res_id, target_type, target_id, created_at FROM shares ORDER BY created_at")
+            .unwrap()
+            .query_map([], |r| {
+                Ok(format!(
+                    "{}|{}|{}|{}|{}|{}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?
+                ))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows, ["U1|req|R1|team|T1|t1", "U1|req|R1|user|U2|t2"]);
+        let old: i64 = c
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE name = 'requirement_shares'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old, 0);
     }
 
     #[test]

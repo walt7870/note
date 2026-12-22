@@ -30,7 +30,7 @@ test('工具列表：默认不含 create_memo；NOTE_MCP_WRITE=1 时注册；sch
   const { client } = await connect();
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['download_file', 'download_requirement_attachment', 'export_markdown', 'get_file', 'get_note', 'get_requirement', 'list_files', 'list_inbox', 'list_recent', 'list_requirements', 'list_spaces', 'list_tags', 'list_teams', 'list_tree', 'record_usage', 'search_notes']);
+  assert.deepEqual(names, ['download_file', 'download_requirement_attachment', 'export_markdown', 'get_file', 'get_note', 'get_requirement', 'get_shared_file', 'get_shared_note', 'get_vault_item', 'list_files', 'list_inbox', 'list_recent', 'list_requirements', 'list_shared_with_me', 'list_spaces', 'list_tags', 'list_teams', 'list_tree', 'list_vault', 'record_usage', 'reveal_secret', 'search_notes']);
   const search = tools.find((t) => t.name === 'search_notes');
   assert.ok(Object.keys(search.inputSchema.properties).includes('query'));
   assert.ok(tools.find((t) => t.name === 'get_note').inputSchema.properties.offset);

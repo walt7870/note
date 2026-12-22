@@ -328,7 +328,7 @@ pub async fn delete_team(
             crate::db::tx(conn, |c| {
                 must_owner(c, &uid, &id)?;
                 c.execute(
-                    "DELETE FROM requirement_shares WHERE target_type = 'team' AND target_id = ?",
+                    "DELETE FROM shares WHERE target_type = 'team' AND target_id = ?",
                     [&id],
                 )?;
                 c.execute("DELETE FROM team_members WHERE team_id = ?", [&id])?;

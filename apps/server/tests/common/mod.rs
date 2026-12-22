@@ -151,11 +151,13 @@ impl TestEnv {
             base_path: o.base_path.unwrap_or_else(|| "/note".into()),
             data_dir: data_dir.clone(),
             legacy_password_hash: false,
+            share_url: o.public_url.clone(),
             public_url: o.public_url,
             mail: Default::default(),
             cors_origins: DEFAULT_CORS_ORIGINS.iter().map(|s| s.to_string()).collect(),
             web_dist: o.web_dist.unwrap_or_else(|| data_dir.join("no-web")),
             signing_secret: "test-secret".into(),
+            vault_key_file: data_dir.join("vault-key"),
             version: "0.0.0-test".into(),
             media: note_server::media::MediaConfig {
                 exe: env!("CARGO_BIN_EXE_note-server").into(),

@@ -227,8 +227,8 @@ pub static MESSAGES: &[(&str, &str)] = &[
     ("scopes 必填", "scopes is required."),
     ("scopes 不能为空", "scopes can't be empty."),
     (
-        "scope 只能是 read、usage、write：{s}",
-        "scope must be read, usage or write: {s}.",
+        "scope 只能是 read、usage、write、secrets：{s}",
+        "scope must be read, usage, write or secrets: {s}.",
     ),
     (
         "新令牌的 scope 不能超过当前令牌：缺少 {s}",
@@ -697,4 +697,82 @@ pub static MESSAGES: &[(&str, &str)] = &[
     ("字符串", "string"),
     ("数组", "array"),
     ("对象", "object"),
+    ("内容已被删除", "This item has been deleted."),
+    (
+        "不支持分享这种内容",
+        "This kind of content can't be shared.",
+    ),
+    ("内容不存在", "Not found."),
+    (
+        "有效期必须在 1 到 {n} 小时之间",
+        "Expiry must be between 1 and {n} hours.",
+    ),
+    (
+        "expires_in_hours 必须是整数",
+        "expires_in_hours must be an integer.",
+    ),
+    (
+        "密钥箱的公开链接必须设置有效期",
+        "Public links to vault items must have an expiry.",
+    ),
+    (
+        "访问码需要 {a} 到 {b} 个字符",
+        "The access code must be {a} to {b} characters.",
+    ),
+    (
+        "查看次数必须在 1 到 {n} 之间",
+        "The view limit must be between 1 and {n}.",
+    ),
+    ("max_views 必须是整数", "max_views must be an integer."),
+    (
+        "每项内容最多 {n} 个公开链接，请先撤销不用的",
+        "Each item can have up to {n} public links. Revoke unused ones first.",
+    ),
+    ("链接不存在", "This link doesn't exist."),
+    ("链接已过期", "This link has expired."),
+    (
+        "链接的查看次数已用完",
+        "This link has reached its view limit.",
+    ),
+    (
+        "访问码错误次数过多，链接已锁定",
+        "Too many wrong access codes. This link is locked.",
+    ),
+    (
+        "链接已被分享人撤销",
+        "The person who shared this link has revoked it.",
+    ),
+    (
+        "请求太频繁，请稍后再试",
+        "Too many requests. Please try again later.",
+    ),
+    ("缺少链接令牌", "The link token is missing."),
+    ("需要访问码", "An access code is required."),
+    ("访问码不对", "Wrong access code."),
+    (
+        "需求和密钥箱请用各自的接口查看",
+        "Open requirements and vault items through their own endpoints.",
+    ),
+    ("条目不存在", "Item not found."),
+    (
+        "只有所有者可以修改这个条目",
+        "Only the owner can change this item.",
+    ),
+    (
+        "解密失败，请联系管理员检查密钥文件",
+        "Couldn't decrypt this item. Ask the administrator to check the key file.",
+    ),
+    (
+        "{key} 不能超过 {n} 个字符",
+        "{key} can't be longer than {n} characters.",
+    ),
+    ("名称不能为空", "Name is required."),
+    (
+        "版本冲突：条目已在其他地方修改",
+        "Version conflict: this item was changed elsewhere.",
+    ),
+    (
+        "这个令牌没有读取密码的权限（需要单独授予 secrets 权限）",
+        "This token can't read passwords. Grant it the separate secrets permission.",
+    ),
 ];

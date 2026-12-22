@@ -576,7 +576,7 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
   "priority": "low" | "normal" | "high" | "urgent", "version": 3,
   "owner": { "id": "…", "name": "林舟" }, "mine": true,
   "excerpt": "正文开头的纯文本", "attachment_count": 2,
-  "shared": { "teams": 1, "users": 0 },          // 只有作者能看到
+  "shared": { "teams": 1, "users": 0, "links": 0 },  // 只有作者能看到；links 是有效的公开链接数
   "created_at": "…", "updated_at": "…"
 }
 // Requirement（详情）= 上面去掉 excerpt / attachment_count / shared，另加：
@@ -603,7 +603,7 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 | `PATCH /requirements/:id {title?, body?, status?, priority?, version?}` | write | 只有作者可以改（读者 403）。带 `version` 时做乐观并发：不一致返回 409 `version_conflict`，`current` 为最新内容 |
 | `DELETE /requirements/:id` | write | 只有作者；连同附件一起删除。204 |
 | `PUT /requirements/:id/shares {teams: [id], users: [id]}` | write | 整体替换分享目标。团队必须是自己所在的；个人必须和自己同在某个团队。返回 Requirement |
-| `GET /requirements/share-targets` | read | 可分享的目标：`{teams: [{id,name}], users: [{id,name,email}]}`（只列同团队的人，不能借此查找全站用户） |
+| `GET /requirements/share-targets` | read | 可分享的目标：`{teams: [{id,name}], users: [{id,name,email}]}`（只列同团队的人，不能借此查找全站用户）。与 `GET /shares/targets` 相同，保留给旧客户端 |
 | `POST /files/upload?name=&req_id=` | write | 上传附件：同「文件」的上传，只是归到需求下（不出现在「文件」列表和搜索里，计入作者的文件空间）。每条需求最多 50 个附件，只能给自己的需求上传 |
 | `GET /requirements/:id/attachments/:fid/text?max=` | read | 文本附件的内容开头，读者也可以用；不是文本时 415 |
 | `DELETE /requirements/:id/attachments/:fid` | write | 只有作者。204 |
@@ -622,3 +622,62 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 | `POST /teams/:id/invite-code` | write | 重置邀请码，只有所有者；旧码立即失效 |
 | `POST /teams/join {code}` | write | 凭邀请码加入（不区分大小写，忽略空格和连字符）。错码 404 `invalid_code`；每人一小时内输错 30 次后限流 429。每个团队最多 200 人 |
 | `DELETE /teams/:id/members/:uid` | write | 所有者移出成员；成员传自己的 id 即退出。所有者不能退出，只能解散 |
+
+## 分享与密钥箱（v1，2026-12-22）
+
+范围和取舍见 [`PLAN-sharing-vault.md`](PLAN-sharing-vault.md)。分享逻辑对四类内容通用：需求 `req`、密钥条目 `vault`、笔记 `note`、文件 `file`。目标有三种：团队、同团队的人、公开链接。团队和个人的可见规则与「需求与团队」相同（按读取时的成员关系计算）；读者一律只读。
+
+### 分享接口
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /shares/targets` | read | 可分享的团队和同团队的人，格式同 `/requirements/share-targets` |
+| `GET /shares/:type/:id` | read | 只有作者。`{teams: [{id,name,active}], users: [...], links: [ShareLink], public_url_configured}` |
+| `PUT /shares/:type/:id {teams: [id], users: [id]}` | write | 整体替换团队和个人目标，不影响公开链接 |
+| `POST /shares/:type/:id/links {expires_in_hours?, max_views?, code?}` | write | 新建公开链接，201 返回 ShareLink（含完整地址）。`vault` 必须设有效期（1–720 小时）；其他类型可以不设或最长 365 天。`max_views` 1–10000；`code` 4–64 字符。每条内容最多 20 个链接 |
+| `DELETE /shares/links/:id` | write | 撤销链接，立即失效 |
+| `GET /shares/mine` | read | 我分享出去的内容：`{items: [{type,id,title,teams,users,links}]}` |
+| `GET /shares/with-me?type=` | read | 别人分享给我的：`{items: [{type,id,title,owner,updated_at,via}]}` |
+| `GET /shares/view/note/:id`、`GET /shares/view/file/:id` | read | 读者查看分享来的笔记或文件（只读字段；附件和下载地址为短期签名） |
+
+```jsonc
+// ShareLink
+{ "id": "…", "url": "https://…/#/s/<令牌>", "state": "active" | "revoked" | "expired" | "used_up" | "locked",
+  "expires_at": "…" | null, "max_views": 3 | null, "view_count": 1, "has_code": true, "created_at": "…" }
+```
+
+### 公开链接（无需登录）
+
+链接地址为 `<NOTE_SHARE_URL>#/s/<令牌>`，令牌只出现在 `#` 后面，不进访问日志。服务端只存令牌的哈希，访问码用签名密钥做 HMAC 后保存。
+
+| 方法与路径 | 说明 |
+|---|---|
+| `POST /public/share/peek {token}` | 概况，不计查看次数：`{type, owner_name, title, needs_code, expires_at, views_left}`；设了访问码时 `title` 为 null |
+| `POST /public/share/open {token, code?}` | 取内容并计一次查看：`{type, content, expires_at, views_left}`。`vault` 的 `content` 含明文，并记入条目的访问记录 |
+
+错误：缺访问码 401 `code_required`；访问码错 403 `code_wrong`（响应顶层带 `attempts_left`），错满 10 次后 410 `link_locked`；过期、次数用完、已撤销分别为 410 `link_expired` / `link_used_up` / `link_revoked`；令牌不存在 404。每个 IP 每小时最多 120 次。响应带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Robots-Tag: noindex`。
+
+### 密钥箱
+
+密码和备注用服务端密钥加密保存（XChaCha20-Poly1305，密钥文件见部署说明）；列表和详情只返回元信息，明文要单独调用 reveal。
+
+```jsonc
+// VaultItem
+{ "id": "…", "kind": "login" | "api_key" | "other", "title": "…", "url": "…", "username": "…",
+  "has_secret": true, "has_notes": false, "version": 2, "owner": { "id", "name" }, "mine": true,
+  "shared": { "teams": 1, "users": 0, "links": 1 },  // 只给作者
+  "via": { "teams": [...], "direct": false },          // 只给读者
+  "created_at": "…", "updated_at": "…" }
+```
+
+| 方法与路径 | scope | 说明 |
+|---|---|---|
+| `GET /vault?scope=mine\|shared\|all&kind=&q=` | read | 列表，不含明文 |
+| `POST /vault {kind, title, url?, username?, secret?, notes?}` | write | 新建。201 |
+| `GET /vault/:id` | read | 详情，不含明文 |
+| `PATCH /vault/:id {…, version?}` | write | 只有作者。`secret` / `notes` 不传表示不变，传 null 或空串表示清空；版本不一致 409 |
+| `DELETE /vault/:id` | write | 只有作者；分享、公开链接和访问记录一并删除。204 |
+| `POST /vault/:id/reveal` | secrets | 取明文 `{secret, notes}`，记入访问记录。网页会话可以直接调用；API 令牌必须单独勾选 `secrets`（`admin` 不包含它），否则 403 |
+| `GET /vault/:id/access-log` | read | 只有作者：`{items: [{viewer: {id,name} \| null, via: "web" \| "token" \| "public", at}]}` |
+
+`secrets` 令牌只能由网页会话或本身带 `secrets` 的令牌签发。上限：名称 200 字、网址 2000、用户名 500、密码 10000、备注 20000。

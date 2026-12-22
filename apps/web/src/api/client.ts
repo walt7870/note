@@ -4,6 +4,8 @@ import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
   Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
   ReqPriority, ReqStatus, Requirement, RequirementSummary, ShareTargets, Team, TeamDetail,
+  MyShareItem, PublicOpen, PublicPeek, SharedFile, SharedNote, SharedWithMeItem, ShareInfo, ShareLink, ShareResType,
+  VaultAccess, VaultItem, VaultKind, VaultPlain,
 } from './types';
 
 import { lang, locale, t, type Key } from '../i18n/index.ts';
@@ -230,10 +232,37 @@ export const api = {
     request<Requirement>(`/requirements/${encodeURIComponent(id)}`, { method: 'PATCH', body, keepalive }).then((r) => r.data),
   deleteRequirement: (id: string) => send<unknown>('DELETE', `/requirements/${encodeURIComponent(id)}`),
   putRequirementShares: (id: string, body: { teams: string[]; users: string[] }) => send<Requirement>('PUT', `/requirements/${encodeURIComponent(id)}/shares`, body),
-  shareTargets: () => get<ShareTargets>('/requirements/share-targets'),
+  shareTargets: () => get<ShareTargets>('/shares/targets'),
   deleteRequirementAttachment: (id: string, fid: string) => send<unknown>('DELETE', `/requirements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fid)}`),
   requirementAttachmentText: (id: string, fid: string, max = 200_000) =>
     get<FileText>(`/requirements/${encodeURIComponent(id)}/attachments/${encodeURIComponent(fid)}/text`, { max }),
+  // ---- 通用分享 ----
+  getShares: (type: ShareResType, id: string) => get<ShareInfo>(`/shares/${type}/${encodeURIComponent(id)}`),
+  putShares: (type: ShareResType, id: string, body: { teams: string[]; users: string[] }) =>
+    send<ShareInfo>('PUT', `/shares/${type}/${encodeURIComponent(id)}`, body),
+  createShareLink: (type: ShareResType, id: string, body: { expires_in_hours?: number | null; code?: string; max_views?: number | null }) =>
+    send<ShareLink>('POST', `/shares/${type}/${encodeURIComponent(id)}/links`, body),
+  revokeShareLink: (linkId: string) => send<unknown>('DELETE', `/shares/links/${encodeURIComponent(linkId)}`),
+  myShares: () => get<{ items: MyShareItem[] }>('/shares/mine'),
+  sharedWithMe: (type?: ShareResType) => get<{ items: SharedWithMeItem[] }>('/shares/with-me', { type }),
+  sharedNote: (id: string) => get<SharedNote>(`/shares/view/note/${encodeURIComponent(id)}`),
+  sharedFile: (id: string) => get<SharedFile>(`/shares/view/file/${encodeURIComponent(id)}`),
+  // 公网链接：不带登录令牌（401 表示要访问码，不能当成登录失效）
+  publicPeek: (token: string) => request<PublicPeek>('/public/share/peek', { method: 'POST', body: { token }, auth: false }).then((r) => r.data),
+  publicOpen: (token: string, code?: string) =>
+    request<PublicOpen>('/public/share/open', { method: 'POST', body: { token, code: code || undefined }, auth: false }).then((r) => r.data),
+
+  // ---- 密钥箱 ----
+  listVault: (q: { scope?: 'mine' | 'shared' | 'all'; kind?: VaultKind | ''; q?: string }) => get<{ items: VaultItem[] }>('/vault', q),
+  getVaultItem: (id: string) => get<VaultItem>(`/vault/${encodeURIComponent(id)}`),
+  createVaultItem: (body: { kind?: VaultKind; title: string; url?: string; username?: string; secret?: string; notes?: string }) =>
+    send<VaultItem>('POST', '/vault', body),
+  patchVaultItem: (id: string, body: { kind?: VaultKind; title?: string; url?: string; username?: string; secret?: string | null; notes?: string | null; version?: number }) =>
+    send<VaultItem>('PATCH', `/vault/${encodeURIComponent(id)}`, body),
+  deleteVaultItem: (id: string) => send<unknown>('DELETE', `/vault/${encodeURIComponent(id)}`),
+  revealVaultItem: (id: string) => send<VaultPlain>('POST', `/vault/${encodeURIComponent(id)}/reveal`),
+  vaultAccessLog: (id: string) => get<{ items: VaultAccess[] }>(`/vault/${encodeURIComponent(id)}/access-log`),
+
   listTeams: () => get<{ items: Team[] }>('/teams'),
   getTeam: (id: string) => get<TeamDetail>(`/teams/${encodeURIComponent(id)}`),
   createTeam: (name: string) => send<TeamDetail>('POST', '/teams', { name }),

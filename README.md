@@ -41,6 +41,8 @@
 | 标签 | 多对多，约定命名空间，如 `topic:kv-cache`、`series:<系列 id>` |
 | 文件 | 文件夹 + 任意类型的文件：上传本机文件（支持拖放、显示真实进度），或粘贴链接让服务器后台转存；图片、PDF、音视频、文本可在页面内预览。存在服务器本地或 S3 兼容存储，默认每人 5 GB、单个 1 GB。安卓 0.5.0 起可「发送到…」微信等应用 |
 | 需求 | 整理自己的需求说明：标题、Markdown 正文、状态、优先级、附件；可分享到团队或同团队的人，对方只读。团队凭邀请码加入。网页、`note reqs` 和 MCP 都能读取 |
+| 密钥箱 | 保存账号密码和授权密钥，服务端加密；默认遮住，点「显示」才取原文，每次显示都记入访问记录。AI 工具读取原文需要令牌单独勾选「读取密码」 |
+| 分享 | 需求、密钥、笔记、文件用同一套分享：给团队、同团队的人（只读），或生成公开链接（可设有效期、访问码、查看次数，随时撤销；密钥必须设有效期）。「共享」页集中查看分享给我的和我分享的 |
 | 全文检索 | SQLite FTS5，中日韩文本按单字 + 二元组分词，结果按用户隔离 |
 | 账号与管理 | 邀请码注册、邮箱验证、找回密码；管理员管理邀请、用户、注册方式和站点模板 |
 | 外观 | 预设、强调色、阅读字体、字号、版心宽度、密度可调；对比度不达标时不允许保存；明暗模式跟随系统或手动切换 |
@@ -243,7 +245,8 @@ scripts/release-clients.sh --upload --skip-build
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 整体架构：部件、数据模型、内容入口、自动更新、部署、安全边界、关键决定 |
 | [`docs/PLAN.md`](docs/PLAN.md) | 规划与已定事项 |
 | [`docs/PLAN-requirements.md`](docs/PLAN-requirements.md) | 需求与团队分享的范围和取舍 |
-| [`docs/API.md`](docs/API.md) | 接口约定：笔记、分享、附件、桥接、主题模板、多用户与账号、文件、需求与团队 |
+| [`docs/PLAN-sharing-vault.md`](docs/PLAN-sharing-vault.md) | 通用分享、公开链接和密钥箱的范围和取舍 |
+| [`docs/API.md`](docs/API.md) | 接口约定：笔记、分享、附件、桥接、主题模板、多用户与账号、文件、需求与团队、分享与密钥箱 |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | `note` CLI 与 `note-mcp` 的安装、令牌、注册与工具说明 |
 | [`deploy/README.md`](deploy/README.md) | 部署、升级、发信、账号管理、备份与回滚 |
 | [`apps/server/README.md`](apps/server/README.md) | 服务端构建、环境变量、管理命令、实现说明 |

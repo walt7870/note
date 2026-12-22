@@ -129,6 +129,15 @@ $NOTE_SSH "$NS settings set site-name 笔记"
 
 2. 写 `/etc/note/note.env`（参考 `note.env.example`），权限 600。发信见上面「发信配置」。
 
+   生成密钥箱的加密密钥（密码和授权密钥用它加密，**丢了就无法解密，务必另外离线备份**；不要打印或拷贝到聊天、仓库里）：
+
+   ```bash
+   install -d -o note -g note -m 700 /etc/note-vault
+   runuser -u note -- /opt/note/current/bin/note-server vault-keygen /etc/note-vault/vault-key
+   ```
+
+   然后在 `note.env` 里设 `NOTE_VAULT_KEY_FILE=/etc/note-vault/vault-key`。放在数据目录之外，打包数据目录时不会连密钥一起带走；不要放在 `/etc/note/` 下：那个目录只有 root 能进，服务以 note 用户运行时读不到。每日备份不含这个文件，要单独离线备份一次。公开分享链接用 `NOTE_SHARE_URL`（不设时用 `NOTE_PUBLIC_URL`），它必须是**不需要登录就能打开**的网页地址。已有密钥箱数据时，服务找不到密钥文件或密钥不匹配会拒绝启动，不会用新密钥覆盖。
+
    安装 HEIC/AVIF 转换器（可选，iPhone 照片需要）：`apt install libheif-examples`。服务启动时自动查找 `/usr/bin/heif-convert`，日志里会写「图片：HEIC/AVIF 转换器 …」。
 
 3. 放 openresty 配置并在主配置里 include：

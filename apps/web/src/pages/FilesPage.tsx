@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle, ArrowRightLeft, ChevronRight, Copy, Download, Eye, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet,
-  FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Send, Trash2, Upload, X,
+  FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Send, Share2, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
+import { ShareDialog } from '../components/ShareDialog';
 import type { FileItem, FileList, FileText as FileTextData } from '../api/types';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
 import { FolderBrowser, useFolderListing } from '../components/FolderBrowser';
@@ -47,6 +48,7 @@ export function FilesPage({ route }: { route: Route }) {
     | { kind: 'move'; item: FileItem }
     | { kind: 'delete'; item: FileItem }
     | { kind: 'preview'; item: FileItem }
+    | { kind: 'share'; item: FileItem }
     | null
   >(null);
   const [busy, setBusy] = useState(false);
@@ -171,6 +173,7 @@ export function FilesPage({ route }: { route: Route }) {
     f.kind === 'file' && f.status === 'ready' && { label: t('common.download'), icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
     canSend && f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.send'), icon: <Send size={16} />, run: () => void send(f) },
     f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.copyLink'), icon: <Copy size={16} />, run: () => void copyLink(f) },
+    f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.share'), icon: <Share2 size={16} />, run: () => setDialog({ kind: 'share', item: f }) },
     f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: t('files.menu.reimport'), icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
     f.status !== 'importing' && { label: t('files.menu.rename'), icon: <Pencil size={16} />, run: () => setDialog({ kind: 'rename', item: f }) },
     f.status !== 'importing' && { label: t('files.menu.move'), icon: <ArrowRightLeft size={16} />, run: () => setDialog({ kind: 'move', item: f }) },
@@ -358,6 +361,7 @@ export function FilesPage({ route }: { route: Route }) {
           })
         }
       />
+      {dialog?.kind === 'share' && <ShareDialog open type="file" id={dialog.item.id} title={dialog.item.name} onClose={() => setDialog(null)} />}
       <PromptDialog
         open={dialog?.kind === 'rename'}
         title={dialog?.kind === 'rename' && dialog.item.kind === 'folder' ? t('files.renameFolder') : t('files.renameFile')}

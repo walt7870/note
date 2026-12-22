@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { NoteClient, NoteApiError, parseSince } from './client.js';
 import { loadConfig, writeConfigFile, maskToken, checkConfigPermissions, readConfigFile, normalizeBaseUrl, DEFAULT_BASE_URL } from './config.js';
-import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes, formatRequirementSummary, formatRequirementHeader } from './format.js';
+import { formatSummary, formatTree, formatSpaces, formatNoteHeader, formatFile, formatBytes, formatRequirementSummary, formatRequirementHeader, formatVaultSummary, formatVaultHeader, formatSharedItem, formatVia, shortTime, SHARE_TYPE } from './format.js';
 import { noteToMarkdown } from './markdown.js';
 import { exportNote, ExportPathError, resolveDownloadTarget } from './export.js';
 
@@ -49,6 +49,22 @@ const HELP = `note —— 个人笔记命令行（API 客户端）
                                                  下载附件（默认当前目录）；拒绝写进 git 仓库目录
   note reqs add <标题> [--body <正文|->] [--json]  新建需求（草稿，只有自己可见）
   note reqs teams [--json]                       我所在的团队
+
+  密钥箱（网页「密钥箱」页；自己的，以及别人分享给自己或所在团队的）：
+  note vault ls [--mine|--shared] [--kind login|api_key|other] [-q <关键词>] [--json]
+                                                 列出条目（只有名称、网址、用户名等元信息，不含密码）
+  note vault get <id> [--json]                   条目元信息与分享情况（不含密码）
+  note vault reveal <id> [--json]                把密码明文打印到标准输出（备注只在 --json 里给出）；每次都记访问日志。
+                                                 令牌必须单独带 secrets 权限（默认没有，admin 也不包含），在网页「设置 → API 令牌」勾选
+  note vault add --title <标题> [--kind login|api_key|other] [--url <网址>] [--username <用户名>] [--secret-stdin] [--json]
+                                                 新建条目（需要 write）；密码只能用 --secret-stdin 从标准输入读取（终端里不回显），
+                                                 不接受命令行参数，免得留在 shell 历史里
+  note vault log <id> [--json]                   访问日志（谁在什么时候读过明文；仅所有者）
+
+  分享给我的（需求、密钥、笔记、文件）：
+  note shared [--type req|vault|note|file] [--json]
+                                                 列出别人分享给我或所在团队的内容
+  note shared view <note|file> <id> [--json]     只读查看分享来的笔记正文，或文件信息与下载链接（24 小时内有效）
 
 环境变量：NOTE_BASE_URL、NOTE_TOKEN（优先于配置文件）、NOTE_EXPORT_DIRS（冒号分隔，额外允许的导出目录）、
           NOTE_CONFIG_DIR（改配置目录，默认 ~/.config/note）
@@ -560,6 +576,113 @@ const COMMANDS = {
         default:
           throw new UsageError(`未知的 reqs 子命令：${sub}`);
       }
+    },
+  },
+  vault: {
+    options: {
+      mine: { type: 'boolean' },
+      shared: { type: 'boolean' },
+      kind: { type: 'string' },
+      query: { type: 'string', short: 'q' },
+      title: { type: 'string' },
+      url: { type: 'string' },
+      username: { type: 'string' },
+      'secret-stdin': { type: 'boolean' },
+    },
+    async run(ctx) {
+      need(ctx, 1, 'ls|get|reveal|add|log');
+      const [sub, ...args] = ctx.positionals;
+      const v = ctx.values;
+      const client = ctx.client();
+      const kinds = ['login', 'api_key', 'other'];
+      if (v.kind && !kinds.includes(v.kind)) throw new UsageError('--kind 只能是 login、api_key 或 other');
+      const id = () => {
+        if (!args[0]) throw new UsageError('缺少参数：<id>');
+        return args[0];
+      };
+      switch (sub) {
+        case 'ls': {
+          if (v.mine && v.shared) throw new UsageError('--mine 和 --shared 只能选一个');
+          const scope = v.mine ? 'mine' : v.shared ? 'shared' : 'all';
+          const r = await client.listVault({ scope, kind: v.kind, q: v.query });
+          if (v.json) return ctx.json(r);
+          if (!r.items.length) return ctx.out('（没有符合条件的条目）');
+          return ctx.out(r.items.map(formatVaultSummary).join('\n'));
+        }
+        case 'get': {
+          const item = await client.getVaultItem(id());
+          if (v.json) return ctx.json(item);
+          return ctx.out(`${formatVaultHeader(item)}\n\n读取密码：note vault reveal ${item.id}（令牌需要 secrets 权限）`);
+        }
+        case 'reveal': {
+          const r = await client.revealVaultItem(id());
+          // 明文只写标准输出；提醒写标准错误，方便 `note vault reveal <id> | pbcopy`
+          ctx.err('提示：以下是明文凭据，本次读取已记入访问日志。只用于这一次操作，不要粘贴到聊天、提交、日志或文件里。');
+          if (v.json) return ctx.json(r);
+          if (r.notes) ctx.err('（这个条目有备注，加 --json 一起读取）');
+          if (r.secret == null || r.secret === '') return ctx.err('（这个条目没有保存密码）');
+          ctx.io.stdout.write(r.secret.endsWith('\n') ? r.secret : `${r.secret}\n`);
+          return;
+        }
+        case 'add': {
+          if (args.length) throw new UsageError('note vault add 不接受位置参数；密码请用 --secret-stdin 从标准输入读取，不要写在命令行里');
+          if (!v.title) throw new UsageError('需要 --title <标题>');
+          /** @type {Record<string, any>} */
+          const body = { title: v.title, kind: v.kind, url: v.url, username: v.username };
+          if (v['secret-stdin']) {
+            const { io } = ctx;
+            let secret;
+            if (io.stdin.isTTY && io.stdin.setRawMode) secret = await readTtyLine(io.stdin, io.stderr, '密码（输入不回显）：', false);
+            else secret = (await readAllStdin(io.stdin)).replace(/\r?\n$/, '');
+            if (!secret) throw new UsageError('没有从标准输入读到密码');
+            body.secret = secret;
+          }
+          const item = await client.createVaultItem(body);
+          if (v.json) return ctx.json(item);
+          return ctx.out(`已新建：${item.title}  [${item.id}]（${item.has_secret ? '密码已加密保存' : '未保存密码'}；只有自己可见，分享请在网页里设置）`);
+        }
+        case 'log': {
+          const r = await client.vaultAccessLog(id());
+          if (v.json) return ctx.json(r);
+          if (!r.items.length) return ctx.out('（还没有人读取过明文）');
+          const via = { web: '网页', token: 'API 令牌', public: '公开链接' };
+          return ctx.out(r.items.map((x) => `- ${shortTime(x.at)}  ${x.viewer?.name ?? '匿名'} · ${via[x.via] ?? x.via}`).join('\n'));
+        }
+        default:
+          throw new UsageError(`未知的 vault 子命令：${sub}`);
+      }
+    },
+  },
+  shared: {
+    options: { type: { type: 'string' } },
+    async run(ctx) {
+      const v = ctx.values;
+      const client = ctx.client();
+      const types = ['req', 'vault', 'note', 'file'];
+      if (ctx.positionals[0] === 'view') {
+        const [, type, id] = ctx.positionals;
+        if (type !== 'note' && type !== 'file') throw new UsageError('用法：note shared view <note|file> <id>（需求用 note reqs get，密钥用 note vault get）');
+        if (!id) throw new UsageError('缺少参数：<id>');
+        const r = await client.viewShared(type, id);
+        if (type === 'file') {
+          const out = { ...r, download_url: r.download_url ? client.absoluteUrl(r.download_url) : undefined };
+          if (v.json) return ctx.json(out);
+          ctx.out(`${r.name}  [${r.id}]  ${r.mime || '未知类型'} · ${formatBytes(r.size ?? 0)} · 来自:${r.owner?.name ?? '?'} · ${formatVia(r)}`);
+          if (out.download_url) ctx.out(`下载链接（短期有效，不要公开）：${out.download_url}`);
+          return;
+        }
+        if (v.json) return ctx.json(r);
+        const head = [`# ${r.title || '（无标题）'}`, '', `- id：${r.id}`, `- 作者：${r.owner?.name ?? '?'} · 可见原因：${formatVia(r)}`];
+        if (r.source?.url) head.push(`- 来源：${[r.source.app, r.source.url].filter(Boolean).join(' ')}`);
+        head.push(`- 更新：${shortTime(r.updated_at)}`);
+        return ctx.out(`${head.join('\n')}\n\n${r.body_md || '（正文为空）'}`);
+      }
+      if (ctx.positionals.length) throw new UsageError(`未知的 shared 子命令：${ctx.positionals[0]}`);
+      if (v.type && !types.includes(v.type)) throw new UsageError('--type 只能是 req、vault、note 或 file');
+      const r = await client.sharedWithMe({ type: v.type });
+      if (v.json) return ctx.json(r);
+      if (!r.items.length) return ctx.out(v.type ? `（没有别人分享给我的${SHARE_TYPE[v.type]}）` : '（还没有别人分享给我的内容）');
+      return ctx.out(r.items.map(formatSharedItem).join('\n'));
     },
   },
   export: {

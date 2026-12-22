@@ -65,6 +65,8 @@ pub struct AppState {
     pub account_limiter: Arc<RateLimiter>,
     /// 注册、找回密码、重发验证、验证、重置等公开接口按 IP 限速
     pub public_limiter: Arc<RateLimiter>,
+    /// 公网分享链接按 IP 限速（打开、查看概况都计数）
+    pub share_limiter: Arc<RateLimiter>,
     /// 每个收件邮箱的发信配额（超出后静默不发，响应不变）
     pub mail_limiter: Arc<RateLimiter>,
     pub mailer: Mailer,
@@ -77,6 +79,8 @@ pub struct AppState {
     /// 文件管理（存储后端、预占空间、转存）
     pub files: Arc<crate::files::AppFiles>,
     pub api_prefix: String,
+    /// 密钥箱加密密钥（见 vaultkey.rs）
+    pub vault: Arc<crate::vaultkey::VaultKey>,
 }
 
 pub type St = Arc<AppState>;
@@ -1789,7 +1793,12 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .user_agent(concat!("note-server/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("无法创建 HTTP 客户端：{e}"))?;
+    let vault = {
+        let c = deps.db.get().map_err(|e| e.message)?;
+        Arc::new(crate::vaultkey::load(&config.vault_key_file, &c)?)
+    };
     let st: St = Arc::new(AppState {
+        vault,
         db: deps.db,
         config: config.clone(),
         store,
@@ -1804,6 +1813,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             .public_limiter
             .unwrap_or_else(|| Arc::new(RateLimiter::new(30, 60 * 60_000))),
         mail_limiter: Arc::new(RateLimiter::new(5, 60 * 60_000)),
+        share_limiter: Arc::new(RateLimiter::new(120, 60 * 60_000)),
         mailer,
         env: deps.env.unwrap_or_default(),
         classifier_http,
@@ -1936,6 +1946,36 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             "/requirements/{id}/attachments/{fid}/text",
             get(crate::requirements::attachment_text),
         )
+        .route("/shares/targets", get(crate::sharing::share_targets))
+        .route("/shares/mine", get(crate::sharing::my_shares))
+        .route("/shares/with-me", get(crate::sharing::shared_with_me))
+        .route(
+            "/shares/links/{id}",
+            axum::routing::delete(crate::sharing::revoke_link),
+        )
+        .route(
+            "/shares/{type}/{id}",
+            get(crate::sharing::get_shares).put(crate::sharing::put_shares),
+        )
+        .route(
+            "/shares/{type}/{id}/links",
+            post(crate::sharing::create_link),
+        )
+        .route("/shares/view/{type}/{id}", get(crate::sharing::view_shared))
+        .route("/public/share/peek", post(crate::sharing::public_peek))
+        .route("/public/share/open", post(crate::sharing::public_open))
+        .route(
+            "/vault",
+            get(crate::vault::list_items).post(crate::vault::create_item),
+        )
+        .route(
+            "/vault/{id}",
+            get(crate::vault::get_item)
+                .patch(crate::vault::patch_item)
+                .delete(crate::vault::delete_item),
+        )
+        .route("/vault/{id}/reveal", post(crate::vault::reveal))
+        .route("/vault/{id}/access-log", get(crate::vault::access_log))
         .route(
             "/teams",
             get(crate::teams::list_teams).post(crate::teams::create_team),

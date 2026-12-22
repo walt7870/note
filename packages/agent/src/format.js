@@ -150,3 +150,59 @@ export function formatRequirementHeader(r) {
   }
   return lines.join('\n');
 }
+
+export const VAULT_KIND = { login: '登录', api_key: 'API 密钥', other: '其他' };
+export const SHARE_TYPE = { req: '需求', vault: '密钥', note: '笔记', file: '文件' };
+
+/** 一条密钥箱条目的列表摘要（只有元信息，从不含明文）。 @param {import('./client.js').VaultItem} v */
+export function formatVaultSummary(v) {
+  const meta = [VAULT_KIND[v.kind] ?? v.kind, v.mine ? '我的' : `来自:${v.owner.name}`];
+  if (v.username) meta.push(`用户名:${v.username}`);
+  if (v.url) meta.push(v.url);
+  meta.push(v.has_secret ? '已存密码' : '未存密码');
+  if (v.has_notes) meta.push('有备注');
+  if (v.mine && v.shared && (v.shared.teams || v.shared.users || v.shared.links)) {
+    const parts = [];
+    if (v.shared.teams) parts.push(`${v.shared.teams} 个团队`);
+    if (v.shared.users) parts.push(`${v.shared.users} 人`);
+    if (v.shared.links) parts.push(`${v.shared.links} 个链接`);
+    meta.push(`已分享给 ${parts.join('、')}`);
+  }
+  meta.push(`更新 ${shortTime(v.updated_at)}`);
+  return [`- ${v.title}  [${v.id}]`, `  ${meta.join(' · ')}`].join('\n');
+}
+
+/** 密钥箱条目元信息（不含明文）。 @param {import('./client.js').VaultDetail} v */
+export function formatVaultHeader(v) {
+  const lines = [`# ${v.title}`, ''];
+  lines.push(`- id：${v.id}`);
+  lines.push(`- 类型：${VAULT_KIND[v.kind] ?? v.kind}`);
+  if (v.url) lines.push(`- 网址：${v.url}`);
+  if (v.username) lines.push(`- 用户名：${v.username}`);
+  lines.push(`- 密码：${v.has_secret ? '已保存（明文需单独读取）' : '未保存'} · 备注：${v.has_notes ? '有（随明文一起读取）' : '无'}`);
+  lines.push(`- 所有者：${v.mine ? `${v.owner.name}（我）` : v.owner.name}`);
+  if (v.mine && v.shares) {
+    const t = v.shares.teams.map((x) => `团队「${x.name}」${x.active ? '' : '（已退出，暂不可见）'}`);
+    const u = v.shares.users.map((x) => `${x.name}${x.active ? '' : '（已不在同一团队，暂不可见）'}`);
+    lines.push(`- 分享给：${[...t, ...u].join('、') || '未分享（只有自己能看到）'}`);
+  } else if (v.via) {
+    const parts = v.via.teams.map((x) => `团队「${x.name}」`);
+    if (v.via.direct) parts.push('直接分享给我');
+    lines.push(`- 可见原因：${parts.join('、')}`);
+  }
+  lines.push(`- 创建：${shortTime(v.created_at)} · 更新：${shortTime(v.updated_at)} · 版本 ${v.version}`);
+  return lines.join('\n');
+}
+
+/** 一条「分享给我的」内容。 @param {import('./client.js').SharedItem} s */
+export function formatSharedItem(s) {
+  return `- [${SHARE_TYPE[s.type] ?? s.type}] ${s.title || '（无标题）'}  [${s.id}]  来自:${s.owner.name} · 更新 ${shortTime(s.updated_at)}`;
+}
+
+/** 只读查看时的「可见原因」。 @param {{ mine?: boolean, owner?: {name:string}, via?: {teams:{name:string}[], direct:boolean} }} v */
+export function formatVia(v) {
+  if (v.mine) return '自己的内容';
+  const parts = (v.via?.teams ?? []).map((x) => `团队「${x.name}」`);
+  if (v.via?.direct) parts.push('直接分享给我');
+  return parts.join('、') || '分享给我';
+}

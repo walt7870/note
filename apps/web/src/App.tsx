@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -24,6 +24,9 @@ import { FilesPage } from './pages/FilesPage';
 import { SharePage } from './pages/SharePage';
 import { RequirementsPage } from './pages/RequirementsPage';
 import { TeamsPage } from './pages/TeamsPage';
+import { VaultPage } from './pages/VaultPage';
+import { SharedPage } from './pages/SharedPage';
+import { PublicSharePage } from './pages/PublicSharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TagPage } from './pages/TagPage';
@@ -73,6 +76,8 @@ export function App() {
 
   // 注册、验证邮箱、找回、重置：登录与否都能打开，用同一套登录页外观
   const pub = route.parts[0];
+  // 公网分享链接：不需要登录，也不显示应用导航
+  if (pub === 's') return <PublicSharePage route={route} />;
   if (pub && PUBLIC_SECTIONS.includes(pub)) {
     return (
       <>
@@ -187,6 +192,12 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'teams':
       page = <TeamsPage route={route} />;
       break;
+    case 'vault':
+      page = <VaultPage route={route} />;
+      break;
+    case 'shared':
+      page = <SharedPage route={route} />;
+      break;
     default:
       page = null;
   }
@@ -196,6 +207,8 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     (section === 'tag' && route.parts[2]) ||
     (section === 'search' && route.parts[1]) ||
     (section === 'reqs' && route.parts[1]) ||
+    (section === 'vault' && route.parts[1]) ||
+    (section === 'shared' && route.parts[2]) ||
     section === 'note'
   );
 
@@ -269,10 +282,12 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
     { key: 'search', label: t('common.search'), icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
     { key: 'files', label: t('nav.files'), icon: <FolderOpen size={16} aria-hidden />, to: '/files' },
     { key: 'reqs', label: t('nav.reqs'), icon: <ClipboardList size={16} aria-hidden />, to: '/reqs' },
+    { key: 'vault', label: t('nav.vault'), icon: <KeyRound size={16} aria-hidden />, to: '/vault' },
+    { key: 'shared', label: t('nav.shared'), icon: <Users size={16} aria-hidden />, to: '/shared' },
     { key: 'share', label: t('nav.share'), icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
   ];
-  // 团队页从「需求」进入，侧栏仍高亮「需求」
-  const isOn = (k: string) => section === k || (k === 'reqs' && section === 'teams');
+  // 团队页从「共享」进入，侧栏高亮「共享」
+  const isOn = (k: string) => section === k || (k === 'shared' && section === 'teams');
   const shownTags = allTags ? tags ?? [] : (tags ?? []).slice(0, 12);
   return (
     <nav className="sidebar" aria-label={t('nav.main')}>
@@ -437,7 +452,7 @@ function BottomNav({ section }: { section: string }) {
     { key: ['recent'], label: t('nav.recent'), icon: <Clock3 size={22} aria-hidden />, to: '/recent' },
     { key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
     { key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' },
-    { key: ['settings', 'files', 'reqs', 'teams'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
+    { key: ['settings', 'files', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
   ];
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>

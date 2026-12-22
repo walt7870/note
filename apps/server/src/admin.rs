@@ -42,6 +42,7 @@ pub const USAGE: &str = "用法：
   note-server token list
   note-server token revoke <id>
   note-server backup <目标文件>          （在线备份数据库，目标文件不能已存在）
+  note-server vault-keygen <路径>        （生成密钥箱密钥文件，已存在则拒绝；不输出密钥内容）
   note-server reindex                   （重建全文索引）
   note-server files check-s3            （按环境变量里的 S3 配置写入、读取、删除一个探测对象）
   note-server import-xhs <md路径> --user <邮箱>
@@ -654,6 +655,18 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
             let file = backup_database(&db, Path::new(target))?;
             let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
             outln!(io, "已备份到 {}（{size} 字节）", file.display());
+            Ok(0)
+        }
+        (Some("vault-keygen"), target) => {
+            let Some(target) = target else {
+                errln!(io, "需要密钥文件路径");
+                return Ok(2);
+            };
+            crate::vaultkey::generate_key_file(Path::new(target))?;
+            outln!(
+                io,
+                "已生成 {target}（权限 600，请单独备份，丢失后已保存的密码无法解密）"
+            );
             Ok(0)
         }
         (Some("reindex"), _) => {

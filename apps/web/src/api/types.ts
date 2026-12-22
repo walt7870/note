@@ -242,7 +242,7 @@ export interface LoginResult {
   user: User;
 }
 
-export type TokenScope = 'read' | 'usage' | 'write';
+export type TokenScope = 'read' | 'usage' | 'write' | 'secrets';
 
 export interface ApiTokenInfo {
   id: string;
@@ -335,8 +335,8 @@ export interface RequirementSummary {
   mine: boolean;
   excerpt: string;
   attachment_count: number;
-  /** 只有作者能看到：分享给了几个团队、几个人 */
-  shared?: { teams: number; users: number };
+  /** 只有作者能看到：分享给了几个团队、几个人、几个有效的公开链接 */
+  shared?: ShareCounts;
   created_at: string;
   updated_at: string;
 }
@@ -377,4 +377,117 @@ export interface TeamDetail extends Team {
 export interface ShareTargets {
   teams: { id: string; name: string }[];
   users: { id: string; name: string; email: string }[];
+}
+
+// ---- 通用分享与密钥箱（docs/PLAN-sharing-vault.md、docs/API.md「分享」「密钥箱」） ----
+export type ShareResType = 'req' | 'vault' | 'note' | 'file';
+export interface ShareCounts {
+  teams: number;
+  users: number;
+  links?: number;
+}
+export type LinkState = 'active' | 'revoked' | 'expired' | 'used_up' | 'locked';
+export interface ShareLink {
+  id: string;
+  /** 所有者可再次复制；解不开时为 null */
+  token: string | null;
+  /** 服务端配置了分享地址时给出完整链接，否则由前端用当前地址拼 */
+  url: string | null;
+  has_code: boolean;
+  expires_at: string | null;
+  max_views: number | null;
+  view_count: number;
+  state: LinkState;
+  created_at: string;
+}
+export interface ShareTarget {
+  id: string;
+  name: string;
+  active: boolean;
+}
+export interface ShareInfo {
+  teams: ShareTarget[];
+  users: ShareTarget[];
+  links: ShareLink[];
+  public_url_configured: boolean;
+}
+export interface MyShareItem extends ShareInfo {
+  type: ShareResType;
+  id: string;
+  title: string;
+}
+export interface SharedWithMeItem {
+  type: ShareResType;
+  id: string;
+  title: string;
+  updated_at: string;
+  owner: { id: string; name: string };
+}
+export interface ShareVia {
+  teams: { id: string; name: string }[];
+  direct: boolean;
+}
+
+export type VaultKind = 'login' | 'api_key' | 'other';
+export const VAULT_KINDS: VaultKind[] = ['login', 'api_key', 'other'];
+export interface VaultItem {
+  id: string;
+  kind: VaultKind;
+  title: string;
+  url: string;
+  username: string;
+  has_secret: boolean;
+  has_notes: boolean;
+  version: number;
+  owner: { id: string; name: string };
+  mine: boolean;
+  shared?: ShareCounts;
+  shares?: { teams: ShareTarget[]; users: ShareTarget[] };
+  via?: ShareVia;
+  created_at: string;
+  updated_at: string;
+}
+export interface VaultPlain {
+  secret: string | null;
+  notes: string | null;
+}
+export interface VaultAccess {
+  via: 'web' | 'token' | 'public';
+  at: string;
+  viewer: { id: string; name: string } | null;
+}
+
+/** 分享来的只读笔记 */
+export interface SharedNote {
+  id: string;
+  kind: string;
+  title: string;
+  body_md: string;
+  created_at: string;
+  updated_at: string;
+  owner: { id: string; name: string };
+  source: { app: string | null; url: string | null } | null;
+  attachments: Attachment[];
+  mine?: boolean;
+  via?: ShareVia;
+}
+export interface SharedFile extends FileItem {
+  owner: { id: string; name: string };
+  mine?: boolean;
+  via?: ShareVia;
+}
+
+export interface PublicPeek {
+  type: ShareResType;
+  title: string | null;
+  owner_name: string;
+  needs_code: boolean;
+  expires_at: string | null;
+  views_left: number | null;
+}
+export interface PublicOpen {
+  type: ShareResType;
+  expires_at: string | null;
+  views_left: number | null;
+  content: Record<string, unknown>;
 }

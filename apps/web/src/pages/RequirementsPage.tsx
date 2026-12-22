@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Editor as TEditor } from '@tiptap/react';
 import {
   AlertCircle, Check, ChevronRight, CircleDashed, CloudOff, Download, Eye, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet,
@@ -6,9 +6,9 @@ import {
 } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import {
-  REQ_PRIORITIES, REQ_STATUSES, type FileItem, type ReqPriority, type ReqStatus, type Requirement, type RequirementSummary, type ShareTargets, type Team,
+  REQ_PRIORITIES, REQ_STATUSES, type FileItem, type ReqPriority, type ReqStatus, type Requirement, type RequirementSummary, type Team,
 } from '../api/types';
-import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
+import { ConfirmDialog, PromptDialog } from '../components/Dialog';
 import { Editor } from '../components/Editor';
 import { Menu } from '../components/Menu';
 import { BackButton } from '../components/NoteView';
@@ -19,6 +19,7 @@ import { fileGroup, openFileUrl, uploadFile } from '../lib/files';
 import { href, navigate, type Route } from '../lib/router';
 import { fmtBytes, t } from '../i18n';
 import { PreviewDialog } from './FilesPage';
+import { ShareBar } from '../components/ShareDialog';
 
 // ───────────────────────────── 列表与详情之间的通知 ─────────────────────────────
 
@@ -55,7 +56,7 @@ export function StatusChip({ status }: { status: ReqStatus }) {
   );
 }
 
-function PriorityChip({ p }: { p: ReqPriority }) {
+export function PriorityChip({ p }: { p: ReqPriority }) {
   if (p === 'normal') return null;
   const label = t('req.priorityChip', { p: priorityLabel(p) });
   return (
@@ -552,15 +553,6 @@ function LoadedRequirement({ initial, onBack }: { initial: Requirement; onBack: 
   const saveIcon =
     saveState === 'saved' ? <Check size={14} aria-hidden /> : saveState === 'saving' ? <span className="spinner spinner-xs" aria-hidden /> : saveState === 'error' || saveState === 'conflict' ? <CloudOff size={14} aria-hidden /> : null;
 
-  const shareSummary = useMemo(() => {
-    if (!req.shares) return null;
-    const parts = [
-      ...req.shares.teams.map((x) => (x.active ? x.name : t('req.share.teamInactive', { name: x.name }))),
-      ...req.shares.users.map((x) => (x.active ? x.name : t('req.share.inactive', { name: x.name }))),
-    ];
-    return parts.length ? t('req.share.to', { list: parts.join(t('req.listSep')) }) : null;
-  }, [req.shares]);
-
   const editable = mine && saveState !== 'conflict';
 
   return (
@@ -704,15 +696,7 @@ function LoadedRequirement({ initial, onBack }: { initial: Requirement; onBack: 
               </span>
             </div>
 
-            {mine && (
-              <div className="req-sharebar">
-                {shareSummary ? <Users size={15} aria-hidden /> : <Lock size={15} aria-hidden />}
-                <span className="req-sharebar-text">{shareSummary ?? t('req.share.private')}</span>
-                <button className="btn btn-small" onClick={() => setShareOpen(true)}>
-                  {t('req.share.button')}
-                </button>
-              </div>
-            )}
+            {mine && <ShareBar type="req" id={req.id} title={req.title} onChanged={reqsChanged} open={shareOpen} onOpenChange={setShareOpen} />}
 
             <div className="req-body">
               {mine && !typed && !initial.body.trim() && editorKey === 0 && <p className="hint req-body-hint">{t('req.bodyPlaceholder')}</p>}
@@ -742,11 +726,6 @@ function LoadedRequirement({ initial, onBack }: { initial: Requirement; onBack: 
         </div>
       </div>
 
-      {mine && <ShareDialog open={shareOpen} req={req} onClose={() => setShareOpen(false)} onSaved={(r) => {
-        versionRef.current = r.version;
-        setReq((o) => ({ ...o, shares: r.shares }));
-        reqsChanged();
-      }} />}
       <ConfirmDialog
         open={deleteOpen}
         title={t('req.delete.title')}
@@ -1005,130 +984,5 @@ function Attachments({ req, onChange }: { req: Requirement; onChange: (items: Fi
         }}
       />
     </section>
-  );
-}
-
-// ───────────────────────────── 分享 ─────────────────────────────
-
-function ShareDialog({ open, req, onClose, onSaved }: { open: boolean; req: Requirement; onClose: () => void; onSaved: (r: Requirement) => void }) {
-  const toast = useToast();
-  const [targets, setTargets] = useState<ShareTargets | null>(null);
-  const [loadErr, setLoadErr] = useState<string | null>(null);
-  const [teams, setTeams] = useState<Set<string>>(new Set());
-  const [users, setUsers] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setErr(null);
-    setLoadErr(null);
-    setTargets(null);
-    setTeams(new Set(req.shares?.teams.map((x) => x.id) ?? []));
-    setUsers(new Set(req.shares?.users.map((x) => x.id) ?? []));
-    api
-      .shareTargets()
-      .then(setTargets)
-      .catch((e) => setLoadErr(errorMessage(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
-  const toggle = (set: Set<string>, fn: (s: Set<string>) => void, id: string) => {
-    const n = new Set(set);
-    if (n.has(id)) n.delete(id);
-    else n.add(id);
-    fn(n);
-  };
-
-  const save = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      // 只提交仍然可选的目标（对方已不在团队里的会被服务端拒绝）
-      const okTeams = [...teams].filter((id) => targets?.teams.some((x) => x.id === id));
-      const okUsers = [...users].filter((id) => targets?.users.some((x) => x.id === id));
-      const r = await api.putRequirementShares(req.id, { teams: okTeams, users: okUsers });
-      onSaved(r);
-      toast({ text: t('req.share.saved') });
-      onClose();
-    } catch (e) {
-      setErr(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const noTeams = targets && targets.teams.length === 0;
-  return (
-    <Dialog
-      open={open}
-      title={t('req.share.title')}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>
-            {t('common.cancel')}
-          </button>
-          {!noTeams && (
-            <button className="btn btn-primary" disabled={busy || !targets} onClick={() => void save()}>
-              {busy ? t('common.saving') : t('req.share.save')}
-            </button>
-          )}
-        </>
-      }
-    >
-      <p className="muted req-share-desc">{t('req.share.desc')}</p>
-      {loadErr ? (
-        <p className="field-error" role="alert">
-          <AlertCircle size={15} aria-hidden />
-          {t('req.share.loadFailed', { error: loadErr })}
-        </p>
-      ) : !targets ? (
-        <ListState loading />
-      ) : noTeams ? (
-        <div className="req-share-empty">
-          <p>{t('req.share.noTeams')}</p>
-          <a className="btn btn-primary" href={href('/teams')} onClick={onClose}>
-            <Users size={15} aria-hidden />
-            {t('req.share.goTeams')}
-          </a>
-        </div>
-      ) : (
-        <>
-          <fieldset className="req-share-group">
-            <legend>{t('req.share.teams')}</legend>
-            {targets.teams.map((tm) => (
-              <label key={tm.id} className="req-share-opt">
-                <input type="checkbox" checked={teams.has(tm.id)} onChange={() => toggle(teams, setTeams, tm.id)} />
-                <Users size={15} aria-hidden />
-                <span className="req-share-name">{tm.name}</span>
-              </label>
-            ))}
-          </fieldset>
-          {targets.users.length > 0 && (
-            <fieldset className="req-share-group">
-              <legend>{t('req.share.people')}</legend>
-              <p className="hint">{t('req.share.peopleHint')}</p>
-              {targets.users.map((u) => (
-                <label key={u.id} className="req-share-opt">
-                  <input type="checkbox" checked={users.has(u.id)} onChange={() => toggle(users, setUsers, u.id)} />
-                  <span className="avatar avatar-xs" aria-hidden>
-                    {u.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="req-share-name">{u.name}</span>
-                  <span className="muted req-share-mail">{u.email}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-        </>
-      )}
-      {err && (
-        <p className="field-error" role="alert">
-          <AlertCircle size={15} aria-hidden />
-          {err}
-        </p>
-      )}
-    </Dialog>
   );
 }

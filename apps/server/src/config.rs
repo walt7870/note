@@ -31,10 +31,14 @@ pub struct Config {
     pub legacy_password_hash: bool,
     /// 邮件里链接的前缀（NOTE_PUBLIC_URL），以 `/` 结尾
     pub public_url: Option<String>,
+    /// 公网分享链接的前缀（NOTE_SHARE_URL，不设则用 NOTE_PUBLIC_URL）：必须是不需要登录就能打开的地址
+    pub share_url: Option<String>,
     pub mail: crate::mail::MailConfig,
     pub cors_origins: Vec<String>,
     pub web_dist: PathBuf,
     pub signing_secret: String,
+    /// 密钥箱密钥文件（NOTE_VAULT_KEY_FILE，默认 `<数据目录>/vault-key`）
+    pub vault_key_file: PathBuf,
     pub version: String,
     /// 图片处理、图片空间与附件清理
     pub media: crate::media::MediaConfig,
@@ -201,12 +205,22 @@ pub fn load_config(env: &EnvSource) -> std::io::Result<Config> {
         host: env.non_empty("HOST").unwrap_or_else(|| "127.0.0.1".into()),
         base_path: normalize_base_path(env.get("BASE_PATH").as_deref()),
         signing_secret: load_signing_secret(&data_dir, env.get("NOTE_SIGNING_SECRET").as_deref())?,
+        vault_key_file: env
+            .non_empty("NOTE_VAULT_KEY_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data_dir.join("vault-key")),
         data_dir,
         legacy_password_hash: env
             .get("NOTE_PASSWORD_HASH")
             .is_some_and(|s| !crate::jsutil::js_trim(&s).is_empty()),
         public_url: normalize_public_url(env.non_empty("NOTE_PUBLIC_URL").as_deref())
             .map_err(std::io::Error::other)?,
+        share_url: normalize_public_url(
+            env.non_empty("NOTE_SHARE_URL")
+                .or_else(|| env.non_empty("NOTE_PUBLIC_URL"))
+                .as_deref(),
+        )
+        .map_err(|e| std::io::Error::other(e.replace("NOTE_PUBLIC_URL", "NOTE_SHARE_URL")))?,
         mail: crate::mail::mail_config_from(env).map_err(std::io::Error::other)?,
         cors_origins: origins,
         web_dist: web_dist_from(env),

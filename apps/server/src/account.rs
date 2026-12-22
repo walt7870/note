@@ -41,7 +41,8 @@ use crate::users::{
 /// 每个用户最多同时持有的有效 API 令牌数。
 pub const MAX_API_TOKENS: usize = 50;
 /// 个人令牌能授予的 scope（admin 只随管理员的会话令牌签发）。
-pub const API_TOKEN_SCOPES: [&str; 3] = ["read", "usage", "write"];
+/// 个人 API 令牌可选的权限；`secrets`（读密钥箱明文）只能由网页会话或本身带 secrets 的令牌签出
+pub const API_TOKEN_SCOPES: [&str; 4] = ["read", "usage", "write", "secrets"];
 
 fn rate_limited(wait: i64) -> Response {
     let mut res = ApiError::new(
@@ -729,7 +730,7 @@ fn parse_api_scopes(v: Option<&Value>) -> ApiResult<Vec<String>> {
     for s in raw.into_iter().filter(|s| !s.is_empty()) {
         if !API_TOKEN_SCOPES.contains(&s.as_str()) {
             return Err(bad_request_code(
-                format!("scope 只能是 read、usage、write：{s}"),
+                format!("scope 只能是 read、usage、write、secrets：{s}"),
                 "invalid_scope",
             ));
         }
@@ -757,10 +758,14 @@ pub async fn create_my_token(
     }
     let scopes = parse_api_scopes(b.get("scopes"))?;
     // 新令牌的权限不能超过发起请求的令牌（只有 write 的令牌不能签出带 read 的令牌）
-    if let Some(s) = scopes
-        .iter()
-        .find(|s| !crate::auth::has_scope(&auth.scopes, s))
-    {
+    // secrets 不随 admin 继承：只有网页会话或本身带 secrets 的令牌能签出
+    if let Some(s) = scopes.iter().find(|s| {
+        if s.as_str() == "secrets" {
+            !crate::vault::can_reveal(&auth)
+        } else {
+            !crate::auth::has_scope(&auth.scopes, s)
+        }
+    }) {
         return Err(bad_request_code(
             format!("新令牌的 scope 不能超过当前令牌：缺少 {s}"),
             "invalid_scope",

@@ -21,7 +21,8 @@ use crate::attachments::SIGNATURE_TTL_SECONDS;
 use crate::errors::{ApiError, ApiResult, bad_request, conflict, not_found};
 use crate::files::{COLS as FILE_COLS, FileRow, file_json_ttl, req_parent, row_of as file_row};
 use crate::jsutil::{js_trim, now_iso, truncate};
-use crate::teams::{display_name, my_teams, role_in, share_a_team, teammates};
+use crate::sharing;
+use crate::teams::{display_name, my_teams, role_in, teammates};
 use crate::text::make_excerpt;
 
 pub const STATUSES: [&str; 5] = ["draft", "open", "doing", "done", "closed"];
@@ -30,8 +31,6 @@ pub const TITLE_MAX: usize = 200;
 pub const BODY_MAX: usize = 200_000;
 /// 每条需求最多附件数
 pub const MAX_ATTACHMENTS: i64 = 50;
-/// 每条需求最多分享目标数（团队 + 个人）
-pub const MAX_SHARES: usize = 100;
 /// 读者拿到的附件下载地址有效期
 pub const READER_LINK_TTL_SECONDS: i64 = 24 * 3600;
 const LIST_DEFAULT: i64 = 50;
@@ -70,22 +69,20 @@ fn req_of(r: &rusqlite::Row) -> rusqlite::Result<ReqRow> {
     })
 }
 
-/// 可见条件（`?1` 为当前用户 id）：作者本人；或分享给了作者与读者共同所在的团队；
-/// 或分享给了读者本人，且两人仍同在某个团队里。
-const VISIBLE: &str = "(r.user_id = ?1 OR EXISTS (
-    SELECT 1 FROM requirement_shares s WHERE s.req_id = r.id AND (
-      (s.target_type = 'team'
-        AND EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = s.target_id AND m.user_id = ?1)
-        AND EXISTS (SELECT 1 FROM team_members o WHERE o.team_id = s.target_id AND o.user_id = r.user_id))
-      OR (s.target_type = 'user' AND s.target_id = ?1
-        AND EXISTS (SELECT 1 FROM team_members x JOIN team_members y ON y.team_id = x.team_id
-                    WHERE x.user_id = r.user_id AND y.user_id = ?1)))))";
+/// 可见条件（`?1` 为当前用户 id）：作者本人；或经个人 / 团队分享给了读者（见 `sharing::shared_to_sql`）。
+fn visible() -> String {
+    format!(
+        "(r.user_id = ?1 OR {})",
+        sharing::shared_to_sql("req", "r.id", "r.user_id")
+    )
+}
 
 /// 读取一条需求（当前用户可见时）。
 pub fn get_visible(c: &Connection, uid: &str, id: &str) -> ApiResult<Option<ReqRow>> {
     Ok(c.query_row(
         &format!(
-            "SELECT {COLS} FROM requirements r JOIN users u ON u.id = r.user_id WHERE r.id = ?2 AND {VISIBLE}"
+            "SELECT {COLS} FROM requirements r JOIN users u ON u.id = r.user_id WHERE r.id = ?2 AND {}",
+            visible()
         ),
         params![uid, id],
         req_of,
@@ -145,70 +142,6 @@ fn must_attachment(c: &Connection, r: &ReqRow, fid: &str) -> ApiResult<FileRow> 
     .ok_or_else(|| not_found("附件不存在"))
 }
 
-/// 作者视角的分享目标：团队（作者仍是成员的）与个人。
-fn shares_json(c: &Connection, r: &ReqRow) -> ApiResult<Value> {
-    let mut stmt = c.prepare(
-        "SELECT t.id, t.name, EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = t.id AND m.user_id = ?2)
-         FROM requirement_shares s JOIN teams t ON t.id = s.target_id
-         WHERE s.req_id = ?1 AND s.target_type = 'team' ORDER BY t.name COLLATE NOCASE",
-    )?;
-    let teams = stmt
-        .query_map(params![r.id, r.user_id], |x| {
-            Ok(json!({ "id": x.get::<_, String>(0)?, "name": x.get::<_, String>(1)?, "active": x.get::<_, bool>(2)? }))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut stmt = c.prepare(
-        "SELECT u.id, u.display_name, u.email FROM requirement_shares s JOIN users u ON u.id = s.target_id
-         WHERE s.req_id = ? AND s.target_type = 'user'",
-    )?;
-    let raw = stmt
-        .query_map([&r.id], |x| {
-            Ok((
-                x.get::<_, String>(0)?,
-                x.get::<_, String>(1)?,
-                x.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut users = Vec::new();
-    for (id, name, email) in raw {
-        let active = share_a_team(c, &r.user_id, &id)?;
-        users.push(json!({ "id": id, "name": display_name(&name, &email), "active": active }));
-    }
-    Ok(json!({ "teams": teams, "users": users }))
-}
-
-/// 读者视角：经由哪些团队、是否直接分享给了自己。
-fn via_json(c: &Connection, r: &ReqRow, uid: &str) -> ApiResult<Value> {
-    let mut stmt = c.prepare(
-        "SELECT t.id, t.name FROM requirement_shares s JOIN teams t ON t.id = s.target_id
-         WHERE s.req_id = ?1 AND s.target_type = 'team'
-           AND EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = t.id AND m.user_id = ?2)
-           AND EXISTS (SELECT 1 FROM team_members o WHERE o.team_id = t.id AND o.user_id = ?3)
-         ORDER BY t.name COLLATE NOCASE",
-    )?;
-    let teams = stmt
-        .query_map(params![r.id, uid, r.user_id], |x| {
-            Ok(json!({ "id": x.get::<_, String>(0)?, "name": x.get::<_, String>(1)? }))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let direct: bool = c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM requirement_shares WHERE req_id = ? AND target_type = 'user' AND target_id = ?)",
-        params![r.id, uid],
-        |x| x.get(0),
-    )?;
-    Ok(json!({ "teams": teams, "direct": direct }))
-}
-
-fn share_counts(c: &Connection, id: &str) -> ApiResult<(i64, i64)> {
-    Ok(c.query_row(
-        "SELECT IFNULL(SUM(target_type = 'team'), 0), IFNULL(SUM(target_type = 'user'), 0)
-         FROM requirement_shares WHERE req_id = ?",
-        [id],
-        |x| Ok((x.get(0)?, x.get(1)?)),
-    )?)
-}
-
 fn base_json(r: &ReqRow, uid: &str) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("id".into(), json!(r.id));
@@ -234,8 +167,7 @@ fn summary_json(c: &Connection, r: &ReqRow, uid: &str) -> ApiResult<Value> {
         json!(attachment_count(c, &r.user_id, &r.id)?),
     );
     if r.user_id == uid {
-        let (teams, users) = share_counts(c, &r.id)?;
-        m.insert("shared".into(), json!({ "teams": teams, "users": users }));
+        m.insert("shared".into(), sharing::counts_json(c, "req", &r.id)?);
     }
     Ok(Value::Object(m))
 }
@@ -272,10 +204,52 @@ fn detail_json(
         ),
     );
     if mine {
-        m.insert("shares".into(), shares_json(c, r)?);
+        m.insert(
+            "shares".into(),
+            sharing::targets_json(c, "req", &r.id, &r.user_id)?,
+        );
     } else {
-        m.insert("via".into(), via_json(c, r, uid)?);
+        m.insert(
+            "via".into(),
+            sharing::via_json(c, "req", &r.id, &r.user_id, uid)?,
+        );
     }
+    Ok(Value::Object(m))
+}
+
+/// 公网链接打开后的只读需求（不含分享信息）。
+pub fn public_json(
+    st: &St,
+    c: &Connection,
+    id: &str,
+    owner: &str,
+    ttl: i64,
+    lang: crate::i18n::Lang,
+) -> ApiResult<Value> {
+    let r = get_visible(c, owner, id)?
+        .filter(|r| r.user_id == owner)
+        .ok_or_else(|| not_found("内容已被删除"))?;
+    let mut m = base_json(&r, "");
+    m.remove("mine");
+    m.remove("version");
+    m.insert("body".into(), json!(r.body));
+    m.insert(
+        "attachments".into(),
+        json!(
+            attachments(c, &r)?
+                .iter()
+                .map(|f| {
+                    let mut v = file_json_ttl(st, f, lang, ttl);
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove("parent_id");
+                        o.remove("backend");
+                        o.remove("source_url");
+                    }
+                    v
+                })
+                .collect::<Vec<_>>()
+        ),
+    );
     Ok(Value::Object(m))
 }
 
@@ -356,7 +330,8 @@ pub async fn list_requirements(
         .db
         .run(move |c| {
             let mut sql = format!(
-                "SELECT {COLS} FROM requirements r JOIN users u ON u.id = r.user_id WHERE {VISIBLE}"
+                "SELECT {COLS} FROM requirements r JOIN users u ON u.id = r.user_id WHERE {}",
+                visible()
             );
             let mut args: Vec<SqlValue> = vec![SqlValue::Text(uid.clone())];
             let mut push = |sql: &mut String, frag: &str, v: SqlValue| {
@@ -374,7 +349,7 @@ pub async fn list_requirements(
                 }
                 push(
                     &mut sql,
-                    " AND EXISTS (SELECT 1 FROM requirement_shares s2 WHERE s2.req_id = r.id AND s2.target_type = 'team' AND s2.target_id = ?N)
+                    " AND EXISTS (SELECT 1 FROM shares s2 WHERE s2.res_type = 'req' AND s2.res_id = r.id AND s2.target_type = 'team' AND s2.target_id = ?N AND s2.revoked_at IS NULL)
                       AND EXISTS (SELECT 1 FROM team_members o2 WHERE o2.team_id = ?N AND o2.user_id = r.user_id)",
                     SqlValue::Text(t.clone()),
                 );
@@ -547,6 +522,7 @@ pub async fn delete_requirement(
                     "DELETE FROM requirements WHERE id = ? AND user_id = ?",
                     params![r.id, uid],
                 )?;
+                sharing::delete_for(c, "req", &r.id)?;
                 Ok(files
                     .into_iter()
                     .filter_map(|f| Some((f.backend?, f.object_key?)))
@@ -556,27 +532,6 @@ pub async fn delete_requirement(
         .await?;
     delete_objects(&st, objects);
     Ok(no_content())
-}
-
-fn id_list(b: &Map<String, Value>, key: &str) -> ApiResult<Vec<String>> {
-    match b.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(a)) => {
-            let mut out: Vec<String> = Vec::new();
-            for x in a {
-                match x {
-                    Value::String(s) if !s.is_empty() && s.len() <= 64 => {
-                        if !out.contains(s) {
-                            out.push(s.clone());
-                        }
-                    }
-                    _ => return Err(bad_request(format!("{key} 必须是 id 数组"))),
-                }
-            }
-            Ok(out)
-        }
-        Some(_) => Err(bad_request(format!("{key} 必须是 id 数组"))),
-    }
 }
 
 /// `PUT /requirements/:id/shares {teams: [id], users: [id]}`：作者设置分享目标（整体替换）。
@@ -590,37 +545,15 @@ pub async fn put_shares(
     let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
-    let teams = id_list(&b, "teams")?;
-    let users = id_list(&b, "users")?;
-    if teams.len() + users.len() > MAX_SHARES {
-        return Err(bad_request(format!("最多分享给 {MAX_SHARES} 个团队或成员")));
-    }
+    let teams = sharing::id_list(&b, "teams")?;
+    let users = sharing::id_list(&b, "users")?;
     let st2 = st.clone();
     let v = st
         .db
         .run(move |conn| {
             crate::db::tx(conn, |c| {
                 let r = must_own(c, &uid, &id)?;
-                for t in &teams {
-                    if role_in(c, &uid, t)?.is_none() {
-                        return Err(bad_request("只能分享给自己所在的团队"));
-                    }
-                }
-                for u in &users {
-                    if u == &uid || !share_a_team(c, &uid, u)? {
-                        return Err(bad_request("只能分享给同一团队的成员"));
-                    }
-                }
-                c.execute("DELETE FROM requirement_shares WHERE req_id = ?", [&r.id])?;
-                let t = now_iso();
-                for (kind, list) in [("team", &teams), ("user", &users)] {
-                    for target in list {
-                        c.execute(
-                            "INSERT INTO requirement_shares (req_id, target_type, target_id, created_at) VALUES (?, ?, ?, ?)",
-                            params![r.id, kind, target, t],
-                        )?;
-                    }
-                }
+                sharing::set_targets(c, &uid, "req", &r.id, &teams, &users)?;
                 detail_json(c, &st2, &r, &uid, lang)
             })
         })

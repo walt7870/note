@@ -41,6 +41,8 @@ A personal note app in the spirit of Yuque. Content shared from other apps and q
 | Tags | Many-to-many, with namespaces by convention, e.g. `topic:kv-cache`, `series:<series id>` |
 | Files | Folders plus files of any type: upload from your device (drag and drop, real progress) or paste a link and let the server fetch it in the background; images, PDF, audio, video and text preview in the page. Stored on the server's disk or in S3-compatible storage; 5 GB per user and 1 GB per file by default. From Android 0.5.0, Send to… hands a file to WeChat or any other app |
 | Requests | Write up what you need: title, Markdown body, status, priority and attachments. Share a request with a team or a teammate, who can read it but not change it. Teams are joined with an invite code. Readable in the web app, with `note reqs` and over MCP |
+| Vault | Store logins and API keys, encrypted on the server. They stay hidden until you click Show, and every reveal is recorded in an access log. AI tools need a token with the separate "Read secrets" permission to read them |
+| Sharing | Requests, vault items, notes and files share the same way: with a team, with teammates (read-only), or through a public link with an expiry, access code and view limit that you can revoke at any time (vault links must expire). The Shared page lists what's shared with you and what you've shared |
 | Full-text search | SQLite FTS5; CJK text is indexed as single characters plus bigrams; results are scoped to the user |
 | Accounts and admin | Invite sign-up, email verification, password reset; admins manage invites, users, the sign-up mode and the site template |
 | Appearance | Preset, accent color, reading font, font size, measure and density; settings that fail contrast checks can't be saved; light/dark follows the system or a manual switch |
@@ -244,6 +246,7 @@ The documents below are written in Chinese, except the architecture overview, wh
 | [`docs/ARCHITECTURE.en.md`](docs/ARCHITECTURE.en.md) ([中文](docs/ARCHITECTURE.md)) | Overall architecture: components, data model, entry points, auto-update, deployment, security boundaries, key decisions |
 | [`docs/PLAN.md`](docs/PLAN.md) | Plan and settled decisions |
 | [`docs/PLAN-requirements.md`](docs/PLAN-requirements.md) | Scope and trade-offs of requests and team sharing (Chinese) |
+| [`docs/PLAN-sharing-vault.md`](docs/PLAN-sharing-vault.md) | Scope and trade-offs of sharing, public links and the vault (Chinese) |
 | [`docs/API.md`](docs/API.md) | API contract: notes, shares, attachments, bridge, theme templates, multi-user accounts, files, requests and teams |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | Installing the `note` CLI and `note-mcp`, tokens, registration, tool reference |
 | [`deploy/README.md`](deploy/README.md) | Deployment, upgrades, email, account management, backup and rollback |

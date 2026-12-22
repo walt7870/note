@@ -24,14 +24,29 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
  * @typedef {RequirementSummary & { body: string, attachments: FileItem[], shares?: {teams:{id:string,name:string,active:boolean}[], users:{id:string,name:string,active:boolean}[]},
  *   via?: {teams:{id:string,name:string}[], direct:boolean} }} Requirement
  * @typedef {{ id: string, name: string, role: 'owner'|'member', member_count: number, invite_code?: string, created_at: string, updated_at: string }} Team
+ * @typedef {'login'|'api_key'|'other'} VaultKind
+ * @typedef {{ id: string, kind: VaultKind, title: string, url: string|null, username: string|null, has_secret: boolean, has_notes: boolean, version: number,
+ *   owner: {id:string,name:string}, mine: boolean, shared?: {teams:number,users:number,links:number}, created_at: string, updated_at: string }} VaultItem
+ * @typedef {VaultItem & { shares?: {teams:{id:string,name:string,active:boolean}[], users:{id:string,name:string,active:boolean}[]},
+ *   via?: {teams:{id:string,name:string}[], direct:boolean} }} VaultDetail
+ * @typedef {'req'|'vault'|'note'|'file'} ShareType
+ * @typedef {{ type: ShareType, id: string, title: string, updated_at: string, owner: {id:string,name:string} }} SharedItem
+ * @typedef {{ id: string, token: string, url: string|null, has_code: boolean, expires_at: string|null, max_views: number|null, view_count: number, state: string, created_at: string }} ShareLink
+ * @typedef {{ teams: {id:string,name:string,active:boolean}[], users: {id:string,name:string,active:boolean}[], links: ShareLink[], public_url_configured: boolean }} ShareSettings
  */
 
 /** 各路径所需 scope，用于 403 提示。 */
 function requiredScope(method, path) {
+  if (isRevealPath(path)) return 'secrets';
   if (path.endsWith('/usage') && method === 'POST') return 'usage';
   if (path.startsWith('/classifier') || path.startsWith('/admin')) return 'admin';
   if (method === 'GET') return 'read';
   return 'write';
+}
+
+/** 取密钥明文的接口。 @param {string} path */
+function isRevealPath(path) {
+  return /^\/vault\/[^/]+\/reveal$/.test(path);
 }
 
 export class NoteApiError extends Error {
@@ -63,12 +78,16 @@ export function describeHttpError(status, body, ctx) {
     case 401:
       return `未认证或令牌无效/已过期/已吊销（账号被停用时令牌也会失效）。请在网页「设置 → API 令牌」新建令牌后运行 \`note login\`，或检查环境变量 NOTE_TOKEN${tail}`;
     case 403:
+      if (isRevealPath(ctx.path)) {
+        return `这个令牌没有读取密钥明文的权限：需要用户在网页「设置 → API 令牌」给令牌单独勾选 \`secrets\` 权限（默认令牌没有，admin 也不包含）。不要重试，也不要尝试别的途径取明文${tail}`;
+      }
       return `令牌权限不足：此操作需要 \`${requiredScope(ctx.method, ctx.path)}\` scope。请在网页「设置 → API 令牌」新建带该 scope 的令牌，再运行 \`note login\`${tail}`;
     case 404:
       return `未找到：${ctx.path}${tail}`;
     case 409:
       if (ctx.path.startsWith('/files')) return `冲突：文件还没准备好或名称冲突${tail}`;
       if (ctx.path.startsWith('/spaces/')) return `冲突：知识库不为空，不能删除${tail}`;
+      if (ctx.path.startsWith('/vault/')) return `冲突：密钥条目已被其他端修改（版本号不符）。请先重新读取最新版本再修改${tail}`;
       return `冲突：笔记已被其他端修改（版本号不符）。请先重新读取最新版本再修改${tail}`;
     case 413:
       return `内容过大，被服务端拒绝${tail}`;
@@ -369,6 +388,144 @@ export class NoteClient {
     if (hits.length === 1) return hits[0].id;
     if (hits.length > 1) throw new NoteApiError(`有多个团队叫「${nameOrId}」，请改用团队 id`, { code: 'ambiguous_team' });
     throw new NoteApiError(`找不到团队「${nameOrId}」（只能查看自己所在的团队）`, { code: 'team_not_found' });
+  }
+
+  // ---------- 密钥箱 ----------
+
+  /**
+   * 列出密钥箱条目（只有元信息，不含明文）：scope=mine 我的、shared 别人分享给我的、all 全部。
+   * @param {{ scope?: 'mine'|'shared'|'all', kind?: VaultKind, q?: string }} [params]
+   * @returns {Promise<{ items: VaultItem[] }>}
+   */
+  listVault(params = {}) {
+    return this.request('GET', '/vault', { query: params });
+  }
+
+  /** 条目元信息（不含明文）。 @param {string} id @returns {Promise<VaultDetail>} */
+  getVaultItem(id) {
+    return this.request('GET', `/vault/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * 新建条目（需要 write）。secret、notes 由服务端加密保存。
+   * @param {{ kind?: VaultKind, title: string, url?: string, username?: string, secret?: string, notes?: string }} body
+   * @returns {Promise<VaultDetail>}
+   */
+  createVaultItem(body) {
+    return this.request('POST', '/vault', { body });
+  }
+
+  /**
+   * 修改条目（需要 write）。secret/notes 缺省不改，null 或空串清空；带 version 时版本不符返回 409。
+   * @param {string} id
+   * @param {{ kind?: VaultKind, title?: string, url?: string|null, username?: string|null, secret?: string|null, notes?: string|null, version?: number }} body
+   * @returns {Promise<VaultDetail>}
+   */
+  patchVaultItem(id, body) {
+    return this.request('PATCH', `/vault/${encodeURIComponent(id)}`, { body });
+  }
+
+  /** @param {string} id */
+  deleteVaultItem(id) {
+    return this.request('DELETE', `/vault/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * 取明文。令牌必须单独带 `secrets` scope（admin 不算），否则 403；每次调用都会记入访问日志。
+   * @param {string} id @returns {Promise<{ secret: string|null, notes: string|null }>}
+   */
+  revealVaultItem(id) {
+    return this.request('POST', `/vault/${encodeURIComponent(id)}/reveal`);
+  }
+
+  /** 访问日志（仅所有者）。 @param {string} id @returns {Promise<{ items: {via:'web'|'token'|'public', at:string, viewer:{id:string,name:string}|null}[] }>} */
+  vaultAccessLog(id) {
+    return this.request('GET', `/vault/${encodeURIComponent(id)}/access-log`);
+  }
+
+  // ---------- 通用分享 ----------
+
+  /** 别人分享给我的内容。 @param {{ type?: ShareType }} [params] @returns {Promise<{ items: SharedItem[] }>} */
+  sharedWithMe(params = {}) {
+    return this.request('GET', '/shares/with-me', { query: params });
+  }
+
+  /**
+   * 只读查看分享给我的笔记或文件（需求、密钥箱用各自的接口）。
+   * @param {'note'|'file'} type @param {string} id
+   */
+  viewShared(type, id) {
+    return this.request('GET', `/shares/view/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+  }
+
+  /** 自己某个资源的分享设置。 @param {ShareType} type @param {string} id @returns {Promise<ShareSettings>} */
+  getShares(type, id) {
+    return this.request('GET', `/shares/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+  }
+
+  /** 整体替换分享对象（需要 write）。 @param {ShareType} type @param {string} id @param {{ teams: string[], users: string[] }} body @returns {Promise<ShareSettings>} */
+  putShares(type, id, body) {
+    return this.request('PUT', `/shares/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, { body });
+  }
+
+  /**
+   * 新建公开链接（需要 write；密钥箱条目必须带有效期）。
+   * @param {ShareType} type @param {string} id @param {{ expires_in_hours?: number, code?: string, max_views?: number }} [body]
+   * @returns {Promise<ShareLink>}
+   */
+  createShareLink(type, id, body = {}) {
+    return this.request('POST', `/shares/${encodeURIComponent(type)}/${encodeURIComponent(id)}/links`, { body });
+  }
+
+  /** 撤销公开链接。 @param {string} linkId */
+  revokeShareLink(linkId) {
+    return this.request('DELETE', `/shares/links/${encodeURIComponent(linkId)}`);
+  }
+
+  /** 可分享的对象（所在团队与同团队成员）。 @returns {Promise<{ teams: {id:string,name:string}[], users: {id:string,name:string}[] }>} */
+  shareTargets() {
+    return this.request('GET', '/shares/targets');
+  }
+
+  /** 我分享出去的内容。 @returns {Promise<{ items: {type:ShareType,id:string,title:string,teams:any[],users:any[],links:ShareLink[]}[] }>} */
+  myShares() {
+    return this.request('GET', '/shares/mine');
+  }
+
+  /**
+   * 通过签名下载地址读取文本文件开头（不需要令牌；分享来的文件没有 /text 接口时用）。
+   * @param {FileItem} file @param {number} maxBytes
+   * @returns {Promise<{ text: string, truncated: boolean }>}
+   */
+  async downloadText(file, maxBytes) {
+    if (!file.download_url) throw new NoteApiError(`文件「${file.name}」没有下载地址`, { code: 'not_ready' });
+    let res;
+    try {
+      res = await this.fetch(this.absoluteUrl(file.download_url), { headers: { 'user-agent': this.userAgent }, signal: AbortSignal.timeout(this.timeoutMs) });
+    } catch (e) {
+      throw new NoteApiError(`读取失败：${/** @type {any} */ (e)?.message ?? e}`, { code: 'network' });
+    }
+    if (!res.ok || !res.body) throw new NoteApiError(`读取失败（HTTP ${res.status}）`, { status: res.status, code: `http_${res.status}` });
+    const chunks = [];
+    let got = 0;
+    let truncated = false;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (got > maxBytes) {
+        truncated = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    const buf = Buffer.concat(chunks).subarray(0, maxBytes);
+    // 截断处可能切在多字节字符中间，去掉末尾的替换符
+    let text = new TextDecoder('utf-8').decode(buf);
+    if (truncated) text = text.replace(/\uFFFD+$/, '');
+    return { text, truncated };
   }
 
   /** 下载地址（相对地址补全为绝对地址）。签名地址 7 天内有效，不需要令牌。 @param {string} rel */

@@ -146,7 +146,7 @@ function base(r: Req, user: string) {
 function summary(r: Req, user: string) {
   const s = { ...base(r, user), excerpt: excerpt(r.body), attachment_count: reqFiles(r.user, r.id).length };
   if (r.user !== user) return s;
-  return { ...s, shared: { teams: r.shares.filter((x) => x.type === 'team').length, users: r.shares.filter((x) => x.type === 'user').length } };
+  return { ...s, shared: { teams: r.shares.filter((x) => x.type === 'team').length, users: r.shares.filter((x) => x.type === 'user').length, links: 0 } };
 }
 function detail(r: Req, user: string) {
   const d: Record<string, unknown> = { ...base(r, user), body: r.body, attachments: reqFiles(r.user, r.id) };
@@ -181,8 +181,33 @@ setReqUploadCheck((user, reqId) => {
 
 /** 返回 true 表示已处理。 */
 export function handleRequirements(path: string, url: URL, method: string, body: Record<string, unknown>, user: string, send: Send, fail: Fail): boolean {
-  if (!path.startsWith('/requirements') && !path.startsWith('/teams')) return false;
+  if (!path.startsWith('/requirements') && !path.startsWith('/teams') && !path.startsWith('/shares')) return false;
   const nf = (m = '需求不存在') => (fail(404, 'not_found', m), true);
+  // 通用分享接口：模拟环境只覆盖需求的团队/成员分享，公开链接、密钥箱、笔记和文件分享请连真实服务端联调
+  if (path === '/shares/targets' && method === 'GET') path = '/requirements/share-targets';
+  const sm = path.match(/^\/shares\/req\/([^/]+)$/);
+  if (sm) {
+    const r = reqs.find((x) => x.id === sm[1]);
+    if (!r || r.user !== user) return nf();
+    if (method === 'PUT') {
+      const ids = (k: string) => [...new Set(Array.isArray(body[k]) ? (body[k] as unknown[]).map(String) : [])];
+      const ts = ids('teams');
+      const us = ids('users');
+      if (ts.some((id) => !myTeams(user).some((t) => t.id === id))) return fail(400, 'bad_request', '只能分享给自己所在的团队'), true;
+      if (us.some((id) => id === user || !shareATeam(user, id))) return fail(400, 'bad_request', '只能分享给同一团队的成员'), true;
+      r.shares = [...ts.map((id) => ({ type: 'team' as const, id })), ...us.map((id) => ({ type: 'user' as const, id }))];
+    } else if (method !== 'GET') return false;
+    return (
+      send(200, {
+        teams: r.shares.filter((x) => x.type === 'team').map((x) => ({ id: x.id, name: teams.find((t) => t.id === x.id)?.name ?? x.id, active: true })),
+        users: r.shares.filter((x) => x.type === 'user').map((x) => ({ id: x.id, name: person(x.id).name, active: shareATeam(user, x.id) })),
+        links: [],
+        public_url_configured: false,
+      }),
+      true
+    );
+  }
+  if (path.startsWith('/shares')) return fail(501, 'not_mocked', '模拟环境没有这个接口，请连真实服务端'), true;
 
   // ---- 团队 ----
   if (path === '/teams' && method === 'GET') return send(200, { items: myTeams(user).sort((a, b) => a.name.localeCompare(b.name, 'zh')).map((t) => teamJson(t, user)) }), true;

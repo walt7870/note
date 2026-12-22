@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Archive, BookOpen, ChevronRight, ClipboardList, CloudUpload, Files, FolderOpen, House, Info, KeyRound,
-  Palette, RotateCcw, ShieldCheck, Smartphone, Trash2, UserRound, type LucideIcon,
+  Palette, RotateCcw, ShieldCheck, Smartphone, Trash2, UserRound, Users, type LucideIcon,
 } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { NoteSummary } from '../../api/types';
@@ -83,6 +83,8 @@ export function ProfileHome() {
             <div className="profile-group profile-links">
               <LinkRow to="#/files" icon={FolderOpen}>{t('profile.files')}</LinkRow>
               <LinkRow to="#/reqs" icon={ClipboardList}>{t('nav.reqs')}</LinkRow>
+              <LinkRow to="#/vault" icon={KeyRound}>{t('nav.vault')}</LinkRow>
+              <LinkRow to="#/shared" icon={Users}>{t('nav.shared')}</LinkRow>
               <LinkRow to="#/search?scope=materials" icon={Files}>{t('knowledge.raw')}</LinkRow>
               <LinkRow to="#/search?scope=knowledge" icon={BookOpen}>{t('knowledge.docs')}</LinkRow>
               <LinkRow to="#/settings/archived" icon={Archive}>{t('list.status.archived')}</LinkRow>
