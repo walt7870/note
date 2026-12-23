@@ -407,7 +407,7 @@ kbd { white-space: nowrap;
 
 /* 首屏：左文右图，一屏一幅构图；截图向右出血 */
 .hero { min-height: min(calc(100svh - var(--top-h) - 86px), 860px); display: flex; align-items: center; padding: 56px 0; overflow-x: clip; }
-.hero-grid { width: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--gut); align-items: center; }
+.hero-grid { width: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: var(--gut); align-items: center; }
 .pill {
   display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); border-radius: 999px;
   background: var(--surface); color: var(--text-2); font-size: var(--fs-s); text-decoration: none; transition: border-color var(--fast) var(--ease);
@@ -422,16 +422,17 @@ kbd { white-space: nowrap;
 .cta-note { margin-top: 16px; color: var(--text-3); font-size: var(--fs-s); }
 .invite { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--text-2); font-size: var(--fs-s); }
 .invite .ic { color: var(--accent); }
-.hero-stage { position: relative; padding-bottom: 40px; }
-.hero-stage .window { width: calc(100% + 160px); max-width: none; }
-.hero-stage .phone { position: absolute; left: -16px; bottom: 0; width: 176px; }
+/* 截图完整放在内容区内（不出血，宽屏不偏右）；桌面端不叠手机，手机端只放手机截图 */
+.hero-stage { position: relative; }
+.hero-stage .window { width: 100%; max-width: none; }
+.hero-stage .phone { display: none; }
 @media (max-width: 899px) {
   .hero { min-height: 0; padding: 40px 0 8px; }
   .hero-grid { grid-template-columns: 1fr; gap: 40px; }
   .hero .lead { font-size: 16px; }
   .hero-stage { padding-bottom: 0; }
   .hero-stage .window { display: none; }
-  .hero-stage .phone { position: static; width: min(280px, 78vw); }
+  .hero-stage .phone { display: block; position: static; width: min(280px, 78vw); }
 }
 
 .window { margin: 0 auto; max-width: 1080px; }
