@@ -25,3 +25,6 @@ dist-release/
 
 # 浏览器扩展打包产物（apps/clipper/pack.sh）
 apps/clipper/dist/
+
+# 容器部署的数据目录（compose.yaml 默认映射 ./data）
+/data/

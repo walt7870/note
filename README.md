@@ -176,6 +176,19 @@ MCP 工具：`search_notes`、`get_note`、`list_spaces`、`list_tree`、`list_i
 
 ## 部署
 
+### 用容器自建（推荐给新部署）
+
+```bash
+git clone https://github.com/walt7870/note.git && cd note
+mkdir -p data && sudo chown 10001:10001 data   # Linux 需要；Docker Desktop 可省略
+docker compose up -d --build                 # 打开 http://127.0.0.1:18940/
+docker compose exec -it note note-server user create --email you@example.com --admin
+```
+
+数据都在映射的 `./data` 目录（数据库、图片、文件、密钥箱密钥），镜像以非 root 用户、只读根文件系统运行。配置、反代、S3、备份与升级见 [`deploy/docker.md`](deploy/docker.md)。
+
+### systemd 部署（本项目线上的方式）
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/deployment.zh-dark.svg">
   <img alt="部署：本机构建 Web 与 musl 静态二进制，上传到 /opt/note/releases 并切换 current；systemd 运行 note 服务（127.0.0.1:18940），openresty 443 /note/ 反代，经本机 PMail 发邮件；数据在 /var/lib/note（含发布页与安装包 downloads/），安装包另发 GitHub Releases；每日备份保留 14 天" src="docs/diagrams/deployment.zh.svg">
@@ -249,6 +262,7 @@ scripts/release-clients.sh --upload --skip-build
 | [`docs/API.md`](docs/API.md) | 接口约定：笔记、分享、附件、桥接、主题模板、多用户与账号、文件、需求与团队、分享与密钥箱 |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | `note` CLI 与 `note-mcp` 的安装、令牌、注册与工具说明 |
 | [`deploy/README.md`](deploy/README.md) | 部署、升级、发信、账号管理、备份与回滚 |
+| [`deploy/docker.md`](deploy/docker.md) | 容器部署：数据目录、配置、反代、S3、备份与升级 |
 | [`apps/server/README.md`](apps/server/README.md) | 服务端构建、环境变量、管理命令、实现说明 |
 | [`apps/web/README.md`](apps/web/README.md) | Web 开发、模拟接口、实现要点、主题运行时 |
 | [`apps/mobile/README.md`](apps/mobile/README.md) | 安卓壳构建、分享桥接、签名与发布、iOS 与鸿蒙规划 |

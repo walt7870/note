@@ -175,6 +175,19 @@ MCP tools: `search_notes`, `get_note`, `list_spaces`, `list_tree`, `list_inbox`,
 
 ## Deployment
 
+### Self-host with containers (recommended for new installs)
+
+```bash
+git clone https://github.com/walt7870/note.git && cd note
+mkdir -p data && sudo chown 10001:10001 data   # needed on Linux; skip on Docker Desktop
+docker compose up -d --build                 # then open http://127.0.0.1:18940/
+docker compose exec -it note note-server user create --email you@example.com --admin
+```
+
+All state lives in the mapped `./data` directory (database, images, files, vault key). The image runs as a non-root user with a read-only root filesystem. Configuration, reverse proxy, S3, backup and upgrades: [`deploy/docker.en.md`](deploy/docker.en.md).
+
+### systemd deployment (how this project runs in production)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/deployment.en-dark.svg">
   <img alt="Deployment: the Mac builds the web app and a static musl binary, uploads to /opt/note/releases and switches current; systemd runs the note service on 127.0.0.1:18940 behind openresty 443 /note/ and sends mail through the local PMail; data in /var/lib/note (including the downloads/ page and installers), installers also on GitHub Releases; daily backups kept 14 days" src="docs/diagrams/deployment.en.svg">
@@ -250,6 +263,7 @@ The documents below are written in Chinese, except the architecture overview, wh
 | [`docs/API.md`](docs/API.md) | API contract: notes, shares, attachments, bridge, theme templates, multi-user accounts, files, requests and teams |
 | [`docs/AGENTS-INTEGRATION.md`](docs/AGENTS-INTEGRATION.md) | Installing the `note` CLI and `note-mcp`, tokens, registration, tool reference |
 | [`deploy/README.md`](deploy/README.md) | Deployment, upgrades, email, account management, backup and rollback |
+| [`deploy/docker.en.md`](deploy/docker.en.md) | Container deployment: data directory, configuration, reverse proxy, S3, backup and upgrades |
 | [`apps/server/README.md`](apps/server/README.md) | Server build, environment variables, admin commands, implementation notes |
 | [`apps/web/README.md`](apps/web/README.md) | Web development, mock API, implementation notes, theme runtime |
 | [`apps/mobile/README.md`](apps/mobile/README.md) | Android shell build, share bridge, signing and release, iOS and HarmonyOS plans |

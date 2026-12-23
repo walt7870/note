@@ -1,0 +1,20 @@
+# 只把构建镜像需要的文件送进 docker 上下文
+**/node_modules
+**/target
+**/dist
+**/.DS_Store
+.git
+.env
+.env.*
+*.db
+*.db-*
+*.log
+dist-release
+apps/mobile
+apps/desktop
+apps/clipper
+apps/download
+packages/agent
+deploy/local.env
+docs
+data

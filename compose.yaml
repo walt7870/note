@@ -1,0 +1,30 @@
+# 用容器自建笔记服务：docker compose up -d，然后打开 http://127.0.0.1:18940/
+# 说明见 deploy/docker.md（数据目录、首个管理员、反代、S3、升级与备份）
+services:
+  note:
+    build: .
+    image: note-server:latest
+    container_name: note
+    restart: unless-stopped
+    # 可选配置（公开地址、发信、S3 等）写在 .env，参考 deploy/docker.env.example；没有这个文件也能启动
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # 部署在子路径（如 https://example.com/note/）时改成 /note，并同步改反代
+      BASE_PATH: ${BASE_PATH:-/}
+    ports:
+      # 默认只监听本机，由 nginx / caddy 等反代对外；直接对外时改成 "18940:18940"
+      - "127.0.0.1:${NOTE_PORT:-18940}:18940"
+    volumes:
+      # 数据库、图片、文件、密钥箱密钥（vault-key）、签名密钥都在这里；容器内用户 uid/gid 10001
+      - ${NOTE_DATA:-./data}:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # 常驻约 20 MB；图片处理与并发登录时峰值可到数百 MB
+    mem_limit: 640m
+    pids_limit: 64
