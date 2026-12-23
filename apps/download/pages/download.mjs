@@ -120,26 +120,26 @@ ${lis(t.list('dl.web.steps', { app: U.app }), '  ')}
 <div class="wrap">
 <p class="inapp" id="inapp" role="status" hidden>${ic('alert', 18)}<span>${t('dl.inapp')}</span></p>
 <header class="page-h">
-  <span class="eyebrow">${t('dl.eyebrow')}</span>
-  <h1>${t('dl.h1')}</h1>
-  <p class="lead">${t('dl.lead', { version: `<b class="num">${v}</b>`, released, changelog: U.changelog })}</p>
-  <p class="invite">${ic('key', 15)}<span>${t('common.invite', { guide: U.guide })}</span></p>
+  <div class="page-h-t"><span class="eyebrow">${t('dl.eyebrow')}</span>
+  <h1>${t('dl.h1')}</h1></div>
+  <div class="page-h-d"><p class="lead">${t('dl.lead', { version: `<b class="num">${v}</b>`, released, changelog: U.changelog })}</p>
+  <p class="invite">${ic('key', 15)}<span>${t('common.invite', { guide: U.guide })}</span></p></div>
 </header>
 <div class="grid4">${platformCards(m, L)}</div>
 </div>
 
 <section class="sec" id="install" aria-labelledby="h-install">
-  <div class="wrap">
+  <div class="wrap split">
     <div class="sec-h"><span class="eyebrow">${t('dl.install.eyebrow')}</span><h2 id="h-install">${t('dl.install.h2')}</h2></div>
-    <div class="tabs" role="tablist" aria-label="${esc(t('dl.install.tabs'))}">${tabs.join('')}</div>
-    <div class="tab-panels">${panels.join('')}</div>
+    <div><div class="tabs" role="tablist" aria-label="${esc(t('dl.install.tabs'))}">${tabs.join('')}</div>
+    <div class="tab-panels">${panels.join('')}</div></div>
   </div>
 </section>
 
 
 
 <section class="sec" id="faq" aria-labelledby="h-faq">
-  <div class="wrap">
+  <div class="wrap split">
     <div class="sec-h"><span class="eyebrow">${t('dl.faq.eyebrow')}</span><h2 id="h-faq">${t('dl.faq.h2')}</h2></div>
     <div class="faq">
 ${FAQ(L)}

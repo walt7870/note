@@ -46,9 +46,9 @@ export function changelogPage(m, L) {
     body: `
 <div class="wrap">
 <header class="page-h">
-  <span class="eyebrow">${t('log.eyebrow')}</span>
-  <h1>${t('log.h1')}</h1>
-  <p class="lead">${t('log.lead', { version: `<b class="num">${esc(m.version)}</b>`, released, download: U.download })}</p>
+  <div class="page-h-t"><span class="eyebrow">${t('log.eyebrow')}</span>
+  <h1>${t('log.h1')}</h1></div>
+  <div class="page-h-d"><p class="lead">${t('log.lead', { version: `<b class="num">${esc(m.version)}</b>`, released, download: U.download })}</p></div>
 </header>
 <div class="rels">${all.map((r, i) => release(r, i === 0, L)).join('')}</div>
 </div>`,
@@ -57,7 +57,8 @@ export function changelogPage(m, L) {
 
 export const CHANGELOG_CSS = String.raw`
 .rels { padding-bottom: var(--sec); }
-.rel { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 40px; padding: 40px 0; border-top: 1px solid var(--line); }
+.rels > .rel:first-child { border-top: 0; padding-top: 8px; }
+.rel { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gut); padding: 40px 0; border-top: 1px solid var(--line); }
 .rel-side h2 { font-size: 26px; }
 .rel-side p { margin-top: 4px; color: var(--text-3); font-size: var(--fs-s); }
 .rel-latest { display: inline-block; margin-top: 10px; padding: 2px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-xs); font-weight: 600; }

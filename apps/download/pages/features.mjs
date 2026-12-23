@@ -13,13 +13,13 @@ export function featuresPage(m, L) {
     active: 'features',
     body: `
 <div class="wrap">
-<header class="page-h">
-  <span class="eyebrow">${t('feat.eyebrow')}</span>
-  <h1>${t('feat.h1')}</h1>
-  <p class="lead">${t('feat.lead')}</p>
+<header class="page-h wide">
+  <div class="page-h-t"><span class="eyebrow">${t('feat.eyebrow')}</span>
+  <h1>${t('feat.h1')}</h1></div>
+  <div class="page-h-d"><p class="lead">${t('feat.lead')}</p>
   <nav class="chips" aria-label="${t('feat.toc')}">
     ${chips}
-  </nav>
+  </nav></div>
 </header>
 </div>
 
@@ -40,24 +40,26 @@ export function featuresPage(m, L) {
 </section>
 
 <section class="sec sec-alt" id="clipper" aria-labelledby="h-clipper">
-  <div class="wrap">
+  <div class="wrap split">
     <div class="sec-h">
       <span class="eyebrow">${ic('puzzle', 16)}${t('feat.clipper.eyebrow')}</span>
       <h2 id="h-clipper">${t('feat.clipper.h2')}</h2>
       <p>${t('feat.clipper.p')}</p>
+      <p class="sec-more"><a class="link-arrow" href="${U.download}#install-extension">${t('feat.clipper.install')}${ic('arrow', 16)}</a></p>
     </div>
-    <div class="grid4 tight">
+    <div>
+    <div class="rows rows-2 rows-plain">
       ${point('', 'feat.clipper.xhs')}
       ${point('', 'feat.clipper.bili')}
       ${point('', 'feat.clipper.zhihu')}
       ${point('', 'feat.clipper.douyin')}
     </div>
-    <div class="grid3" style="margin-top:16px">
+    <div class="rows">
       ${point('shield', 'feat.clipper.privacy')}
       ${point('keyboard', 'feat.clipper.any')}
       ${point('folder', 'feat.clipper.where')}
     </div>
-    <p class="cta-note"><a class="link-arrow" href="${U.download}#install-extension">${t('feat.clipper.install')}${ic('arrow', 16)}</a></p>
+    </div>
   </div>
 </section>
 
@@ -107,9 +109,9 @@ export function featuresPage(m, L) {
 </section>
 
 <section class="sec sec-alt" id="more" aria-labelledby="h-more">
-  <div class="wrap">
+  <div class="wrap split">
     <div class="sec-h"><span class="eyebrow">${t('feat.more.eyebrow')}</span><h2 id="h-more">${t('feat.more.h2')}</h2></div>
-    <div class="grid3">
+    <div class="rows rows-2">
       ${point('palette', 'feat.more.look')}
       ${point('wifiOff', 'feat.more.offline')}
       ${point('shield', 'feat.more.account')}
@@ -120,10 +122,10 @@ export function featuresPage(m, L) {
   </div>
 </section>
 
-<section class="band" aria-labelledby="h-go">
-  <div class="wrap">
-    <h2 id="h-go">${t('feat.go.h2')}</h2>
-    <p>${t('feat.go.p')}</p>
+<section class="closing" aria-labelledby="h-go">
+  <div class="wrap closing-in">
+    <div><h2 id="h-go">${t('feat.go.h2')}</h2>
+    <p>${t('feat.go.p')}</p></div>
     <div class="cta">
       <a class="btn btn-primary btn-lg" href="${U.download}">${ic('download')}<span>${t('feat.go.download')}</span></a>
       <a class="btn btn-lg" href="${U.app}"><span>${t('nav.openApp')}</span>${ic('arrow')}</a>

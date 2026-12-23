@@ -14,7 +14,7 @@ export function homePage(m, L) {
     active: 'home',
     body: `
 <section class="hero">
-  <div class="wrap">
+  <div class="wrap hero-grid">
     <div class="hero-in">
       ${ext}
       <h1>${t('home.h1')}</h1>
@@ -34,23 +34,23 @@ export function homePage(m, L) {
 </section>
 
 <section class="sources" aria-labelledby="h-src">
-  <div class="wrap">
+  <div class="wrap"><div class="sources-in">
     <p id="h-src">${t('home.sources')}</p>
     <ul class="src-list">
       ${src.slice(0, 6).map((x) => `<li>${x}</li>`).join('')}
       ${src.slice(6).map((x) => `<li>${x}</li>`).join('')}
     </ul>
-  </div>
+  </div></div>
 </section>
 
 <section class="sec" aria-labelledby="h-why">
-  <div class="wrap">
-    <div class="sec-h center">
+  <div class="wrap split">
+    <div class="sec-h">
       <span class="eyebrow">${t('home.why.eyebrow')}</span>
       <h2 id="h-why">${t('home.why.h2')}</h2>
       <p>${t('home.why.p')}</p>
     </div>
-    <div class="grid3">
+    <div class="rows">
       <div class="point"><span class="badge-ic">${ic('share', 20)}</span><h3>${t('home.why.save.h')}</h3><p>${t('home.why.save.p')}</p></div>
       <div class="point"><span class="badge-ic">${ic('refresh', 20)}</span><h3>${t('home.why.sync.h')}</h3><p>${t('home.why.sync.p')}</p></div>
       <div class="point"><span class="badge-ic">${ic('search', 20)}</span><h3>${t('home.why.search.h')}</h3><p>${t('home.why.search.p')}</p></div>
@@ -91,21 +91,21 @@ export function homePage(m, L) {
 </section>
 
 <section class="sec" id="download" aria-labelledby="h-dl">
-  <div class="wrap">
-    <div class="sec-h center">
+  <div class="wrap split">
+    <div class="sec-h">
       <span class="eyebrow">${t('home.dl.eyebrow')}</span>
       <h2 id="h-dl">${t('home.dl.h2')}</h2>
       <p>${t('home.dl.p')}</p>
+      <p class="sec-more"><a class="link-arrow" href="${U.download}">${t('home.dl.more')}${ic('arrow', 16)}</a></p>
     </div>
-    <div class="grid4">${platformCards(m, L, { compact: true })}</div>
-    <p class="cta-note" style="text-align:center;margin-top:24px"><a class="link-arrow" href="${U.download}">${t('home.dl.more')}${ic('arrow', 16)}</a></p>
+    <div class="grid4 grid-2">${platformCards(m, L, { compact: true })}</div>
   </div>
 </section>
 
-<section class="band" aria-labelledby="h-go">
-  <div class="wrap">
-    <h2 id="h-go">${t('home.go.h2')}</h2>
-    <p>${t('home.go.p')}</p>
+<section class="closing" aria-labelledby="h-go">
+  <div class="wrap closing-in">
+    <div><h2 id="h-go">${t('home.go.h2')}</h2>
+    <p>${t('home.go.p')}</p></div>
     <div class="cta">
       <a class="btn btn-primary btn-lg" href="${U.app}"><span>${t('nav.openApp')}</span>${ic('arrow')}</a>
       <a class="btn btn-lg" href="${U.guide}">${ic('book')}<span>${t('nav.guide')}</span></a>

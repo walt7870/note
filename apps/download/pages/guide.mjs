@@ -33,10 +33,10 @@ export function guidePage(m, L) {
     active: 'guide',
     body: `
 <div class="wrap">
-<header class="page-h">
-  <span class="eyebrow">${t('guide.eyebrow')}</span>
-  <h1>${t('guide.h1')}</h1>
-  <p class="lead">${t('guide.lead', v)}</p>
+<header class="page-h wide">
+  <div class="page-h-t"><span class="eyebrow">${t('guide.eyebrow')}</span>
+  <h1>${t('guide.h1')}</h1></div>
+  <div class="page-h-d"><p class="lead">${t('guide.lead', v)}</p></div>
 </header>
 <div class="doc">
 <nav class="doc-toc" aria-label="${esc(t('guide.toc'))}"><p>${t('guide.toc')}</p>${toc}</nav>
@@ -114,7 +114,7 @@ const TOC_SCRIPT = `(function(){
 })();`;
 
 export const GUIDE_CSS = String.raw`
-.doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 56px; padding-bottom: var(--sec); }
+.doc { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gut); padding-bottom: var(--sec); }
 .doc-toc { position: sticky; top: calc(var(--top-h) + 24px); align-self: start; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - var(--top-h) - 48px); overflow: auto; }
 .doc-toc p { margin-bottom: 8px; color: var(--text-3); font-size: var(--fs-s); font-weight: 600; }
 .doc-toc a { padding: 6px 12px; border-left: 2px solid var(--line); color: var(--text-2); text-decoration: none; font-size: var(--fs-m); transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease); }
