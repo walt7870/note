@@ -5,6 +5,8 @@ import { APP_LABELS, type App, type Note, type NoteSummary } from '../api/types'
 import { Dialog } from '../components/Dialog';
 import { MoveDialog } from '../components/MoveDialog';
 import { NoteRow } from '../components/NoteRow';
+import { NotesTabs } from '../components/NotesTabs';
+import { PendingSharesBar } from '../components/PendingSharesBar';
 import { NoteView } from '../components/NoteView';
 import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
 import { TagInput } from '../components/TagInput';
@@ -134,10 +136,9 @@ export function InboxPage({ route }: { route: Route }) {
   const listTo = (id: string) => `/inbox/${id}${suffix}`;
   const allChecked = !!list.items?.length && list.items.every((n) => selected.has(n.id));
 
-  const total = list.items ? `${list.items.length}${list.next ? '+' : ''}` : null;
   const listPane = (
     <>
-      <PaneHeader title={t('inbox.title')} sub={total ? (list.items!.length ? t('inbox.sub.count', { n: total }) : t('inbox.sub.empty')) : undefined}>
+      <PaneHeader title={t('nav.recent')}>
         {!!list.items?.length && (
           <button
             className={`icon-btn ${selectMode ? 'is-on' : ''}`}
@@ -149,11 +150,12 @@ export function InboxPage({ route }: { route: Route }) {
             <ListChecks size={18} />
           </button>
         )}
-        <a className="btn" href="#/share">
-          <ClipboardPaste size={15} aria-hidden />
-          {t('inbox.pasteLink')}
+        <a className="icon-btn" href="#/share" title={t('inbox.pasteLink')} aria-label={t('inbox.pasteLink')}>
+          <ClipboardPaste size={17} aria-hidden />
         </a>
       </PaneHeader>
+      <NotesTabs view="pending" />
+      <PendingSharesBar />
       <div className="inbox-filters">
         <select className="input input-sm" aria-label={t('inbox.filter.aria')} value={app || ''}
           onChange={(e) => navigate(e.target.value ? `/inbox?app=${e.target.value}` : '/inbox')}>
@@ -373,7 +375,7 @@ export function InboxPage({ route }: { route: Route }) {
           <a className="text-link" href="#/recent?view=clips">{t('inbox.allClips')}</a>
         </EmptyState>
       }
-      detail={openId && <NoteView id={openId} onBack={back} backLabel={t('inbox.title')} />}
+      detail={openId && <NoteView id={openId} onBack={back} backLabel={t('nav.inbox')} />}
     />
   );
 }

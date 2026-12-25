@@ -53,7 +53,7 @@ NOTE_API_PROXY=http://127.0.0.1:18977/note/api/v1 npm run dev
 ## 桥接（安卓壳及以后的 iOS、鸿蒙壳）
 
 - `src/lib/bridge.ts` 用 `registerPlugin('ShareReceiver')`。应用根部（`App.tsx`）启动时先 `addListener('shareReceived')`，再 `getPending()`；只有 `Capacitor.isNativePlatform()` 且插件可用时才调用，浏览器里自动降级为手动粘贴。
-- 收到的分享存入 localStorage（`note.pendingShares`），经过登录页也不会丢；收到后用 push 方式跳到 `#/share`，返回键能回到上一页。可一次处理多条，逐条确认。
+- 收到的分享存入 localStorage（`note.pendingShares`），经过登录页也不会丢；新分享到达时用 push 方式跳到 `#/share`，返回键能回到上一页。可一次处理多条，逐条确认，也可「全部放弃」。没处理完就离开的分享不会在下次打开时强制跳转，只在「笔记」列表顶部常驻「N 条分享还没保存」入口。
 - 保存流程：`POST /share`（`client_id` 为该条分享的固定 key，重试不会重复创建）→ 需要时 `PATCH` 标题和标签（补全可能已改版本号，409 时取最新版本重试一次）→ 选了知识库则 `POST /notes/:id/move` → 图片用 `Capacitor.convertFileSrc(path)` 读取后逐张 `POST /attachments`（带 `note_id`）。任何一步失败都停在本页，保留输入，可重试；已完成的步骤不再重复。
 - 只有图片、没有文字的分享：`text` 不传，`subject` 为用户填的标题，留空时用「图片 + 时间」。
 - 安全区：`viewport-fit=cover`，顶部、侧栏、底部导航按 `env(safe-area-inset-*)` 留白（壳开启了 edge-to-edge）。

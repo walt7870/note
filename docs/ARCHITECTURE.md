@@ -170,7 +170,7 @@ MV3 扩展，用个人令牌访问服务。两项能力：随手收藏（`active
 | `create_memo` | MCP | 速记，进收件箱 |
 | 导入 | 管理命令 | 小红书收藏清单等 |
 
-所有入口都先进收件箱，由人整理到知识库、目录和标签。自动分类接口（`/notes/:id/classify`）预留了 OpenAI、Anthropic、Gemini 与兼容中转，但默认不启用，而且只给建议、不自动落库。
+所有入口都先进收件箱（数据状态 `inbox`；界面上叫「待整理」，是「笔记」列表的一个筛选，不再单独占导航），由人整理到知识库、目录和标签。自动分类接口（`/notes/:id/classify`）预留了 OpenAI、Anthropic、Gemini 与兼容中转，但默认不启用，而且只给建议、不自动落库。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/share-sequence.zh-dark.svg">

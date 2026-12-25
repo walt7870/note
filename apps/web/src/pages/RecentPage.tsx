@@ -1,4 +1,6 @@
-import { Clock3, RefreshCw } from 'lucide-react';
+import { ClipboardPaste, Clock3, RefreshCw } from 'lucide-react';
+import { NotesTabs } from '../components/NotesTabs';
+import { PendingSharesBar } from '../components/PendingSharesBar';
 import { NoteRow } from '../components/NoteRow';
 import { NoteView } from '../components/NoteView';
 import { EmptyState, ListState, PaneHeader, Split } from '../components/Split';
@@ -25,21 +27,16 @@ export function RecentPage({ route }: { route: Route }) {
       list={
         <>
           <PaneHeader title={t('nav.recent')}>
+            <a className="icon-btn" href="#/share" title={t('inbox.pasteLink')} aria-label={t('inbox.pasteLink')}>
+              <ClipboardPaste size={17} aria-hidden />
+            </a>
             <button className="icon-btn" title={t('recent.refresh')} aria-label={t('recent.refresh')}
               disabled={loading || list.loadingMore} onClick={list.reload}>
               <RefreshCw size={16} aria-hidden />
             </button>
           </PaneHeader>
-          <div className="pane-tools">
-            <div className="segmented recent-filter" role="group" aria-label={t('recent.filter')}>
-              {filters.map((f) => (
-                <button key={f.id} className={filter === f ? 'is-on' : ''} aria-pressed={filter === f}
-                  onClick={() => navigate(`/recent${suffix(f.id)}`)}>
-                  {t(f.label)}
-                </button>
-              ))}
-            </div>
-          </div>
+          <NotesTabs view={filter.id} />
+          <PendingSharesBar />
           <div className="list-scroll" key={filter.id}>
             {!list.items?.length ? (
               <ListState loading={loading} error={list.error} onRetry={list.reload} empty={

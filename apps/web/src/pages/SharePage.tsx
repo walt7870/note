@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, File as FileIcon, FileImage, FolderInput, ImageIcon, Link2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, File as FileIcon, FileImage, FolderInput, ImageIcon, Link2, X } from 'lucide-react';
+import { ConfirmDialog } from '../components/Dialog';
 import { api, ApiError, errorMessage } from '../api/client';
 import type { Note } from '../api/types';
 import { LocationPicker, type Location } from '../components/LocationPicker';
@@ -9,7 +10,7 @@ import { FolderBrowser, useFolderListing } from '../components/FolderBrowser';
 import { EmptyState } from '../components/Split';
 import { useToast } from '../components/Toast';
 import {
-  addShares, deviceName, fileSrc, hasShareBridge, isImageFile, releaseSharedFiles, removeShare, skippedText, useShares, type PendingShare,
+  addShares, deviceName, discardAllShares, fileSrc, hasShareBridge, isImageFile, releaseSharedFiles, removeShare, skippedText, useShares, type PendingShare,
 } from '../lib/bridge';
 import { bumpNotes, useData } from '../lib/data';
 import { enqueueUploads, onUploadDone } from '../lib/files';
@@ -37,16 +38,49 @@ export function SharePage() {
   const shares = useShares();
   const native = hasShareBridge();
   const current = shares[0];
+  const [total, setTotal] = useState(shares.length);
+  const [confirmAll, setConfirmAll] = useState(false);
+  // 本轮一共几条：处理掉一条总数不变，中途又有新分享进来就加上
+  useEffect(() => setTotal((n) => (shares.length > n || shares.length === 0 ? shares.length : n)), [shares.length]);
+  const index = total - shares.length + 1;
+  // 这一轮分享处理完（保存、放弃或全部放弃）就回到笔记列表；点了「查看」已经跳走的不再拉回
+  const had = useRef(shares.length > 0);
+  useEffect(() => {
+    if (shares.length) had.current = true;
+    else if (had.current && window.location.hash.startsWith('#/share')) navigate('/recent', true);
+  }, [shares.length]);
   return (
     <div className="single-page">
       <div className="page-wrap share-wrap">
-        <PaneHeader title={t('nav.share')} sub={shares.length > 1 ? t('share.remaining', { count: shares.length - 1 }) : t('share.sub')} />
+        <div className="share-top">
+          <a className="icon-btn" href="#/recent" title={t('share.close')} aria-label={t('share.close')}>
+            <X size={20} aria-hidden />
+          </a>
+          {shares.length > 1 && (
+            <button type="button" className="btn btn-ghost btn-small share-discard-all" onClick={() => setConfirmAll(true)}>
+              {t('share.discardAll')}
+            </button>
+          )}
+        </div>
+        <PaneHeader title={t('nav.share')} sub={total > 1 && current ? t('share.progress', { n: index, total }) : t('share.sub')} />
         {current ? (
           <ShareItem key={current.key} item={current} onDone={() => removeShare(current.key)} />
         ) : (
           <ManualShare native={native} />
         )}
       </div>
+      <ConfirmDialog
+        open={confirmAll}
+        title={t('share.discardAllTitle', { count: shares.length })}
+        message={t('share.discardAllMessage')}
+        confirmLabel={t('share.discardAll')}
+        danger
+        onConfirm={() => {
+          discardAllShares();
+          setConfirmAll(false);
+        }}
+        onClose={() => setConfirmAll(false)}
+      />
     </div>
   );
 }
@@ -317,7 +351,7 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
         <div className="empty-actions empty-actions-row">
           <a
             className="btn"
-            href={href(step.note.space_id ? `/space/${step.note.space_id}/${step.note.id}` : `/inbox/${step.note.id}`)}
+            href={href(step.note.space_id ? `/space/${step.note.space_id}/${step.note.id}` : `/recent/${step.note.id}`)}
             onClick={onDone}
           >
             {t('share.view')}
@@ -360,7 +394,7 @@ function ShareForm({ item, onDone, onCommitted }: { item: PendingShare; onDone: 
       </label>
       <label className="field">
         <span className="field-label">{t('share.content')}</span>
-        <textarea className="input textarea share-text" rows={5} value={text} onChange={(e) => setText(e.target.value)} disabled={busy || !!created} />
+        <textarea className="input textarea share-text" rows={4} value={text} onChange={(e) => setText(e.target.value)} disabled={busy || !!created} />
       </label>
       {created && <p className="hint">{t('share.committed')}</p>}
       {images.length > 0 && (

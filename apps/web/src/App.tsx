@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, Clock3, CloudOff, Hash, Inbox, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
+import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, NotebookText, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -129,15 +129,11 @@ export function App() {
 
 function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
   const section = route.parts[0] ?? '';
-  const shares = useShares();
+  // 没处理完的分享不再在每次打开时强制跳转：新分享到达时由 startShareBridge 打开保存页，
+  // 留下的旧分享在「笔记」顶部常驻入口（PendingSharesBar），想处理时再进。
   useEffect(() => {
-    if (section === '' || section === 'login') navigate(shares.length ? '/share' : startPath(isPhone()), true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (section === '' || section === 'login') navigate(startPath(isPhone()), true);
   }, [section]);
-  useEffect(() => {
-    if (shares.length && section !== 'share') navigate('/share');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shares.length]);
   // ⌘K / Ctrl+K：去搜索并聚焦输入框
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -209,7 +205,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     (section === 'reqs' && route.parts[1]) ||
     (section === 'vault' && route.parts[1]) ||
     (section === 'shared' && route.parts[2]) ||
-    section === 'note'
+    section === 'note' ||
+    // 保存分享是一个任务流程：底栏收起，页面自带「稍后处理」返回
+    section === 'share'
   );
 
   return (
@@ -276,9 +274,8 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
   const [allTags, setAllTags] = useState(false);
   const outbox = useOutbox();
   const nav: { key: string; label: string; icon: React.ReactNode; to: string; count?: string; badge?: number; kbd?: string }[] = [
-    { key: 'inbox', label: t('nav.inbox'), icon: <Inbox size={16} aria-hidden />, to: '/inbox', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
+    { key: 'recent', label: t('nav.recent'), icon: <NotebookText size={16} aria-hidden />, to: '/recent', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
     { key: 'memo', label: t('nav.memo'), icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
-    { key: 'recent', label: t('nav.recent'), icon: <Clock3 size={16} aria-hidden />, to: '/recent' },
     { key: 'search', label: t('common.search'), icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
     { key: 'files', label: t('nav.files'), icon: <FolderOpen size={16} aria-hidden />, to: '/files' },
     { key: 'reqs', label: t('nav.reqs'), icon: <ClipboardList size={16} aria-hidden />, to: '/reqs' },
@@ -287,11 +284,11 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
     { key: 'share', label: t('nav.share'), icon: <Share2 size={16} aria-hidden />, to: '/share', badge: shares.length || undefined },
   ];
   // 团队页从「共享」进入，侧栏高亮「共享」
-  const isOn = (k: string) => section === k || (k === 'shared' && section === 'teams');
+  const isOn = (k: string) => section === k || (k === 'shared' && section === 'teams') || (k === 'recent' && section === 'inbox');
   const shownTags = allTags ? tags ?? [] : (tags ?? []).slice(0, 12);
   return (
     <nav className="sidebar" aria-label={t('nav.main')}>
-      <a className="brand" href="#/inbox" aria-label={t('nav.brand')}>
+      <a className="brand" href="#/recent" aria-label={t('nav.brand')}>
         <span className="logo" aria-hidden>
           {t('shell.logo')}
         </span>
@@ -444,34 +441,35 @@ function UserFoot({ active }: { active: boolean }) {
 }
 
 function BottomNav({ section }: { section: string }) {
+  // 待整理的数量只在「笔记」页的筛选里显示，底栏不再常亮角标
   const outbox = useOutbox();
-  const { inbox } = useData();
-  const items = [
-    { key: ['inbox'], label: t('nav.inbox'), icon: <Inbox size={22} aria-hidden />, to: '/inbox', badge: inbox?.count ? countText(inbox.count, inbox.more) : undefined },
-    { key: ['memo'], label: t('nav.memoShort'), icon: <PenLine size={22} aria-hidden />, to: '/memo', badge: outbox.items.length ? String(outbox.items.length) : undefined, warn: true },
-    { key: ['recent'], label: t('nav.recent'), icon: <Clock3 size={22} aria-hidden />, to: '/recent' },
-    { key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' },
-    { key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' },
-    { key: ['settings', 'files', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' },
-  ];
+  const pending = outbox.items.length;
+  const side = (n: { key: string[]; label: string; icon: React.ReactNode; to: string; badge?: string }) => {
+    const on = n.key.includes(section);
+    return (
+      <a key={n.label} className={`tab ${on ? 'is-on' : ''}`} href={href(n.to)} aria-current={on ? 'page' : undefined}>
+        <span className="tab-ic">
+          {n.icon}
+          {n.badge && <span className="badge" aria-label={t('nav.badgeCount', { count: n.badge })}>{n.badge}</span>}
+        </span>
+        <span>{n.label}</span>
+      </a>
+    );
+  };
+  const memoOn = section === 'memo';
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>
-      {items.map((n) => {
-        const on = n.key.includes(section);
-        return (
-          <a key={n.label} className={`tab ${on ? 'is-on' : ''}`} href={href(n.to)} aria-current={on ? 'page' : undefined}>
-            <span className="tab-ic">
-              {n.icon}
-              {n.badge && (
-                <span className={`badge ${n.warn ? 'badge-warn' : ''}`} aria-label={n.warn ? t('nav.badgePending', { count: n.badge }) : t('nav.badgeCount', { count: n.badge })}>
-                  {n.badge}
-                </span>
-              )}
-            </span>
-            <span>{n.label}</span>
-          </a>
-        );
-      })}
+      {side({ key: ['recent', 'inbox'], label: t('nav.recent'), icon: <NotebookText size={22} aria-hidden />, to: '/recent' })}
+      {side({ key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' })}
+      {/* 速记是最常用的动作：放在正中做主按钮；离线待同步的条数跟着它 */}
+      <a className={`tab tab-compose ${memoOn ? 'is-on' : ''}`} href={href('/memo')} aria-current={memoOn ? 'page' : undefined} aria-label={pending ? t('nav.composePending', { count: pending }) : t('nav.compose')}>
+        <span className="tab-compose-btn">
+          <Plus size={26} strokeWidth={2.2} aria-hidden />
+          {pending > 0 && <span className="badge badge-warn" aria-hidden>{pending}</span>}
+        </span>
+      </a>
+      {side({ key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' })}
+      {side({ key: ['settings', 'files', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' })}
     </nav>
   );
 }

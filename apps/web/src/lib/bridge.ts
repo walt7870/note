@@ -67,6 +67,13 @@ export function addShares(list: SharedItem[]) {
   save();
 }
 
+/** 放弃全部待确认的分享，并删掉壳缓存里的文件副本。 */
+export function discardAllShares() {
+  releaseSharedFiles(items.flatMap((i) => i.files.map((f) => f.path)));
+  items = [];
+  save();
+}
+
 export function removeShare(key: string) {
   items = items.filter((i) => i.key !== key);
   save();

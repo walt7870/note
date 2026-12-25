@@ -756,6 +756,23 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .share-image-broken { display: grid; place-items: center; align-content: center; gap: 4px; background: var(--panel); }
 .share-image figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.share-top { display: none; }
+
+/* 「笔记」页顶部的筛选：全部 / 待整理 / 编写 / 收藏 */
+.notes-tabs { display: flex; gap: 6px; padding: 8px 14px 10px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.notes-tabs::-webkit-scrollbar { display: none; }
+.chip-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-s); white-space: nowrap; }
+.chip-tab:hover { background: var(--hover); color: var(--text); }
+.chip-tab.is-on { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+.chip-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-ink); font-size: 11px; line-height: 18px; text-align: center; font-weight: 600; }
+.chip-tab.is-on .chip-count { background: color-mix(in srgb, var(--bg) 22%, transparent); color: var(--bg); }
+
+/* 有分享还没保存：列表顶部常驻一行，不打断启动 */
+.pending-shares { display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; padding: 10px 12px; border-radius: var(--r-l); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-s); }
+.pending-shares:hover { filter: brightness(0.98); }
+.pending-shares-text { flex: 1; min-width: 0; color: var(--text); }
+.pending-shares-go { font-weight: 600; }
+.notes-tabs + .pending-shares { margin-bottom: 4px; }
 .share-done-title { overflow-wrap: anywhere; }
 
 /* ================= 搜索 ================= */
@@ -951,7 +968,24 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; background: var(--bg); }
   .sidebar { display: none; }
   .main { margin: 0; border-radius: 0; box-shadow: none; }
-  .tabbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
+  /* 正中的「记一笔」：底栏里唯一的实心按钮 */
+  .tab-compose { justify-content: center; }
+  .tab-compose-btn { position: relative; display: grid; place-items: center; width: 48px; height: 36px; border-radius: 12px; background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 30%, transparent); transition: transform var(--fast) var(--ease); }
+  .tab-compose:active .tab-compose-btn { transform: scale(0.94); }
+  .tab-compose.is-on .tab-compose-btn { background: var(--accent-hover); }
+  .tab-compose-btn .badge { position: absolute; top: -6px; right: -8px; }
+  /* 保存分享：任务流程，顶部一排「稍后处理 / 全部放弃」，操作按钮固定在底部 */
+  .share-top { display: flex; align-items: center; justify-content: space-between; padding-top: calc(6px + env(safe-area-inset-top)); margin: 0 -8px; }
+  .share-top .icon-btn { width: 44px; height: 44px; }
+  .share-wrap .share-top + .pane-head { padding-top: 0; }
+  .share-form { padding-bottom: 84px; }
+  .share-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  .share-actions .btn { height: 46px; font-size: var(--fs-m); }
+  .share-actions .btn-primary { flex: 1; justify-content: center; }
+  .notes-tabs { padding: 4px 16px 10px; }
+  .chip-tab { height: 34px; padding: 0 14px; font-size: var(--fs-m); }
+  .pending-shares { margin: 10px 16px 0; min-height: 44px; }
   .recent-filter button { height: 40px; }
   .in-detail .tabbar { display: none; }
   .tab { position: relative; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-3); font-size: 11px; }
