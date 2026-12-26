@@ -558,6 +558,9 @@ button.caret:hover { background: var(--line); color: var(--text); }
 .scoped-theme:not([data-base='paper']) .prose td + td, .scoped-theme:not([data-base='paper']) .prose th + th { border-left: 1px solid var(--line); }
 
 .editor-surface { min-height: 240px; outline: none; padding-bottom: 48px; }
+/* 让分隔线下的留白也能点进正文，尤其是标题换行、标签撑高时。 */
+.note-meta:has(+ .editor) { margin-bottom: 0; }
+.note-meta + .editor .editor-surface { min-height: 264px; padding-top: 24px; }
 .editor-surface:focus-visible { box-shadow: none; }
 .editor-surface p.is-editor-empty:first-child::before { content: '开始写…'; color: var(--text-3); float: left; height: 0; pointer-events: none; }
 .ProseMirror-gapcursor::after { border-top-color: var(--text); }
@@ -730,7 +733,7 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .memo-link-text { flex: 1 1 220px; min-width: 0; color: var(--text); }
 .add-link-found { margin-top: -6px; display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .memo-hint { margin-top: 8px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.memo-result { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: var(--fs-s); }
+.memo-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: var(--fs-s); overflow-wrap: anywhere; }
 .memo-ok { color: var(--ok); }
 .memo-queued { color: var(--warn); }
 .memo-error { color: var(--danger); }
@@ -971,6 +974,8 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .tabbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
   /* 正中的「记一笔」：底栏里唯一的实心按钮 */
   .tab-compose { justify-content: center; }
+  .memo-foot .btn, .memo-foot .icon-btn, .memo-result button { min-width: 44px; height: 44px; }
+  .memo-foot .tag-input-field { max-width: 100%; }
   .tab-compose-btn { position: relative; display: grid; place-items: center; width: 48px; height: 36px; border-radius: 12px; background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 30%, transparent); transition: transform var(--fast) var(--ease); }
   .tab-compose:active .tab-compose-btn { transform: scale(0.94); }
   .tab-compose.is-on .tab-compose-btn { background: var(--accent-hover); }

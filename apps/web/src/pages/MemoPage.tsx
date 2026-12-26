@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, CloudOff, ImagePlus, Link2, PenLine, RefreshCw, Send, Trash2, X } from 'lucide-react';
 import { api, ApiError, apiErrorFrom, errorMessage, NetworkError } from '../api/client';
 import type { NewNote, Note } from '../api/types';
@@ -25,7 +25,24 @@ interface Picked {
 /** 一条速记最多带几张图（与服务端每条笔记 50 张的上限留出余量） */
 const MAX_MEMO_IMAGES = 20;
 
-export function MemoPage() {
+/** 已在速记页时，再点入口不会触发 hashchange。要在本次触摸内聚焦才能唤起软键盘。 */
+export function focusMemo(event?: React.MouseEvent<HTMLAnchorElement>) {
+  if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+  const input = document.querySelector<HTMLTextAreaElement>('#memo-input');
+  if (!input) return;
+  event?.preventDefault();
+  input.closest('.single-page')?.scrollTo(0, 0);
+  input.focus();
+}
+
+export function MemoPage({ section }: { section: string }) {
+  const active = section === 'memo';
+  const [browsing, setBrowsing] = useState(false);
+  // 草稿只在当前登录的 Shell 内保留。查看详情时保留列表和滚动位置，返回不抢焦点。
+  useLayoutEffect(() => {
+    if (active && !browsing) focusMemo();
+    if (section !== 'note') setBrowsing(active);
+  }, [section, active, browsing]);
   const [text, setText] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -37,32 +54,42 @@ export function MemoPage() {
   const outbox = useOutbox();
   const [images, setImages] = useState<Picked[]>([]);
   // 速记已建好、但有图片没传上去：重试时沿用这条速记，只补传失败的图
-  const [partial, setPartial] = useState<{ note: Note; failed: Picked[] } | null>(null);
+  const [partial, setPartial] = useState<{ note: Note; failed: Picked[]; error: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const previews = useRef(new Set<string>());
+  const release = (image: Picked) => {
+    URL.revokeObjectURL(image.url);
+    previews.current.delete(image.url);
+  };
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
   const addFiles = (files: File[]) => {
+    if (saving || partial) return;
     const errors: string[] = [];
     const ok: Picked[] = [];
     for (const f of files) {
       const bad = checkImage(f);
       if (bad) errors.push(bad);
-      else ok.push({ key: uuid(), file: f, url: URL.createObjectURL(f) });
+      else {
+        const url = URL.createObjectURL(f);
+        previews.current.add(url);
+        ok.push({ key: uuid(), file: f, url });
+      }
     }
-    setImages((old) => {
-      const room = MAX_MEMO_IMAGES - old.length;
-      if (ok.length > room) errors.push(t('memo.tooManyImages', { max: MAX_MEMO_IMAGES, count: ok.length - room }));
-      ok.slice(Math.max(room, 0)).forEach((p) => URL.revokeObjectURL(p.url));
-      return [...old, ...ok.slice(0, Math.max(room, 0))];
-    });
+    const room = MAX_MEMO_IMAGES - images.length;
+    if (ok.length > room) errors.push(t('memo.tooManyImages', { max: MAX_MEMO_IMAGES, count: ok.length - room }));
+    ok.slice(room).forEach(release);
+    setImages([...images, ...ok.slice(0, room)]);
     setResult(errors.length ? { tone: 'error', text: errors.join(t('memo.errorSep')) } : null);
   };
-  const dropImage = (key: string) =>
-    setImages((old) => {
-      old.filter((p) => p.key === key).forEach((p) => URL.revokeObjectURL(p.url));
-      return old.filter((p) => p.key !== key);
-    });
-  useEffect(() => () => images.forEach((p) => URL.revokeObjectURL(p.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const dropImage = (image: Picked) => {
+    release(image);
+    setImages(images.filter((p) => p !== image));
+  };
 
   /** 把图片逐张传到这条速记；返回没传上去的和第一条错误。 */
   const uploadAll = async (note: Note, list: Picked[]) => {
@@ -71,6 +98,7 @@ export function MemoPage() {
     for (const p of list) {
       try {
         await api.upload(p.file, p.file.name || 'image', note.id);
+        release(p);
       } catch (e) {
         failed.push(p);
         firstError ??= e;
@@ -80,13 +108,13 @@ export function MemoPage() {
   };
 
   /** 带图的速记：需要联网。先建速记再传图；部分失败时保留失败的图，可重试。 */
-  const saveWithImages = async () => {
+  const saveWithImages = async (retryUpload: typeof partial = null) => {
     if (saving) return;
     setSaving(true);
     setResult(null);
     try {
-      let note = partial?.note ?? null;
-      let list = partial ? partial.failed : images;
+      let note = retryUpload?.note;
+      const list = retryUpload?.failed ?? images;
       if (!note) {
         const body = text.trim();
         const created = await api.createNote({
@@ -99,22 +127,14 @@ export function MemoPage() {
           client_id: uuid(),
         });
         note = created.data;
-        list = images;
-        setText('');
+        setImages([]);
+        clearSubmittedText();
       }
       const { failed, firstError } = await uploadAll(note, list);
       bumpNotes();
       if (failed.length) {
-        setPartial({ note, failed });
-        setImages(failed);
-        setResult({
-          tone: 'error',
-          text: t('memo.partialUpload', { count: failed.length, error: errorMessage(firstError) }),
-          note,
-        });
+        setPartial({ note, failed, error: errorMessage(firstError) });
       } else {
-        images.forEach((p) => URL.revokeObjectURL(p.url));
-        setImages([]);
         setPartial(null);
         setResult({ tone: 'ok', text: t('memo.savedToInbox'), note });
       }
@@ -130,21 +150,23 @@ export function MemoPage() {
       setSaving(false);
     }
   };
-  const recent = useNoteList({ kind: 'memo', limit: 20 });
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+  const recent = useNoteList(browsing ? { kind: 'memo', limit: 20 } : null);
 
   const autoSize = () => {
     const el = inputRef.current;
-    if (!el) return;
+    if (!el || !el.clientWidth) return;
     el.style.height = 'auto';
     el.style.height = Math.min(el.scrollHeight, 320) + 'px';
   };
 
+  useLayoutEffect(autoSize, [active, text]);
+  // 慢请求期间继续输入的内容属于下一条，响应回来时只清除已提交的文本。
+  const clearSubmittedText = () => {
+    setText((current) => current.startsWith(text) ? current.slice(text.length) : current);
+  };
+
   const save = async () => {
-    if (images.length || partial) return saveWithImages();
+    if (images.length) return saveWithImages();
     const body = text.trim();
     if (!body || saving) return;
     const payload: NewNote = {
@@ -158,25 +180,25 @@ export function MemoPage() {
     setSaving(true);
     setResult(null);
     try {
-      await api.createNote({ ...payload, client_id });
-      setText('');
-      setResult({ tone: 'ok', text: t('memo.savedToInbox') });
+      const { data: note } = await api.createNote({ ...payload, client_id });
+      clearSubmittedText();
+      setResult({ tone: 'ok', text: t('memo.savedToInbox'), note });
       bumpNotes();
     } catch (e) {
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
         // 没到达服务端：进入待发送队列，联网后带同一个 client_id 补传，不会重复。
-        await enqueue({ client_id, payload, created_at: new Date().toISOString() });
-        setText('');
-        setResult({ tone: 'queued', text: t('memo.queued') });
+        try {
+          await enqueue({ client_id, payload, created_at: new Date().toISOString() });
+          clearSubmittedText();
+          setResult({ tone: 'queued', text: t('memo.queued') });
+        } catch {
+          setResult({ tone: 'error', text: t('memo.queueFailed') });
+        }
       } else {
         setResult({ tone: 'error', text: t('memo.saveFailed', { error: errorMessage(e) }) });
       }
     } finally {
       setSaving(false);
-      requestAnimationFrame(() => {
-        autoSize();
-        inputRef.current?.focus();
-      });
     }
   };
 
@@ -190,7 +212,7 @@ export function MemoPage() {
     setResult(null);
     try {
       const note = await saveLink({ text: body, client_id: attempt.client_id, tags }, attempt.created);
-      setText('');
+      clearSubmittedText();
       setLinkTry(null);
       setResult({ tone: 'ok', text: t('memo.link.saved'), note });
       bumpNotes();
@@ -213,9 +235,10 @@ export function MemoPage() {
   };
 
   const pending = outbox.items;
+  if (!active && !browsing) return null;
 
   return (
-    <div className="single-page">
+    <div className="single-page" hidden={!active}>
       <div className="page-wrap memo-wrap">
         <PaneHeader title={t('memo.title')} sub={t('memo.sub')} />
         <div
@@ -247,10 +270,8 @@ export function MemoPage() {
             value={text}
             rows={3}
             enterKeyHint="send"
-            readOnly={!!partial}
             onChange={(e) => {
               setText(e.target.value);
-              autoSize();
               if (result?.tone !== 'error') setResult(null);
             }}
             onPaste={(e) => {
@@ -274,11 +295,9 @@ export function MemoPage() {
               {images.map((p) => (
                 <li key={p.key}>
                   <img src={p.url} alt={p.file.name} />
-                  {!partial && (
-                    <button className="memo-image-x" aria-label={t('memo.removeImage', { name: p.file.name })} title={t('memo.remove')} onClick={() => dropImage(p.key)} disabled={saving}>
-                      <X size={13} />
-                    </button>
-                  )}
+                  <button className="memo-image-x" aria-label={t('memo.removeImage', { name: p.file.name })} title={t('memo.remove')} onClick={() => dropImage(p)} disabled={saving}>
+                    <X size={13} />
+                  </button>
                 </li>
               ))}
             </ul>
@@ -305,13 +324,27 @@ export function MemoPage() {
             >
               <ImagePlus size={18} />
             </button>
-            <button className="btn btn-primary memo-send" onClick={() => void save()} disabled={!text.trim() && images.length === 0} aria-disabled={saving}>
+            <button className="btn btn-primary memo-send" onClick={() => {
+              inputRef.current?.focus();
+              void save();
+            }} disabled={saving || (!text.trim() && images.length === 0)}>
               {saving ? <span className="spinner spinner-xs" aria-hidden /> : <Send size={15} aria-hidden />}
-              {saving ? t('common.saving') : partial ? t('memo.retryUpload') : t('common.save')}
+              {saving ? t('common.saving') : t('common.save')}
             </button>
           </div>
         </div>
-        {link && (
+        {partial && (
+          <div className="memo-result memo-error" role="alert">
+            <span>{t('memo.partialUpload', { count: partial.failed.length, error: partial.error })}</span>
+            <a className="link-btn" href={href(`/note/${partial.note.id}`)}>{t('memo.view')}</a>
+            <button className="btn btn-small" disabled={saving} onClick={() => void saveWithImages(partial)}>{t('memo.retryUpload')}</button>
+            <button className="link-btn" disabled={saving} onClick={() => {
+              partial.failed.forEach(release);
+              setPartial(null);
+            }}>{t('memo.skipUpload')}</button>
+          </div>
+        )}
+        {link && !images.length && (
           <div className="memo-link" role="status">
             <Link2 size={15} aria-hidden />
             <span className="memo-link-text">
@@ -337,19 +370,6 @@ export function MemoPage() {
                 <a className="link-btn" href={href(`/note/${result.note.id}`)}>
                   {t('memo.view')}
                 </a>
-              )}
-              {partial && (
-                <button
-                  className="link-btn"
-                  onClick={() => {
-                    images.forEach((p) => URL.revokeObjectURL(p.url));
-                    setImages([]);
-                    setPartial(null);
-                    setResult(null);
-                  }}
-                >
-                  {t('memo.skipUpload')}
-                </button>
               )}
             </p>
           )}

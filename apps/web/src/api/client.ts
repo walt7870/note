@@ -99,6 +99,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     body = JSON.stringify(opts.body);
   }
   let res: Response;
+  let text: string;
   try {
     res = await fetch(buildUrl(path, opts.query, opts.baseUrl), {
       method: opts.method ?? 'GET',
@@ -107,11 +108,15 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       keepalive: opts.keepalive,
       signal: opts.signal,
     });
+    text = await res.text();
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
     throw new NetworkError();
   }
-  const text = await res.text();
+  // 登录跳转或服务器地址填错时，可能收到 HTTP 200 的 HTML 页面。
+  if (res.ok && res.headers.get('content-type')?.includes('text/html')) {
+    throw apiErrorFrom(502, null);
+  }
   let data: unknown = null;
   if (text) {
     try {
@@ -154,7 +159,11 @@ const pub = async <T>(method: string, path: string, body?: unknown, baseUrl?: st
 export const api = {
   // ---- 账号（公开） ----
   authConfig: (baseUrl?: string) => pub<AuthConfig>('GET', '/auth/config', undefined, baseUrl),
-  login: (baseUrl: string, email: string, password: string) => pub<LoginResult>('POST', '/auth/login', { email, password }, baseUrl),
+  login: async (baseUrl: string, email: string, password: string) => {
+    const result = await pub<LoginResult>('POST', '/auth/login', { email, password }, baseUrl);
+    if (!result?.token || !result.scopes) throw apiErrorFrom(502, null);
+    return result;
+  },
   register: (body: { email: string; password: string; invite_code?: string; display_name?: string }, baseUrl?: string) =>
     pub<{ status: string }>('POST', '/auth/register', body, baseUrl),
   verifyEmail: (token: string) => pub<unknown>('POST', '/auth/verify-email', { token }),

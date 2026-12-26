@@ -15,7 +15,7 @@ import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
 import { ForgotPage, PUBLIC_SECTIONS, RegisterPage, ResetPage, VerifyPage } from './pages/auth/AccountPages';
-import { MemoPage } from './pages/MemoPage';
+import { MemoPage, focusMemo } from './pages/MemoPage';
 import { NotePage } from './pages/NotePage';
 import { RecentPage } from './pages/RecentPage';
 import { SearchPage } from './pages/SearchPage';
@@ -155,9 +155,6 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
     case 'recent':
       page = <RecentPage route={route} />;
       break;
-    case 'memo':
-      page = <MemoPage />;
-      break;
     case 'spaces':
       page = <SpacesPage />;
       break;
@@ -212,11 +209,15 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
 
   return (
     <div className={`app ${inDetail ? 'in-detail' : ''}`}>
-      <a className="skip-link" href="#main">
+      <a className="skip-link" href="#main" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById('main')?.focus();
+      }}>
         {t('shell.skipToMain')}
       </a>
       <Sidebar section={section} route={route} />
       <main className="main" id="main" tabIndex={-1}>
+        <MemoPage section={section} />
         {page}
       </main>
       <BottomNav section={section} />
@@ -297,7 +298,8 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
       <ul className="side-nav">
         {nav.map((n) => (
           <li key={n.key}>
-            <a className={`nav ${isOn(n.key) ? 'is-on' : ''}`} href={href(n.to)} aria-current={isOn(n.key) ? 'page' : undefined} title={n.label}>
+            <a className={`nav ${isOn(n.key) ? 'is-on' : ''}`} href={href(n.to)} aria-current={isOn(n.key) ? 'page' : undefined} title={n.label}
+              onClick={n.key === 'memo' && section === 'memo' ? focusMemo : undefined}>
               {n.icon}
               <span className="side-label">{n.label}</span>
               {n.count && <span className="count">{n.count}</span>}
@@ -462,7 +464,8 @@ function BottomNav({ section }: { section: string }) {
       {side({ key: ['recent', 'inbox'], label: t('nav.recent'), icon: <NotebookText size={22} aria-hidden />, to: '/recent' })}
       {side({ key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' })}
       {/* 速记是最常用的动作：放在正中做主按钮；离线待同步的条数跟着它 */}
-      <a className={`tab tab-compose ${memoOn ? 'is-on' : ''}`} href={href('/memo')} aria-current={memoOn ? 'page' : undefined} aria-label={pending ? t('nav.composePending', { count: pending }) : t('nav.compose')}>
+      <a className={`tab tab-compose ${memoOn ? 'is-on' : ''}`} href={href('/memo')} aria-current={memoOn ? 'page' : undefined} aria-label={pending ? t('nav.composePending', { count: pending }) : t('nav.compose')}
+        onClick={memoOn ? focusMemo : undefined}>
         <span className="tab-compose-btn">
           <Plus size={26} strokeWidth={2.2} aria-hidden />
           {pending > 0 && <span className="badge badge-warn" aria-hidden>{pending}</span>}

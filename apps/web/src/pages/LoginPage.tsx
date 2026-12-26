@@ -3,6 +3,7 @@ import { AlertCircle, BookOpen, ChevronRight, FileText, Hash, Inbox, Link2, Mail
 import { api, ApiError, errorMessage, NetworkError } from '../api/client';
 import { defaultBaseUrl, getBaseUrl, lastEmail, normalizeBaseUrl, saveSession } from '../lib/settings';
 import { refreshSiteTheme } from '../lib/theme';
+import { inShell } from '../lib/update';
 import { AuthShell, EMAIL_RE, PasswordInput, customSiteName, useAuthConfig, useCooldown } from './auth/AuthShell';
 import { t } from '../i18n';
 import { rich } from '../i18n/rich';
@@ -31,7 +32,8 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
   // 主动退出过、用的是自定义服务器、或 30 秒内已自动跳过一次（统一登录不通或账号未关联）时停在本页，邮箱登录照常可用。
   useEffect(() => {
     const url = config?.sso_url;
-    if (!url || sessionStorage.getItem('note.sso.manual') === '1') return;
+    // 原生壳在外部浏览器打开统一登录，浏览器的登录结果不会回到壳内。
+    if (!url || inShell() || sessionStorage.getItem('note.sso.manual') === '1') return;
     if (getBaseUrl() !== defaultBaseUrl().replace(/\/+$/, '')) return;
     const last = Number(sessionStorage.getItem('note.sso.auto') || 0);
     if (Date.now() - last < 30000) return;
@@ -228,7 +230,7 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
             </span>
           )}
         </button>
-        {config?.sso_url && (
+        {config?.sso_url && !inShell() && (
           <a className="btn btn-block sso-login" href={config.sso_url}>
             {t('auth.login.sso')}
           </a>
