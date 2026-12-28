@@ -2,11 +2,13 @@
   "version": "0.8.0",
   "android_version_code": 10,
   "notes": [
+    "优化首页和应用搜索，后台可设置站点风格、主题色与排版",
     "笔记、文件可交给个人 Work 或 DSH，在选定会话中确认发送，结果可回存到指定知识库",
     "支持只读连接会声纪要，预览并归档摘要、笔记和待办",
     "快传支持文字、链接和设备命名，新增个人账号、Flow 授权与远程桌面入口"
   ],
   "notes_en": [
+    "Refined Home and app search, with site-wide style, accent and typography controls for admins",
     "Hand off notes or files to a personal Work or DSH chat and save results to a space",
     "Connect Memo AI with read access and archive summaries, notes and action items",
     "Transfer text and links, name devices and open personal account, Flow and remote desktop shortcuts"

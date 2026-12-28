@@ -98,12 +98,13 @@ function tidy(th: Theme): Theme {
 }
 const same = (a: Theme | null, b: Theme | null) => JSON.stringify(a && tidy(a)) === JSON.stringify(b && tidy(b));
 
-type Tab = 'archived' | 'trash' | 'account' | 'appearance' | 'tokens' | 'admin' | 'clients' | 'about';
+type Tab = 'archived' | 'trash' | 'account' | 'appearance' | 'site-theme' | 'tokens' | 'admin' | 'clients' | 'about';
 const TABS: { key: Tab; label: string; icon: ReactNode; admin?: boolean }[] = [
   { key: 'account', label: t('settings.tab.account'), icon: <UserRound size={16} aria-hidden /> },
   { key: 'appearance', label: t('settings.tab.appearance'), icon: <Palette size={16} aria-hidden /> },
   { key: 'tokens', label: t('settings.tab.tokens'), icon: <KeyRound size={16} aria-hidden /> },
   { key: 'admin', label: t('settings.tab.admin'), icon: <ShieldCheck size={16} aria-hidden />, admin: true },
+  { key: 'site-theme', label: t('site.design'), icon: <Palette size={16} aria-hidden />, admin: true },
   { key: 'clients', label: t('settings.tab.clients'), icon: <Smartphone size={16} aria-hidden /> },
   { key: 'archived', label: t('list.status.archived'), icon: <Archive size={16} aria-hidden /> },
   { key: 'trash', label: t('list.status.trash'), icon: <Trash2 size={16} aria-hidden /> },
@@ -137,7 +138,7 @@ export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () =
           <div className="settings-body">
             {(tab === 'archived' || tab === 'trash') && <RecoverySection key={tab} status={tab} />}
             {tab === 'account' && <AccountSection onLogout={onLogout} />}
-            {tab === 'appearance' && <AppearanceSection />}
+            {(tab === 'appearance' || tab === 'site-theme') && <AppearanceSection key={tab} siteEditor={tab === 'site-theme'} />}
             {tab === 'tokens' && <TokensSection />}
             {tab === 'admin' && admin && <AdminSection />}
             {tab === 'clients' && (
@@ -160,11 +161,11 @@ export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () =
   );
 }
 
-function AppearanceSection() {
+function AppearanceSection({ siteEditor }: { siteEditor: boolean }) {
   const toast = useToast();
   const { site, personal, mode, scheme } = useTheme();
-  const admin = isAdmin();
-  const startDraft = () => personal ?? blank(site?.base ?? 'crisp');
+  const admin = isAdmin() && siteEditor;
+  const startDraft = () => admin ? site ?? blank('crisp') : personal ?? blank(site?.base ?? 'crisp');
   const [draft, setDraft] = useState<Theme>(startDraft);
   const [saving, setSaving] = useState<null | 'prefs' | 'reset' | 'site' | 'site-reset'>(null);
   const [error, setError] = useState<string | null>(null);
@@ -179,25 +180,26 @@ function AppearanceSection() {
   // 个人模板从服务端到达或被清除时，如果没有未保存的修改，同步到草稿
   const lastPersonal = useRef(personal);
   useEffect(() => {
-    if (!same(lastPersonal.current, personal)) {
+    if (!admin && !same(lastPersonal.current, personal)) {
       setDraft((d) => (same(d, lastPersonal.current ?? blank(d.base)) ? personal ?? blank(site?.base ?? 'crisp') : d));
       lastPersonal.current = personal;
     }
-  }, [personal, site?.base]);
+  }, [admin, personal, site?.base]);
   useEffect(() => {
+    if (admin) setDraft(site ?? blank('crisp'));
     if (site) {
       setSiteName(site.name);
       setSiteId(site.id);
     }
-  }, [site]);
+  }, [admin, site]);
 
   const resolved = useMemo(() => {
     try {
-      return resolveTheme({ site, personal: draft });
+      return admin ? resolveTheme({ site: draft }) : resolveTheme({ site, personal: draft });
     } catch {
       return resolveTheme({ site });
     }
-  }, [site, draft]);
+  }, [site, draft, admin]);
   const checks = useMemo(() => checkContrast(resolved), [resolved]);
   const errors = checks.filter((c) => !c.pass && c.level === 'error');
   const warns = contrastWarnings(checks);
@@ -260,7 +262,7 @@ function AppearanceSection() {
    * 只用草稿会丢掉已有站点模板里本页没动过的字段（例如管理员只调了字号，原来的品牌色却没了）。
    */
   const siteTemplate = (): Theme => {
-    const s = site && site.base === draft.base ? site : null;
+    const s = !admin && site && site.base === draft.base ? site : null;
     const colors: Theme['colors'] = {};
     for (const mode of ['light', 'dark'] as const) {
       const lower = { ...s?.colors?.[mode] };
@@ -361,22 +363,22 @@ function AppearanceSection() {
   return (
     <section className="settings-section" aria-labelledby="appearance-h">
       <div className="section-head">
-        <h2 id="appearance-h">{t('settings.tab.appearance')}</h2>
-        <p className="muted">{site ? t('settings.appearance.descWithSite', { name: site.name }) : t('settings.appearance.desc')}</p>
+        <h2 id="appearance-h">{t(admin ? 'site.design' : 'settings.tab.appearance')}</h2>
+        <p className="muted">{admin ? t('site.description') : site ? t('settings.appearance.descWithSite', { name: site.name }) : t('settings.appearance.desc')}</p>
       </div>
       <div className="appearance">
         <div className="appearance-form">
-          <div className="set-block">
+          {!admin && <div className="set-block">
             <Row label={t('lang.label')} hint={isShell() ? t('lang.hintShell') : t('lang.hint')}>
               <LangSwitch />
             </Row>
-          </div>
+          </div>}
 
           <div className="set-block">
             <h3 className="set-h">{t('settings.appearance.preset')}</h3>
             <div className="preset-grid" role="radiogroup" aria-label={t('settings.appearance.preset')}>
               {PRESET_ORDER.map((b) => {
-                const th = resolveTheme({ site, personal: blank(b) });
+                const th = resolveTheme({ site: admin ? null : site, personal: blank(b) });
                 const on = draft.base === b;
                 return (
                   <button
@@ -402,7 +404,7 @@ function AppearanceSection() {
           </div>
 
           <div className="set-block">
-            <Row label={t('settings.appearance.colorMode')} hint={t('settings.appearance.colorModeHint')}>
+            {!admin && <Row label={t('settings.appearance.colorMode')} hint={t('settings.appearance.colorModeHint')}>
               <Segmented<ColorModePref>
                 label={t('settings.appearance.colorMode')}
                 value={mode}
@@ -416,7 +418,7 @@ function AppearanceSection() {
                   { value: 'dark', label: MODE_NAME.dark, icon: <Moon size={15} aria-hidden /> },
                 ]}
               />
-            </Row>
+            </Row>}
 
             <Row label={t('settings.appearance.accent')} hint={t('settings.appearance.accentHint')}>
               <div className="swatches" role="radiogroup" aria-label={t('settings.appearance.accent')}>
@@ -425,7 +427,7 @@ function AppearanceSection() {
                   role="radio"
                   aria-checked={accentChoice === 'preset'}
                   className={`swatch swatch-preset ${accentChoice === 'preset' ? 'is-on' : ''}`}
-                  style={{ '--sw': resolveTheme({ site, personal: blank(draft.base) }).colors.light.accent } as CSSProperties}
+                  style={{ '--sw': resolveTheme({ site: admin ? null : site, personal: blank(draft.base) }).colors.light.accent } as CSSProperties}
                   onClick={() => setAccent(null)}
                   title={t('settings.appearance.followPreset')}
                   aria-label={t('settings.appearance.followPreset')}
@@ -531,7 +533,7 @@ function AppearanceSection() {
             </div>
           )}
 
-          <div className="set-actions">
+          {!admin && <div className="set-actions">
             <button className="btn btn-primary" onClick={() => void savePrefs()} disabled={!!errors.length || !dirty} aria-disabled={!!saving}>
               {saving === 'prefs' && <span className="spinner spinner-xs" aria-hidden />}
               {saving === 'prefs' ? t('common.saving') : t('settings.appearance.savePrefs')}
@@ -551,13 +553,13 @@ function AppearanceSection() {
                       ? t('settings.appearance.status.site')
                       : t('settings.appearance.status.default')}
             </span>
-          </div>
+          </div>}
 
           {admin && (
             <div className="set-block admin-block">
               <h3 className="set-h">{t('settings.appearance.siteDefault')}</h3>
               <p className="hint">{t('settings.appearance.siteHint')}</p>
-              <div className="admin-fields">
+              <details><summary>{t('site.template')}</summary><div className="admin-fields">
                 <label className="field">
                   <span className="field-label">{t('settings.appearance.templateName')}</span>
                   <input className="input" value={siteName} maxLength={40} onChange={(e) => setSiteName(e.target.value)} />
@@ -569,7 +571,7 @@ function AppearanceSection() {
                     {t('settings.appearance.templateIdHint')}
                   </span>
                 </label>
-              </div>
+              </div></details>
               <div className="set-actions">
                 <button className="btn btn-primary" onClick={() => void saveSite()} disabled={!!errors.length} aria-disabled={!!saving}>
                   {saving === 'site' && <span className="spinner spinner-xs" aria-hidden />}

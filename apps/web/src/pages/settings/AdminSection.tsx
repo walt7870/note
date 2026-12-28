@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Ban, FolderOpen, HardDrive, MailCheck, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
+import { AlertCircle, Ban, FolderOpen, HardDrive, MailCheck, Palette, ChevronRight, Plus, RefreshCw, Shield, ShieldOff, Ticket, UserCheck, UserX, Users } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { AdminUser, Invite, Registration, SiteSettings } from '../../api/types';
 import { ConfirmDialog, Dialog } from '../../components/Dialog';
@@ -16,6 +16,11 @@ import { CopyButton, Row, SectionHead, Segmented } from './parts';
 export function AdminSection() {
   return (
     <>
+      <a className="site-design-link" href="#/settings/site-theme">
+        <span className="hub-symbol"><Palette size={21} /></span>
+        <span><strong>{t('site.design')}</strong><small>{t('site.description')}</small></span>
+        <ChevronRight size={18} />
+      </a>
       <RegistrationBlock />
       <InvitesBlock />
       <UsersBlock />

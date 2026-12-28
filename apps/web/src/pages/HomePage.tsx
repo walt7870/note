@@ -66,6 +66,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
   const [pins, setPins] = useState(() => readPins(key));
   const [directory, setDirectory] = useState<Directory>();
   const [version, setVersion] = useState(0);
+  const [filter, setFilter] = useState('');
   const [transfer, setTransfer] = useState(false);
   const { inbox } = useData();
   useEffect(() => setPins(readPins(key)), [key]);
@@ -120,6 +121,9 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     external.unshift({ id: 'flow', name: 'Flow', url: 'https://flow.niuwancheng.cn/', icon: LayoutGrid });
   }
   const entries = [...local, ...external];
+  const matches = (item: Entry) => [item.name, item.description, item.id].join(' ').toLowerCase().includes(filter.trim().toLowerCase());
+  const tools = local.filter(matches);
+  const appsFound = external.filter(matches);
   const pinned = pins.map(id => entries.find(item => item.id === id)).filter((item): item is Entry => !!item);
 
   function shortcut(item: Entry) {
@@ -132,7 +136,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
       {remote && <ArrowUpRight size={14} className="hub-arrow" aria-hidden />}
     </>;
     return (
-      <div key={item.id} className={apps ? 'hub-row' : 'hub-tile'}>
+      <div key={item.id} className={apps ? 'hub-row' : 'hub-tile'} data-tool={item.id}>
         {item.id === 'transfer'
           ? <button className="hub-link" onClick={() => setTransfer(true)}>{content}</button>
           : <a className="hub-link" href={item.url} target={remote ? '_blank' : undefined} rel="noopener noreferrer">{content}</a>}
@@ -148,23 +152,29 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
       <div className="page-wrap hub">
         <PaneHeader title={t(apps ? 'home.apps' : 'home.title')}>
           {apps ? <a href="#/home" className="btn">{t('home.view')}</a> :
-            <a href="#/search" className="btn"><Search size={16} />{t('common.search')}</a>}
+            <a href="#/memo" className="btn btn-primary"><PenLine size={16} />{t('nav.memo')}</a>}
         </PaneHeader>
         {apps ? <>
-          <section>
+          <label className="hub-search">
+            <Search size={18} />
+            <input type="search" placeholder={t('home.find')} aria-label={t('home.find')} value={filter} onChange={e => setFilter(e.target.value)} />
+          </label>
+          {!tools.length && !appsFound.length && directory && <p className="hub-empty">{t('home.noMatches')}</p>}
+          {!!tools.length && <section>
             <div className="hub-heading"><h2>{t('home.tools')}</h2><small>{t('home.pick')}</small></div>
-            <div className="hub-catalog">{local.map(shortcut)}</div>
-          </section>
-          <section>
+            <div className="hub-catalog">{tools.map(shortcut)}</div>
+          </section>}
+          {(!filter.trim() || !!appsFound.length) && <section>
             <div className="hub-heading"><h2>{t('home.flow')}</h2>
               <button className="icon-btn" aria-label={t('recent.refresh')} disabled={!directory} onClick={() => setVersion(v => v + 1)}>
                 <RefreshCw size={17} className={directory ? '' : 'spin'} />
               </button>
             </div>
             {directory && directory.state !== 'ready' && <p className="hint" role="status">{t(`home.${directory.state}`)}</p>}
-            <div className="hub-catalog">{external.map(shortcut)}</div>
-          </section>
+            <div className="hub-catalog">{appsFound.map(shortcut)}</div>
+          </section>}
         </> : <>
+          <a className="hub-search" href="#/search"><Search size={18} />{t('common.search')}</a>
           <section>
             <div className="hub-heading"><h2>{t('home.pinned')}</h2><a href="#/apps">{t('common.edit')} <ChevronRight size={15} /></a></div>
             <div className="hub-grid">

@@ -697,6 +697,33 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .dialog-head { display: flex; align-items: center; gap: 8px; padding: 16px 12px 8px 20px; }
 .dialog-head h2 { flex: 1; font-size: var(--fs-l); font-weight: 600; line-height: 1.4; }
 .dialog-body { padding: 4px 20px 8px; overflow-y: auto; }
+.hub-search, .site-design-link { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: var(--r-l); }
+.hub-search { padding: 0 16px; min-height: 46px; background: var(--panel); color: var(--text-3); margin: 2px 0 20px; }
+.hub-search input { width: 100%; background: none; border: none; min-height: 44px; color: var(--text); }
+.hub-search input:focus-visible { box-shadow: none; }
+.hub-search:is(:hover,:focus-within), .site-design-link:hover { border-color: var(--focus); }
+.hub-search input::placeholder { color: var(--text-3); }
+.hub-tile[data-tool=transfer] .hub-link { background: var(--accent-soft); border-color: transparent; color: var(--accent-ink); }
+.hub-tile[data-tool=transfer] .hub-symbol { color: var(--on-accent); background: var(--accent); }
+.hub-grid .hub-link:hover { border-color: var(--focus); }
+.hub .hub-pin { width: 40px; height: 40px; }
+.hub .hub-note > svg:first-child { background: var(--panel); padding: 9px; width: 36px; height: 36px; border-radius: var(--r-m); }
+.hub .hub-note time { white-space: nowrap; }
+.hub .hub-note { min-height: 70px; }
+.hub .hub-note small { margin-top: 5px; }
+.hub .hub-note strong { font-weight: 600; }
+.site-design-link { padding: 16px; background: var(--surface); margin-bottom: 24px; }
+.site-design-link > span:nth-child(2) { flex: 1; }
+.site-design-link small { display: block; color: var(--text-2); margin-top: 4px; }
+.admin-block summary { cursor: pointer; color: var(--text-2); padding-block: 10px; }
+@media (max-width: 680px) {
+  .hub .btn, .transfer .btn, .work-form .btn, .admin-block .btn { min-height: 42px; }
+  .hub .hub-link { min-height: 68px; }
+  .hub .hub-tile .hub-link { padding: 12px 3px; }
+  .hub .hub-tile .hub-label { font-size: var(--fs-s); }
+  .hub .hub-row { gap: 8px; }
+  .hub .hub-heading { margin-bottom: 4px; }
+}
 .hub section { margin-bottom: 28px; }
 .hub-heading, .hub-heading a, .hub-link, .hub-row, .hub-empty { display: flex; align-items: center; }
 .hub-heading { justify-content: space-between; min-height: 36px; margin-bottom: 8px; }
