@@ -39,7 +39,7 @@ export default {
   'copy.selected': '已选中，请按 Ctrl+C',
   'common.invite': '目前邀请注册：向管理员要一个邀请链接，<a href="{guide}#start">怎么注册</a>',
   'common.released': '，{date} 发布',
-  'qr.aria': '下载页地址的二维码',
+  'qr.aria': '安卓安装包下载二维码',
 
   // ---------- 平台卡片（首页与下载页） ----------
   'plat.recommended': '推荐',
@@ -122,12 +122,12 @@ export default {
   'dl.panel.extension': '在 Chrome 或 Edge 里安装「笔记剪藏」',
   'dl.panel.web': '使用网页版',
   'dl.android.steps': [
-    '在手机浏览器里打开本页，点 <b>Android</b> 卡片上的「下载安装包」。在微信、QQ 里打开时下载不了，请先点右上角「…」选「在浏览器中打开」。',
+    '用手机扫描 <a href="#android">Android 卡片</a>上的二维码，或在手机浏览器里点「下载安装包」。在微信、QQ 里打开时下载不了，请先点右上角「…」选「在浏览器中打开」。',
     '下载完成后，在通知栏或「文件」里点开安装包。如果提示<b>禁止安装未知应用</b>，按提示允许浏览器安装，再返回继续。',
     '打开笔记，用邮箱和密码登录（还没有账号？向管理员要一个邀请链接）。',
     '以后在任意 App 里点<b>分享</b>，选<b>存到笔记</b>，内容就进了收件箱。',
   ],
-  'dl.android.qr': '<b>用手机扫码</b><br>打开本页下载',
+  'dl.android.qr': '手机扫码下载 APK',
   'dl.android.note': '鸿蒙 NEXT 不能安装 APK，请用网页版。手机上已有测试版、提示「签名不一致」时，见下方<a href="#faq-sign">常见问题</a>。',
   'dl.win.download': '点 <b>Windows</b> 卡片上的「下载安装程序」，运行下载的 <code>.exe</code>。',
   'dl.win.unsigned': '安装程序没有做代码签名，会出现<b>Windows 已保护你的电脑</b>：点「更多信息」，再点「仍要运行」。',

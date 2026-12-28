@@ -20,7 +20,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { context, page, SITE_CSS, urlsFor } from './lib.mjs';
+import { context, page, SITE_CSS, ORIGIN, safeFile } from './lib.mjs';
 import { checkPacks, LANGS } from './i18n/index.mjs';
 import { homePage } from './pages/home.mjs';
 import { downloadPage, DOWNLOAD_CSS } from './pages/download.mjs';
@@ -57,7 +57,7 @@ async function themeCss() {
   }
 }
 
-// 下载页「用手机扫码」的二维码（内容为下载页地址），生成时画成内联 SVG。
+// 下载页「用手机扫码」的二维码（与 Android 按钮共用本版 APK），生成时画成内联 SVG。
 // apps/download 没有自己的依赖，借用 apps/web 的 qrcode-generator（发布脚本会先在 apps/web 执行 npm ci）。
 function qrSvg(text, label) {
   let qrcode;
@@ -83,7 +83,7 @@ function qrSvg(text, label) {
   }
   const s = n + quiet * 2;
   // 二维码固定白底黑码（不跟随主题），深色模式下也能扫
-  return `<svg viewBox="0 0 ${s} ${s}" width="132" height="132" shape-rendering="crispEdges" role="img" aria-label="${label}"><rect width="${s}" height="${s}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`;
+  return `<svg viewBox="0 0 ${s} ${s}" width="164" height="164" shape-rendering="crispEdges" role="img" aria-label="${label}"><rect width="${s}" height="${s}" fill="#ffffff"/><path d="${d}" fill="#000000"/></svg>`;
 }
 
 const hex = (s) => {
@@ -101,11 +101,12 @@ const theme = (await themeCss()).trim();
 if (/<\/style/i.test(theme)) throw new Error('主题 CSS 里出现了 </style');
 const common = { favicon, themeLight: hex(preset.colors.light.bg), themeDark: hex(preset.colors.dark.bg), manifest: m };
 
-// 每种语言一套：中文在原地址，英文在 en/ 与 site/en/。二维码指向本语言的下载页
+// 每种语言一套：中文在原地址，英文在 en/ 与 site/en/。两种语言使用同一个安装包
 const pages = [];
 for (const lang of LANGS) {
   const L = context(lang);
-  const qr = qrSvg(`https://www.niuwancheng.cn${urlsFor(lang).download}`, L.t('qr.aria'));
+  const apk = safeFile(m.apk?.file);
+  const qr = apk ? qrSvg(ORIGIN + L.U.pkg + apk, L.t('qr.aria')) : '';
   const dl = lang === 'zh' ? '' : `${lang}/`;
   const site = lang === 'zh' ? 'site/' : `site/${lang}/`;
   pages.push(

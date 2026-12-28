@@ -39,7 +39,7 @@ export default {
   'copy.selected': 'Selected. Press Ctrl+C to copy.',
   'common.invite': 'Sign-up is invite-only for now. Ask your admin for an invite link. <a href="{guide}#start">How to sign up</a>',
   'common.released': ', released {date}',
-  'qr.aria': 'QR code for the download page',
+  'qr.aria': 'QR code to download the Android APK',
 
   // ---------- Platform cards ----------
   'plat.recommended': 'Recommended',
@@ -122,12 +122,12 @@ export default {
   'dl.panel.extension': 'Install Note Clipper in Chrome or Edge',
   'dl.panel.web': 'Use the web app',
   'dl.android.steps': [
-    'Open this page in your phone’s browser and tap Download APK on the <b>Android</b> card. Downloads don’t work inside WeChat or QQ: tap “…” in the top-right corner and choose Open in browser first.',
+    'Scan the QR code on the <a href="#android">Android card</a> or tap Download APK in your phone’s browser. Downloads don’t work inside WeChat or QQ: tap “…” in the top-right corner and choose Open in browser first.',
     'When the download finishes, open the APK from the notification or your Files app. If you see <b>Install blocked</b> or a warning about unknown apps, allow your browser to install apps, then go back and continue.',
     'Open Note and sign in with your email and password. (No account yet? Ask your admin for an invite link.)',
     'From now on, tap <b>Share</b> in any app and choose <b>Save to Note</b>. It goes straight to your Inbox.',
   ],
-  'dl.android.qr': '<b>Scan with your phone</b><br>to download from this page',
+  'dl.android.qr': 'Scan to download APK',
   'dl.android.note': 'HarmonyOS NEXT can’t install APKs, so use the web app instead. If you already have a test build and see a “signatures don’t match” error, see the <a href="#faq-sign">FAQ</a> below.',
   'dl.win.download': 'Click Download installer on the <b>Windows</b> card and run the downloaded <code>.exe</code>.',
   'dl.win.unsigned': 'The installer isn’t code-signed, so you’ll see <b>Windows protected your PC</b>. Click More info, then Run anyway.',

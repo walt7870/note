@@ -10,7 +10,7 @@ function extBrowsers(L, e) {
  * 四张平台卡片（首页和下载页共用）。compact：首页用，按钮跳到下载页对应步骤以外，不显示文件细节。
  * 链接都写绝对路径：首页在 /site/，安装包在 /download/（两种语言共用）。
  */
-export function platformCards(m, L, { compact = false } = {}) {
+export function platformCards(m, L, { compact = false, qr = '' } = {}) {
   const { t, U } = L;
   const cards = [];
   // download 属性：中文页用中文文件名；英文页用 ASCII 文件名（服务端的 Content-Disposition 仍可能给中文名）
@@ -19,12 +19,14 @@ export function platformCards(m, L, { compact = false } = {}) {
   const sub = (anchor) => `<p class="plat-sub"><a href="${U.download}#${anchor}">${t('plat.installSteps')}</a></p>`;
   const tag = `<span class="plat-tag">${t('plat.recommended')}</span>`;
   if (m.apk && safeFile(m.apk.file)) {
-    cards.push(`<article class="plat" data-platform="android"${compact ? '' : ' id="android"'}>
+    const android = `
   <div class="plat-h"><span class="badge-ic">${ic('smartphone', 20)}</span><h3>Android</h3>${tag}</div>
   <p class="plat-desc">${t('plat.android.desc')}</p>
   <p class="plat-meta">${t('plat.android.meta', { min: esc(m.apk.min_android || '8.0'), version: esc(m.version) })}</p>
-  ${btn(m.apk, t('plat.android.btn'))}${sub('install-android')}
-</article>`);
+  ${btn(m.apk, t('plat.android.btn'))}${sub('install-android')}`;
+    const content = qr ? `<div class="apk-info">${android}</div>
+  <figure class="apk-qr">${qr}<figcaption>${t('dl.android.qr')}</figcaption></figure>` : android;
+    cards.push(`<article class="plat${qr ? ' with-qr' : ''}" data-platform="android"${compact ? '' : ' id="android"'}>${content}</article>`);
   }
   if (m.windows && safeFile(m.windows.file)) {
     const w = m.windows;
@@ -65,12 +67,9 @@ const lis = (items, indent = '    ') => items.map((x) => `${indent}<li>${x}</li>
 export function downloadPage(m, qr, L) {
   const { t, U } = L;
   const v = esc(m.version);
-  const androidBody = `<div class="install">
-  <ol class="steps">
+  const androidBody = `<ol class="steps">
 ${lis(t.list('dl.android.steps'))}
-  </ol>
-  ${qr ? `<aside class="qr"><div class="qr-img">${qr}</div><p>${t('dl.android.qr')}</p></aside>` : ''}
-</div>
+</ol>
 <p class="note">${ic('alert', 16)}<span>${t('dl.android.note')}</span></p>`;
   const winBody = `<ol class="steps">
   <li>${t('dl.win.download')}</li>
@@ -125,7 +124,7 @@ ${lis(t.list('dl.web.steps', { app: U.app }), '  ')}
   <div class="page-h-d"><p class="lead">${t('dl.lead', { version: `<b class="num">${v}</b>`, released, changelog: U.changelog })}</p>
   <p class="invite">${ic('key', 15)}<span>${t('common.invite', { guide: U.guide })}</span></p></div>
 </header>
-<div class="grid4">${platformCards(m, L)}</div>
+<div class="grid4 downloads">${platformCards(m, L, { qr })}</div>
 </div>
 
 <section class="sec" id="install" aria-labelledby="h-install">
@@ -210,12 +209,19 @@ export const DOWNLOAD_CSS = String.raw`
 .tab-panel { max-width: 860px; }
 .tab-title { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: var(--fs-l); }
 .is-tabs .tab-title { display: none; }
-.install { display: grid; grid-template-columns: 1fr auto; gap: 40px; align-items: start; }
-.qr { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); text-align: center; color: var(--text-3); font-size: var(--fs-s); line-height: 1.5; }
-.qr b { color: var(--text); }
-.qr-img { line-height: 0; }
-.qr svg { width: 132px; height: 132px; border-radius: var(--r-m); }
-@media (max-width: 799px) { .install { grid-template-columns: 1fr; } .qr { display: none; } }
+.downloads { grid-auto-flow: dense; }
+.plat.with-qr { grid-column: span 2; flex-direction: row; align-items: center; gap: 24px; }
+.apk-info { display: flex; flex-direction: column; flex: 1; align-self: stretch; min-width: 0; }
+.apk-qr { margin: 0; padding-left: 24px; border-left: 1px solid var(--line); text-align: center; font-size: var(--fs-s); font-weight: 550; }
+.apk-qr svg { display: block; margin: 0 auto 8px; border-radius: var(--r-m); }
+@media (min-width: 1000px) {
+  .downloads:has(.plat:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .downloads:has(.plat:nth-child(4)) .with-qr { grid-column: auto; }
+}
+@media (max-width: 559px) {
+  .plat.with-qr { grid-column: auto; flex-direction: column; gap: 16px; }
+  .apk-qr { width: 100%; padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface); }
 .sums { width: 100%; border-collapse: collapse; }
 .sums th, .sums td { padding: 14px 18px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }

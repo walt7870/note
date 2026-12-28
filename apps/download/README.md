@@ -33,7 +33,7 @@
 - 文案只写已经实现的功能。新增或删减功能时同步改 `i18n/zh.mjs` 和 `i18n/en.mjs` 里产品介绍（`feat.*`）与使用指南（`guide.*`）的文案。
 - 源代码入口：`lib.mjs` 的 `REPO_URL`，顶栏和页脚显示「源代码」；留空则不显示。
 - 「进入工作台」指向 `/note/`。未登录访客在浏览器里直接打开 `/note/`（没有 `#` 路由）时，Web 端会跳到官网首页（`apps/web/src/lib/update.ts` 的 `shouldOpenLanding`）；安卓、Windows 客户端和带 `#/login` 的链接照常显示登录页。登录页底部有「了解笔记」回到官网。
-- 下载页二维码固定白底黑码（深色下也能扫），由 `build.mjs` 用 `apps/web/node_modules` 里的 `qrcode-generator` 画成内联 SVG，所以先要 `(cd apps/web && npm ci)`。
+- 下载页 Android 卡片的二维码直接指向当前 manifest 中的 APK，固定白底黑码（深色下也能扫），由 `build.mjs` 用 `apps/web/node_modules` 里的 `qrcode-generator` 画成内联 SVG，所以先要 `(cd apps/web && npm ci)`。
 
 ## 多语言
 
