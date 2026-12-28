@@ -3,10 +3,15 @@ import { AlertCircle, BookOpen, ChevronRight, FileText, Hash, Inbox, Link2, Mail
 import { api, ApiError, errorMessage, NetworkError } from '../api/client';
 import { defaultBaseUrl, getBaseUrl, lastEmail, normalizeBaseUrl, saveSession } from '../lib/settings';
 import { refreshSiteTheme } from '../lib/theme';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { restoreSession } from '../lib/sso';
 import { inShell } from '../lib/update';
 import { AuthShell, EMAIL_RE, PasswordInput, customSiteName, useAuthConfig, useCooldown } from './auth/AuthShell';
 import { t } from '../i18n';
 import { rich } from '../i18n/rich';
+
+const personalLogin = registerPlugin<{ login(): Promise<{ payload: string }> }>('PersonalLogin');
+const personalSso = 'https://note.niuwancheng.cn/note/api/v1/auth/sso';
 
 const isMobile = () => window.matchMedia('(max-width: 699px)').matches;
 
@@ -32,7 +37,7 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
   // 主动退出过、用的是自定义服务器、或 30 秒内已自动跳过一次（统一登录不通或账号未关联）时停在本页，邮箱登录照常可用。
   useEffect(() => {
     const url = config?.sso_url;
-    // 原生壳在外部浏览器打开统一登录，浏览器的登录结果不会回到壳内。
+    // 手机端由用户主动打开独立登录窗口。
     if (!url || inShell() || sessionStorage.getItem('note.sso.manual') === '1') return;
     if (getBaseUrl() !== defaultBaseUrl().replace(/\/+$/, '')) return;
     const last = Number(sessionStorage.getItem('note.sso.auto') || 0);
@@ -230,9 +235,22 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
             </span>
           )}
         </button>
+        {config?.sso_url === personalSso && cfgBase === defaultBaseUrl() && Capacitor.isPluginAvailable('PersonalLogin') && (
+          <button type="button" className="btn btn-block sso-login" disabled={busy} onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const { payload } = await personalLogin.login();
+              if (restoreSession(payload)) onLogin();
+              else setError(t('transfer.loginFailed'));
+            } catch {
+              setError(t('transfer.loginFailed'));
+            } finally { setBusy(false); }
+          }}>{t('transfer.login')}</button>
+        )}
         {config?.sso_url && !inShell() && (
           <a className="btn btn-block sso-login" href={config.sso_url}>
-            {t('auth.login.sso')}
+            {config.sso_url === personalSso ? t('transfer.login') : t('auth.login.sso')}
           </a>
         )}
         <details className="adv" open={advOpen} onToggle={(e) => setAdvOpen((e.target as HTMLDetailsElement).open)}>

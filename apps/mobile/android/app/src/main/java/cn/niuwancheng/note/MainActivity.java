@@ -15,6 +15,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ShareReceiverPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(FileSharePlugin.class);
+        registerPlugin(TransferDocumentPlugin.class);
+        registerPlugin(PersonalLoginPlugin.class);
         // 决定这次用哪个界面（安装包自带 / 已下载的新界面包 / 试用失败回滚），必须在 Bridge 读取 serverBasePath 之前
         AppUpdatePlugin.prepare(this);
 

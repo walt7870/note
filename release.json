@@ -1,22 +1,14 @@
 {
-  "version": "0.6.1",
-  "android_version_code": 7,
+  "version": "0.6.2",
+  "android_version_code": 8,
   "notes": [
-    "新增「密钥箱」：保存账号密码和授权密钥，服务端加密存储；默认遮住，点「显示」或「复制」才取原文，每次取用都有访问记录",
-    "通用分享：需求、密钥、笔记、文件都能分享给团队、同团队成员（只读）或生成公开链接；公开链接可设有效期、访问码、查看次数，随时撤销",
-    "新增「共享」页：集中查看分享给我的和我分享出去的内容",
-    "新增「需求」与「团队」：需求支持 Markdown 正文、状态、优先级和附件，团队用邀请码加入",
-    "「最近」页按编写和收藏时间跨知识库查看笔记；收件箱按时间浏览，可直接归入知识库",
-    "新增「我的主页」、启动页偏好、存储概览和笔记恢复",
-    "浏览器扩展「笔记剪藏」可单独检查更新，剪藏时能新建知识库和目录并记住位置；Windows 版支持签名界面包热更新"
+    "「文件」新增快传，网页和安卓可在同一账号下双向传文件，接收后保存到本机",
+    "优先局域网点对点直传，支持关闭服务中转，单文件上限可设为 1–1024 MB",
+    "安卓支持使用已关联的个人 Flow 账号登录"
   ],
   "notes_en": [
-    "New Vault: store account passwords and API keys, encrypted on the server. Secrets stay hidden until you click Show or Copy, and every access is logged",
-    "Unified sharing: share requirements, secrets, notes, and files with a team, a teammate (read-only), or a public link with optional expiry, access code, and view limit; revoke anytime",
-    "New Shared page: see what others shared with you and what you have shared",
-    "New Requirements and Teams: requirements support Markdown, status, priority, and attachments; join teams with an invite code",
-    "Recent now spans all knowledge bases by written and clipped time; the inbox browses by time and files items directly",
-    "New profile home, startup page preference, storage overview, and note recovery",
-    "Note Clipper checks for updates on its own and can create knowledge bases and folders while clipping; the Windows app supports signed UI package updates"
+    "Transfer files between web and Android under the same account from Files, and save them locally",
+    "LAN peer-to-peer transfer with optional relay and a configurable 1–1024 MB file limit",
+    "Android can sign in with a linked personal Flow account"
   ]
 }

@@ -44,6 +44,13 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "服务器内部错误",
         "Something went wrong on the server. Try again later.",
     ),
+    ("设备已断开或正在忙", "The device is offline or busy."),
+    ("无效数据", "Invalid data."),
+    ("请先登录", "Sign in first."),
+    ("无效设备", "Invalid device."),
+    ("无效设置", "Invalid settings."),
+    ("无效消息", "Invalid message."),
+    ("消息过长", "Message too long."),
     ("接口不存在", "API endpoint not found."),
     ("请求体过大", "Request body is too large."),
     (

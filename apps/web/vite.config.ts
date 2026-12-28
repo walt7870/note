@@ -39,7 +39,7 @@ const buildId = `${builtAt}-${gitSha}`;
  * 这份界面需要的安卓壳原生能力版本（对应 AppUpdatePlugin.SHELL_API）。界面开始依赖新的原生插件或接口时调高，
  * 旧壳就不会下载这份界面包，而是提示安装新 APK。
  */
-const MIN_SHELL_API = 2;
+const MIN_SHELL_API = 4;
 function buildInfo(): Plugin {
   return {
     name: 'note-build-info',

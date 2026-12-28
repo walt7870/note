@@ -13,8 +13,12 @@ export function consumeSsoHandoff() {
   if (!m) return;
   const path = new URL('./', window.location.href).pathname;
   document.cookie = `${COOKIE}=; Path=${path}; Max-Age=0; SameSite=Lax`;
+  restoreSession(m.slice(COOKIE.length + 1));
+}
+
+export function restoreSession(payload: string) {
   try {
-    const b64 = m.slice(COOKIE.length + 1).replace(/-/g, '+').replace(/_/g, '/');
+    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/');
     const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
     const p = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))) as {
       token?: string;
@@ -23,8 +27,10 @@ export function consumeSsoHandoff() {
     };
     if (typeof p.token === 'string' && p.token) {
       saveSession(defaultBaseUrl().replace(/\/+$/, ''), p.token, p.scopes ?? '', p.user);
+      return true;
     }
   } catch {
     /* 载荷损坏：忽略，回到登录页 */
   }
+  return false;
 }

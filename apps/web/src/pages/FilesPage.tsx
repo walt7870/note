@@ -4,6 +4,7 @@ import {
   FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Send, Share2, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
+import { TransferDialog } from '../components/TransferDialog';
 import { ShareDialog } from '../components/ShareDialog';
 import type { FileItem, FileList, FileText as FileTextData } from '../api/types';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
@@ -42,6 +43,7 @@ export function FilesPage({ route }: { route: Route }) {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(q);
   const [dialog, setDialog] = useState<
+    | { kind: 'transfer' }
     | { kind: 'folder' }
     | { kind: 'import' }
     | { kind: 'rename'; item: FileItem }
@@ -204,7 +206,7 @@ export function FilesPage({ route }: { route: Route }) {
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         setDragging(false);
-        upload(Array.from(e.dataTransfer.files));
+        if (!dialog) upload(Array.from(e.dataTransfer.files));
       }}
     >
       <div className="page-wrap page-wide">
@@ -216,6 +218,10 @@ export function FilesPage({ route }: { route: Route }) {
               : undefined
           }
         >
+          <button className="btn transfer-open" onClick={() => setDialog({ kind: 'transfer' })}>
+            <ArrowRightLeft size={15} aria-hidden />
+            {t('transfer.title')}
+          </button>
           <button className="btn" onClick={() => setDialog({ kind: 'import' })}>
             <Link2 size={15} aria-hidden />
             <span className="hide-xs">{t('files.import')}</span>
@@ -361,6 +367,7 @@ export function FilesPage({ route }: { route: Route }) {
           })
         }
       />
+      {dialog?.kind === 'transfer' && <TransferDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'share' && <ShareDialog open type="file" id={dialog.item.id} title={dialog.item.name} onClose={() => setDialog(null)} />}
       <PromptDialog
         open={dialog?.kind === 'rename'}

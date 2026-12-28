@@ -697,6 +697,17 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .dialog-head { display: flex; align-items: center; gap: 8px; padding: 16px 12px 8px 20px; }
 .dialog-head h2 { flex: 1; font-size: var(--fs-l); font-weight: 600; line-height: 1.4; }
 .dialog-body { padding: 4px 20px 8px; overflow-y: auto; }
+.transfer { display: grid; gap: 14px; padding: 4px 0 14px; overflow-wrap: anywhere; }
+.transfer progress { width: 100%; accent-color: var(--accent); }
+.transfer-peer.btn { justify-content: flex-start; min-height: 46px; }
+.transfer-peer span { flex: 1; text-align: left; }
+.transfer-settings { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }
+.transfer-settings label { display: flex; gap: 8px; align-items: center; }
+.transfer-settings input[type=number] { width: 86px; margin-left: auto; }
+.transfer-settings input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; }
+@media (max-width: 580px) {
+  .files-page .pane-head-actions:has(.transfer-open) { display: grid; grid-template-columns: 1fr 1fr; }
+}
 .dialog-body .field:last-child { margin-bottom: 8px; }
 .dialog-message { color: var(--text-2); line-height: 1.6; margin-bottom: 8px; }
 .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; flex-wrap: wrap; }
