@@ -527,15 +527,20 @@ impl Store {
             Some("knowledge") => {
                 wheres.push("n.kind='doc' AND n.status='filed' AND n.space_id IS NOT NULL".into())
             }
-            Some("materials" | "pending") => {
+            Some("materials" | "pending" | "referenced") => {
                 wheres.push(
                     "(n.kind IN ('clip','memo') OR (n.kind='doc' AND n.status='inbox'))".into(),
                 );
-                if p.scope.as_deref() == Some("pending") {
-                    wheres.push("n.status IN ('inbox','filed') AND NOT EXISTS (
+                if p.scope.as_deref() != Some("materials") {
+                    let negate = if p.scope.as_deref() == Some("pending") {
+                        "NOT"
+                    } else {
+                        ""
+                    };
+                    wheres.push(format!("n.status IN ('inbox','filed') AND {negate} EXISTS (
                         SELECT 1 FROM knowledge_sources k JOIN notes d ON d.id=k.doc_id
                         WHERE k.material_id=n.id AND k.material_version=n.version AND d.user_id=n.user_id
-                          AND d.kind='doc' AND d.status='filed' AND d.space_id IS NOT NULL)".into());
+                          AND d.kind='doc' AND d.status='filed' AND d.space_id IS NOT NULL)"));
                 }
             }
             _ => return Err(bad_request("scope 无效")),

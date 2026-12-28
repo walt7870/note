@@ -391,6 +391,26 @@ const MIGRATIONS: &[&str] = &[
       );
       CREATE INDEX vault_access_item ON vault_access_log(item_id, created_at);
     "#,
+    r#"
+      CREATE TABLE work_jobs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        note INTEGER NOT NULL,
+        revision INTEGER,
+        target TEXT NOT NULL,
+        space_id TEXT,
+        instruction TEXT,
+        claim_hash TEXT UNIQUE,
+        created INTEGER NOT NULL,
+        expires INTEGER NOT NULL,
+        claimed INTEGER,
+        revoked INTEGER
+      );
+      CREATE INDEX work_jobs_user ON work_jobs(user_id,created DESC,id DESC);
+      CREATE INDEX work_jobs_expiry ON work_jobs(expires) WHERE claim_hash IS NOT NULL;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
@@ -693,7 +713,10 @@ mod tests {
     fn requirement_shares_move_to_shares() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("note.db");
-        let before = SCHEMA_VERSION - 1;
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE shares ("))
+            .unwrap() as i64;
         {
             let mut c = open_connection(&file).unwrap();
             migrate_to(&mut c, before).unwrap();

@@ -4,6 +4,7 @@ import {
   Globe, Inbox, KeyRound, LayoutGrid, Link2, NotebookText, PenLine, Pin, RefreshCw, Search, Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Tasks } from './JobsPage';
 import { request } from '../api/client';
 import { PaneHeader } from '../components/Split';
 import { TransferDialog } from '../components/TransferDialog';
@@ -95,6 +96,8 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
   const local: Entry[] = [
     { id: 'transfer', name: t('transfer.title'), url: '', icon: ArrowRightLeft },
     { id: 'files', name: t('files.title'), url: '#/files', icon: FolderOpen },
+    { id: 'jobs', name: t('jobs.title'), url: '#/jobs', icon: BriefcaseBusiness },
+    { id: 'devices', name: t('devices.title'), url: '#/devices', icon: Monitor },
     { id: 'meetings', name: t('meeting.title'), url: '#/meetings', icon: CalendarDays },
     { id: 'spaces', name: t('nav.spaces'), url: '#/spaces', icon: BookOpen },
     { id: 'inbox', name: t('nav.inbox'), url: '#/inbox', icon: Inbox },
@@ -112,8 +115,10 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     if (!external.some(entry => entry.id === 'flow.work' || new URL(entry.url).hostname === 'work.niuwancheng.cn')) {
       local.push({ id: 'work', name: 'Work', url: 'https://work.niuwancheng.cn/amphion-work/#/work', icon: BriefcaseBusiness });
     }
-    if (!external.some(entry => entry.url.startsWith('https://www.niuwancheng.cn/dsh/'))) {
-      local.push({ id: 'dsh', name: 'DSH', url: 'https://www.niuwancheng.cn/dsh/', icon: BriefcaseBusiness });
+    // Keep existing DSH shortcuts accessible without listing a second workbench by default.
+    if ((pins.includes('dsh') || (filter.trim() && t('jobs.paired').toLowerCase().includes(filter.trim().toLowerCase()))) &&
+        !external.some(entry => entry.url.startsWith('https://www.niuwancheng.cn/dsh/'))) {
+      local.push({ id: 'dsh', name: t('jobs.paired'), url: 'https://www.niuwancheng.cn/dsh/', icon: BriefcaseBusiness });
     }
     if (!external.some(entry => new URL(entry.url).hostname === 'desk.niuwancheng.cn')) {
       local.push({ id: 'desk', name: 'NewDesk', url: 'https://desk.niuwancheng.cn/', icon: Monitor });
@@ -182,6 +187,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
               {!pinned.length && <a className="hub-empty" href="#/apps"><Pin size={17} />{t('home.pick')}</a>}
             </div>
           </section>
+          <Tasks compact />
           <Recent />
         </>}
       </div>

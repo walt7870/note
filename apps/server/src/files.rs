@@ -1459,6 +1459,7 @@ pub async fn download_file(
     let q = parse_query(raw.as_deref());
     let (exp, sig) = (q_first(&q, "exp"), q_first(&q, "sig"));
     let inline = q_first(&q, "inline") == Some("1");
+    let job = q_first(&q, "job");
     let mut row = None;
     if exp.is_some() && sig.is_some() {
         let fid = id.clone();
@@ -1466,10 +1467,23 @@ pub async fn download_file(
             if verify_attachment_sig(
                 &st.config.signing_secret,
                 &r.user_id,
-                &sig_id(&id),
+                &job.map(|job| format!("work-file:{job}:{id}"))
+                    .unwrap_or_else(|| sig_id(&id)),
                 exp,
                 sig,
             ) {
+                if let Some(job) = job {
+                    let job = job.to_owned();
+                    let uid = r.user_id.clone();
+                    let source = id.clone();
+                    if !st
+                        .db
+                        .run(move |c| crate::personal::authorizes(c, &uid, &job, &source))
+                        .await?
+                    {
+                        return Err(not_found("文件不存在"));
+                    }
+                }
                 row = Some(r);
             }
         }
@@ -1509,7 +1523,7 @@ pub async fn download_file(
                 "S3 未配置，暂时无法读取这个文件",
             )
         })?;
-        if !s3.cfg.proxy_download {
+        if !s3.cfg.proxy_download && job.is_none() {
             let url = s3.presign_get(&key, &content_type, &disp, &crate::objstore::amz_now());
             let mut res = StatusCode::FOUND.into_response();
             let h = res.headers_mut();

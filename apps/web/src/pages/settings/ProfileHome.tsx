@@ -82,6 +82,8 @@ export function ProfileHome() {
           <section>
             <h2>{t('profile.content')}</h2>
             <div className="profile-group profile-links">
+              <LinkRow to="#/jobs" icon={ClipboardList}>{t('jobs.title')}</LinkRow>
+              <LinkRow to="#/devices" icon={Smartphone}>{t('devices.title')}</LinkRow>
               <LinkRow to="#/files" icon={FolderOpen}>{t('profile.files')}</LinkRow>
               <LinkRow to="#/reqs" icon={ClipboardList}>{t('nav.reqs')}</LinkRow>
               <LinkRow to="#/vault" icon={KeyRound}>{t('nav.vault')}</LinkRow>

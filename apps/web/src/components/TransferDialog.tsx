@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Laptop, Send, Smartphone } from 'lucide-react';
+import { PaneHeader } from './Split';
 import { Dialog } from './Dialog';
 import { fmtBytes, t } from '../i18n';
 import { getBaseUrl, getUser } from '../lib/settings';
@@ -44,8 +45,34 @@ function readSettings(key: string): Settings {
   return { label, limit: 128, strict: false };
 }
 
-export function TransferDialog({ onClose }: { onClose: () => void }) {
+interface RecordItem {
+  peer: string;
+  sent: boolean;
+  bytes: number;
+  when: number;
+  direct: boolean;
+}
+
+function readHistory(key: string): RecordItem[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(key) ?? '[]');
+    return Array.isArray(rows) ? rows.slice(0, 20) : [];
+  } catch { return []; }
+}
+
+export function DevicesPage() {
+  return <div className="single-page">
+    <div className="page-wrap hub device-center">
+      <PaneHeader title={t('devices.title')}><a className="btn" href="#/apps">{t('home.apps')}</a></PaneHeader>
+      <TransferDialog page />
+    </div>
+  </div>;
+}
+
+export function TransferDialog({ onClose, page = false }: { onClose?: () => void; page?: boolean }) {
   const key = 'note.transfer.' + getBaseUrl() + '.' + getUser()?.id;
+  const historyKey = key + '.history';
+  const [history, setHistory] = useState(() => readHistory(historyKey));
   const [settings, setSettings] = useState(() => readSettings(key));
   const [peers, setPeers] = useState<Peer[] | null>(null);
   const [progress, setProgress] = useState<Progress>();
@@ -72,7 +99,23 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
     localStorage.setItem(key, JSON.stringify(settings));
     if (file) return;
     setPeers(null);
-    const transfer = new Transfer(settings, setPeers, setProgress, setResult);
+    let latest: Progress | undefined;
+    const transfer = new Transfer(settings, setPeers, next => {
+      if (next) latest = next;
+      setProgress(next);
+    }, outcome => {
+      setResult(outcome);
+      if (latest && !outcome.error && ['relay','direct'].includes(latest.phase)) {
+        const entry = {
+          peer: latest.peer.settings.label, sent: latest.sending, bytes: latest.size,
+          when: Date.now(), direct: latest.phase === 'direct',
+        };
+        const rows = [entry, ...readHistory(historyKey)].slice(0, 20);
+        setHistory(rows);
+        try { localStorage.setItem(historyKey, JSON.stringify(rows)); } catch { /* Transfer already completed. */ }
+      }
+      latest = undefined;
+    });
     session.current = transfer;
     void transfer.start();
     const leave = () => transfer.close();
@@ -88,8 +131,7 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
 
   const valid = Number.isInteger(+limit) && +limit >= 1 && +limit <= 1024;
   const percent = progress && progress.size ? Math.floor(100 * progress.bytes / progress.size) : 0;
-  return (
-    <Dialog open title={t('transfer.title')} required={saving} onClose={onClose}>
+  const content = (
       <div className="transfer">
         {progress ? (
           <>
@@ -135,7 +177,11 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
               </>
             ) : (
               <>
-                <div className="muted">{t('transfer.this')} {settings.label}</div>
+                <div className="device-caption">
+                  <strong>{t('transfer.this')} · {settings.label}</strong>
+                  {page ? <span className="chip chip-accent">{t('devices.online', { count: peers?.length ?? 0 })}</span>
+                    : <a href="#/devices" onClick={onClose} className="text-link">{t('devices.title')}</a>}
+                </div>
                 <label><input type="checkbox" checked={textMode} onChange={e => setTextMode(e.target.checked)} /> {t('transfer.text')}</label>
                 {textMode && <textarea className="input" maxLength={128000} placeholder={t('transfer.paste')}
                   value={message} onChange={e => setMessage(e.target.value)} />}
@@ -193,6 +239,26 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </Dialog>
   );
+  if (!page) return <Dialog open title={t('transfer.title')} required={saving} onClose={() => onClose?.()}>{content}</Dialog>;
+  return <>
+    <section className="device-panel">{content}</section>
+    <section>
+      <div className="hub-heading">
+        <h2>{t('devices.history')}</h2>
+        {!!history.length && <button className="text-link" onClick={() => {
+          localStorage.removeItem(historyKey);
+          setHistory([]);
+        }}>{t('devices.clear')}</button>}
+      </div>
+      {!history.length && <p className="hint">{t('devices.empty')}</p>}
+      {history.map(row => <div key={row.when} className="hub-row hub-note">
+        <Send size={18} />
+        <span><strong>{t(row.sent ? 'transfer.to' : 'transfer.from')} {row.peer}</strong>
+          <small>{fmtBytes(row.bytes)} · {t(row.direct ? 'devices.direct' : 'devices.relay')}</small>
+        </span>
+        <time>{new Date(row.when).toLocaleDateString()}</time>
+      </div>)}
+    </section>
+  </>;
 }

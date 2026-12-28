@@ -37,13 +37,21 @@ async function patchWithRetry(n: NoteSummary, build: (cur: { version: number; ta
 export function InboxPage({ route }: { route: Route }) {
   const app = APP_ORDER.find((k) => k === route.query.get('app'));
   const grouped = route.query.get('view') === 'source';
-  const suffix = app ? `?app=${app}` : grouped ? '?view=source' : '';
+  const referenced = route.query.get('scope') === 'referenced';
+  const link = (source?: string, group = false, used = referenced) => {
+    const params = new URLSearchParams();
+    if (used) params.set('scope', 'referenced');
+    if (source) params.set('app', source);
+    else if (group) params.set('view', 'source');
+    return params.size ? '?' + params.toString() : '';
+  };
+  const suffix = link(app, grouped);
   const base = '/inbox' + suffix;
   const back = () => navigate(base);
   const openId = route.parts[1];
   const toast = useToast();
   const { spaces } = useData();
-  const list = useNoteList({ scope: 'pending', status: 'inbox', kind: 'memo,doc,clip', sort: 'recent', app });
+  const list = useNoteList({ scope: referenced ? 'referenced' : 'pending', status: 'inbox', kind: 'memo,doc,clip', sort: 'recent', app });
   const [quickMove, setQuickMove] = useState<NoteSummary | null>(null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -56,7 +64,7 @@ export function InboxPage({ route }: { route: Route }) {
   useEffect(() => {
     setSelected(new Set());
     setSelecting(false);
-  }, [app]);
+  }, [app, referenced]);
   const selectMode = selecting || selected.size > 0;
   const exitSelect = () => {
     setSelected(new Set());
@@ -157,18 +165,27 @@ export function InboxPage({ route }: { route: Route }) {
       <NotesTabs view="pending" />
       <PendingSharesBar />
       <div className="inbox-filters">
+        <div className="segmented">
+          <button className={!referenced ? 'is-on' : ''} aria-pressed={!referenced}
+            onClick={() => navigate('/inbox' + link(app, grouped, false))}>{t('inbox.fresh')}</button>
+          <button className={referenced ? 'is-on' : ''} aria-pressed={referenced}
+            onClick={() => navigate('/inbox' + link(app, grouped, true))}>{t('inbox.referenced')}</button>
+        </div>
+      </div>
+      {referenced && <p className="inbox-reference-hint hint">{t('inbox.references')}</p>}
+      <div className="inbox-filters">
         <select className="input input-sm" aria-label={t('inbox.filter.aria')} value={app || ''}
-          onChange={(e) => navigate(e.target.value ? `/inbox?app=${e.target.value}` : '/inbox')}>
+          onChange={(e) => navigate('/inbox' + link(e.target.value))}>
           <option value="">{t('search.allSources')}</option>
           {APP_ORDER.map((k) => <option key={k} value={k}>{APP_LABELS[k]}</option>)}
         </select>
         {!app && (
           <div className="segmented">
-            <button className={!grouped ? 'is-on' : ''} aria-pressed={!grouped} onClick={() => navigate('/inbox')}>{t('inbox.latest')}</button>
-            <button className={grouped ? 'is-on' : ''} aria-pressed={grouped} onClick={() => navigate('/inbox?view=source')}>{t('inbox.group')}</button>
+            <button className={!grouped ? 'is-on' : ''} aria-pressed={!grouped} onClick={() => navigate('/inbox' + link())}>{t('inbox.latest')}</button>
+            <button className={grouped ? 'is-on' : ''} aria-pressed={grouped} onClick={() => navigate('/inbox' + link(undefined, true))}>{t('inbox.group')}</button>
           </div>
         )}
-        {app && <a className="text-link" href="#/inbox">{t('inbox.filter.all')}</a>}
+        {app && <a className="text-link" href={'#/inbox' + link()}>{t('inbox.filter.all')}</a>}
       </div>
       {selectMode && !!list.items?.length && (
         <div className="batch-bar is-on">

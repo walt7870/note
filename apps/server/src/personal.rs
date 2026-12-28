@@ -14,6 +14,7 @@ use axum::{
     response::Response,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -146,8 +147,94 @@ struct Job {
     note: bool,
     #[serde(default)]
     dsh: bool,
+    #[serde(default)]
+    tracked: bool,
     space: Option<String>,
     id: String,
+}
+
+fn delivery(
+    st: &St,
+    job: &Job,
+    name: String,
+    content: Option<String>,
+    task: Option<String>,
+    exp: i64,
+    pending: bool,
+) -> ApiResult<Value> {
+    let secret = &st.config.signing_secret;
+    let file_sig = crate::attachments::sign_until(
+        secret,
+        &job.user,
+        &format!("work-file:{}:{}", job.id, job.file),
+        exp,
+    );
+    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(job).map_err(ApiError::internal)?);
+    let sig = crate::attachments::sign_until(secret, "work-result", &payload, exp);
+    let mut response = json!({
+        "job":job.id, "name":name, "expires":exp,
+        "download":if job.note {None}else{Some(format!("{}/files/{}/download?job={}&exp={exp}&sig={file_sig}",st.api_prefix,job.file,job.id))},
+        "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":task,
+    });
+    if pending {
+        response["code"] = json!(crate::attachments::sign_until(
+            secret,
+            "work-claim",
+            &job.id,
+            exp
+        ));
+    }
+    Ok(response)
+}
+
+fn material(
+    c: &rusqlite::Connection,
+    st: &St,
+    job: &Job,
+) -> ApiResult<(String, Option<String>, Option<i64>)> {
+    if !job.note {
+        let f = get_file(c, &job.user, &job.file)?
+            .filter(|f| f.kind == "file" && f.status == "ready")
+            .ok_or_else(|| not_found("文件不存在"))?;
+        return Ok((f.name, None, None));
+    }
+    let row = st.store.must_get_note(c, &job.user, &job.file)?;
+    let body = row["body_md"].as_str().unwrap_or("");
+    if row["status"] == "trash" || body.trim().is_empty() || body.len() > 128 * 1024 {
+        return Err(bad_request("无效数据"));
+    }
+    Ok((
+        row["title"].as_str().unwrap_or("").to_owned(),
+        Some(body.to_owned()),
+        row["version"].as_i64(),
+    ))
+}
+
+// Only the deployment flag is shared. Work checks account access and the selected device.
+async fn cloud_enabled(st: &St) -> Option<bool> {
+    let Some(url) = st.env.non_empty("NOTE_WORK_CONFIG_URL") else {
+        return Some(false);
+    };
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .ok()?;
+    let mut res = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    let mut data = Vec::new();
+    while let Some(chunk) = res.chunk().await.ok()? {
+        if data.len() + chunk.len() > 128 * 1024 {
+            return None;
+        }
+        data.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice::<Value>(&data).ok()?["cloud"].as_bool()
+}
+
+pub async fn capabilities(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    session(&st, &headers).await?;
+    Ok(private(json!({"cloud":cloud_enabled(&st).await})))
 }
 
 pub async fn handoff(
@@ -158,61 +245,93 @@ pub async fn handoff(
 ) -> ApiResult<Response> {
     let auth = session(&st, &headers).await?;
     let input = read_json(body).await?;
-    let space = opt_str(&input, "space_id", 100)?;
-    let note = input.get("note").and_then(Value::as_bool).unwrap_or(false);
     let task = opt_str(&input, "task", 4000)?;
-    let dsh = input.get("target").and_then(Value::as_str) == Some("dsh");
+    let target = opt_str(&input, "target", 16)?.unwrap_or_else(|| "work".into());
+    if !matches!(target.as_str(), "dsh" | "work" | "cloud") {
+        return Err(bad_request("无效数据"));
+    }
+    if target == "cloud" && cloud_enabled(&st).await != Some(true) {
+        return Err(ApiError::new(
+            503,
+            "cloud_unavailable",
+            "云端工作区暂不可用",
+        ));
+    }
     let job = Job {
         user: auth.user.id,
         session: auth.token.id,
         file: id,
-        note,
-        dsh,
-        space,
+        note: input.get("note").and_then(Value::as_bool).unwrap_or(false),
+        dsh: target == "dsh",
+        tracked: true,
+        space: opt_str(&input, "space_id", 100)?,
         id: crate::ulid::ulid(),
     };
-    let store = st.store.clone();
-    let (job, name, content) = st
+    let app = st.clone();
+    let response = st
         .db
         .run(move |c| {
-            let (name, content) = if note {
-                let row = store.must_get_note(c, &job.user, &job.file)?;
-                let body = row["body_md"].as_str().unwrap_or("");
-                if row["status"] == "trash" || body.trim().is_empty() || body.len() > 128 * 1024 {
-                    return Err(bad_request("无效数据"));
+            crate::db::tx(c, |c| {
+                let (name, content, revision) = material(c, &app, &job)?;
+                if let Some(space) = &job.space {
+                    app.store.get_space(c, &job.user, space)?;
                 }
-                (
-                    row["title"].as_str().unwrap_or("").to_owned(),
-                    Some(body.to_owned()),
-                )
-            } else {
-                let file = get_file(c, &job.user, &job.file)?
-                    .filter(|f| f.kind == "file" && f.status == "ready")
-                    .ok_or_else(|| not_found("文件不存在"))?;
-                (file.name, None)
-            };
-            if let Some(space) = &job.space {
-                store.get_space(c, &job.user, space)?;
-            }
-            Ok((job, name, content))
+                let now = now_ms() / 1000;
+                let exp = now + 1800;
+                c.execute(
+                    "UPDATE work_jobs SET claim_hash=NULL,instruction=NULL
+                 WHERE expires<=? AND claim_hash IS NOT NULL",
+                    [now],
+                )?;
+                let count: i64 = c.query_row(
+                    "SELECT COUNT(*) FROM work_jobs WHERE user_id=? AND claim_hash IS NOT NULL",
+                    [&job.user],
+                    |r| r.get(0),
+                )?;
+                if count >= 16 && task.is_some() {
+                    return Err(ApiError::new(429, "rate_limited", "请求过于频繁"));
+                }
+                let data = delivery(&app, &job, name, content, task.clone(), exp, task.is_some())?;
+                let hash = data["code"].as_str().map(crate::auth::sha256_hex);
+                c.execute(
+                    "INSERT INTO work_jobs (id,user_id,session_id,source_id,note,revision,
+                 target,space_id,instruction,claim_hash,created,expires)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    rusqlite::params![
+                        job.id,
+                        job.user,
+                        job.session,
+                        job.file,
+                        job.note,
+                        revision,
+                        target,
+                        job.space,
+                        task,
+                        hash,
+                        now,
+                        exp
+                    ],
+                )?;
+                Ok(data)
+            })
         })
         .await?;
-    let exp = now_ms() / 1000 + 1800;
-    let secret = &st.config.signing_secret;
-    let file_sig =
-        crate::attachments::sign_until(secret, &job.user, &crate::files::sig_id(&job.file), exp);
-    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&job).map_err(ApiError::internal)?);
-    let sig = crate::attachments::sign_until(secret, "work-result", &payload, exp);
-    let mut response = json!({
-        "job":job.id, "name":name, "expires":exp,
-        "download":if note {None}else{Some(format!("{}/files/{}/download?exp={exp}&sig={file_sig}",st.api_prefix,job.file))},
-        "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":task,
-    });
-    if task.is_some() {
-        let code = st.tickets.issue(&st, &job, response.clone(), exp)?;
-        response["code"] = json!(code);
-    }
     Ok(private(response))
+}
+
+pub(crate) fn authorizes(
+    c: &rusqlite::Connection,
+    user: &str,
+    id: &str,
+    source: &str,
+) -> ApiResult<bool> {
+    let session:Option<String>=c.query_row(
+        "SELECT session_id FROM work_jobs WHERE user_id=? AND id=? AND source_id=? AND revoked IS NULL AND expires>?",
+        rusqlite::params![user,id,source,now_ms()/1000],|row|row.get(0)).optional()?;
+    match session {
+        Some(session) => crate::auth::live_session(c, user, &session),
+        None => Ok(false),
+    }
 }
 
 pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
@@ -250,7 +369,7 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
     st.db
         .run(move |c| {
             crate::db::tx(c, |c| {
-                if !crate::auth::live_session(c, &job.user, &job.session)? {
+                if !crate::auth::live_session(c, &job.user, &job.session)? || (job.tracked && !authorizes(c,&job.user,&job.id,&job.file)?) {
                     return Err(denied());
                 }
                 let agent = if job.dsh { "DSH" } else { "Work" };
@@ -293,6 +412,7 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
                     ..Default::default()
                 };
                 store.create_note_in(c, &job.user, &input)?;
+                c.execute("UPDATE work_jobs SET instruction=NULL,claim_hash=NULL WHERE id=? AND user_id=?", [&job.id,&job.user])?;
                 Ok(())
             })
         })
@@ -300,78 +420,178 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
     Ok(private(json!({"saved":true})))
 }
 
-// Only an opaque one-use handle crosses the browser address bar. Keep the
-// pending text out of URLs, cookies, logs and persistent browser storage.
-#[derive(Default)]
-pub(crate) struct Tickets(std::sync::Mutex<std::collections::HashMap<String, Ticket>>);
-struct Ticket {
-    user: String,
-    session: String,
-    data: Value,
-    expires: i64,
-    dsh: bool,
-}
-
-impl Tickets {
-    fn issue(&self, st: &St, job: &Job, data: Value, expires: i64) -> ApiResult<String> {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|_| unavailable())?;
-        let code = URL_SAFE_NO_PAD.encode(bytes);
-        let mut tickets = self.0.lock().unwrap();
-        tickets.retain(|_, t| t.expires > now_ms() / 1000);
-        if tickets.len() >= 256 || tickets.values().filter(|t| t.user == job.user).count() >= 16 {
-            return Err(ApiError::new(429, "rate_limited", "请求过于频繁"));
-        }
-        tickets.insert(
-            code.clone(),
-            Ticket {
-                user: job.user.clone(),
-                session: job.session.clone(),
-                data,
-                expires,
-                dsh: job.dsh,
-            },
-        );
-        let weak = std::sync::Arc::downgrade(st);
-        let key = code.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(1800)).await;
-            if let Some(st) = weak.upgrade() {
-                st.tickets.0.lock().unwrap().remove(&key);
-            }
-        });
-        Ok(code)
+// Re-read the exact source revision. The database contains no copies of note bodies or bearer tokens.
+fn load_pending(
+    c: &rusqlite::Connection,
+    st: &St,
+    id: &str,
+    uid: &str,
+    origin: Option<&str>,
+) -> ApiResult<Value> {
+    let (job, instruction, revision, expires) = c.query_row(
+        "SELECT session_id,source_id,note,target,space_id,instruction,revision,expires FROM work_jobs
+         WHERE id=? AND user_id=? AND claim_hash IS NOT NULL AND revoked IS NULL AND expires>?
+         AND NOT EXISTS(SELECT 1 FROM notes WHERE user_id=? AND client_id='work-'||?)",
+        rusqlite::params![id, uid, now_ms() / 1000, uid, id],
+        |r| {
+            let job = Job {
+                id: id.to_owned(),
+                user: uid.to_owned(),
+                session: r.get(0)?,
+                file: r.get(1)?,
+                note: r.get(2)?,
+                dsh: r.get::<_, String>(3)? == "dsh",
+                space: r.get(4)?,
+                tracked: true,
+            };
+            Ok((job, r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?, r.get::<_, i64>(7)?))
+        },
+    ).optional()?.ok_or_else(denied)?;
+    if !crate::auth::live_session(c, uid, &job.session)? {
+        return Err(denied());
     }
-}
-
-pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
-    let raw = axum::body::to_bytes(body, 64).await.map_err(|_| denied())?;
-    let key = std::str::from_utf8(&raw).map_err(|_| denied())?;
-    let origin = headers
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .ok_or_else(denied)?;
-    let ticket = {
-        let mut tickets = st.tickets.0.lock().unwrap();
-        let ticket = tickets.get(key).ok_or_else(denied)?;
-        let expected = if ticket.dsh {
+    if let Some(origin) = origin {
+        let expected = if job.dsh {
             "https://www.niuwancheng.cn"
         } else {
             "https://work.niuwancheng.cn"
         };
-        if origin != expected || ticket.expires <= now_ms() / 1000 {
+        if origin != expected {
             return Err(denied());
         }
-        tickets.remove(key).unwrap()
-    };
-    let ok = st
-        .db
-        .run(move |c| crate::auth::live_session(c, &ticket.user, &ticket.session))
-        .await?;
-    if !ok {
-        return Err(denied());
+        c.execute(
+            "UPDATE work_jobs SET claimed=?,claim_hash=NULL,instruction=NULL WHERE id=?",
+            rusqlite::params![now_ms() / 1000, id],
+        )?;
     }
-    Ok(private(ticket.data))
+    let (name, content, current) = material(c, st, &job)?;
+    if current != revision {
+        return Err(ApiError::new(
+            409,
+            "source_changed",
+            "原资料已修改，请重新生成任务",
+        ));
+    }
+    delivery(
+        st,
+        &job,
+        name,
+        content,
+        instruction,
+        expires,
+        origin.is_none(),
+    )
+}
+
+pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
+    let raw = axum::body::to_bytes(body, 64).await.map_err(|_| denied())?;
+    let hash = crate::auth::sha256_hex(std::str::from_utf8(&raw).map_err(|_| denied())?);
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(denied)?
+        .to_owned();
+    let app = st.clone();
+    let data = st
+        .db
+        .run(move |c| {
+            crate::db::tx(c, |c| {
+                let (id, uid): (String, String) = c
+                    .query_row(
+                        "SELECT id,user_id FROM work_jobs WHERE claim_hash=?",
+                        [hash],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or_else(denied)?;
+                load_pending(c, &app, &id, &uid, Some(&origin))
+            })
+        })
+        .await?;
+    Ok(private(data))
+}
+
+pub async fn resume(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let uid = session(&st, &headers).await?.user.id;
+    let app = st.clone();
+    let data = st
+        .db
+        .run(move |c| crate::db::tx(c, |c| load_pending(c, &app, &id, &uid, None)))
+        .await?;
+    Ok(private(data))
+}
+
+pub async fn revoke(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let uid = session(&st, &headers).await?.user.id;
+    st.db
+        .run(move |c| {
+            let changed = c.execute(
+                "UPDATE work_jobs SET revoked=COALESCE(revoked,?),claim_hash=NULL,instruction=NULL
+             WHERE id=? AND user_id=?",
+                rusqlite::params![now_ms() / 1000, id, uid],
+            )?;
+            if changed == 0 {
+                return Err(denied());
+            }
+            Ok(())
+        })
+        .await?;
+    Ok(private(json!({"revoked":true})))
+}
+
+pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    let uid = session(&st, &headers).await?.user.id;
+    let items = st.db.run(move |c| {
+        let mut query = c.prepare(
+            "SELECT j.id,j.source_id,j.note,j.target,j.space_id,j.created,j.expires,j.claimed,j.revoked,
+                COALESCE(n.title,f.name),r.id,j.session_id,j.revision,n.version,j.claim_hash IS NOT NULL
+            FROM work_jobs j
+            LEFT JOIN notes n ON j.note=1 AND n.id=j.source_id AND n.user_id=j.user_id AND n.status!='trash'
+            LEFT JOIN files f ON j.note=0 AND f.id=j.source_id AND f.user_id=j.user_id AND f.status='ready'
+            LEFT JOIN notes r ON r.user_id=j.user_id AND r.client_id='work-'||j.id
+            WHERE j.user_id=? ORDER BY j.created DESC,j.id DESC LIMIT 100")?;
+        let mut rows = query.query([&uid])?;
+        let mut items = Vec::new();
+        let now = now_ms() / 1000;
+        while let Some(r) = rows.next()? {
+            let result: Option<String> = r.get(10)?;
+            let name: Option<String> = r.get(9)?;
+            let expires: i64 = r.get(6)?;
+            let revoked = r.get::<_, Option<i64>>(8)?.is_some();
+            let status = if result.is_some() {
+                "saved"
+            } else if revoked {
+                "revoked"
+            } else if expires <= now || !crate::auth::live_session(c, &uid, &r.get::<_, String>(11)?)? {
+                "expired"
+            } else if name.is_none() {
+                "missing"
+            } else if r.get::<_, Option<i64>>(7)?.is_some() {
+                "claimed"
+            } else if r.get::<_, Option<i64>>(12)? != r.get::<_, Option<i64>>(13)? {
+                "changed"
+            } else if r.get::<_, bool>(14)? {
+                "pending"
+            } else {
+                "generated"
+            };
+            items.push(json!({
+                "id":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"note":r.get::<_,bool>(2)?,
+                "target":r.get::<_,String>(3)?,"space":r.get::<_,Option<String>>(4)?,
+                "created":r.get::<_,i64>(5)?,"expires":expires,"name":name,"status":status,"result":result,"revoked":revoked
+            }));
+        }
+        Ok(items)
+    }).await?;
+    Ok(private(json!({"items":items})))
 }
 
 pub async fn state(

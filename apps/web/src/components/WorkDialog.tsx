@@ -8,7 +8,8 @@ import { navigate } from '../lib/router';
 import { randomId } from '../lib/transfer';
 import { Dialog } from './Dialog';
 
-interface Handoff {
+export interface Handoff {
+  task: string;
   job: string;
   download: string | null;
   content: string | null;
@@ -19,17 +20,28 @@ interface Handoff {
 interface Props {
   file: Pick<FileItem, 'id' | 'name'>;
   note?: boolean;
+  initial?: { target: string; space: string | null; handoff?: Handoff; manualJob?: string };
   close: () => void;
 }
 
-export function WorkDialog({ file, note = false, close }: Props) {
+export function WorkDialog({ file, note = false, close, initial }: Props) {
   const { spaces } = useData();
-  const [agent, setAgent] = useState('Work');
+  const [target, setTarget] = useState(initial?.target ?? 'work');
+  const [cloud, setCloud] = useState<boolean | null>();
+  useEffect(() => {
+    if (initial?.manualJob) return;
+    const controller = new AbortController();
+    request<{ cloud: boolean | null }>('/work/capabilities', { signal: controller.signal })
+      .then(({ data }) => setCloud(data.cloud))
+      .catch(() => { if (!controller.signal.aborted) setCloud(null); });
+    return () => controller.abort();
+  }, [initial?.manualJob]);
+  const agent = target === 'dsh' ? 'DSH' : 'Work';
   const personal = ['https://www.niuwancheng.cn/note/api/v1', 'https://note.niuwancheng.cn/note/api/v1'].includes(buildUrl(''));
   const desk = agent === 'Work' ? 'https://work.niuwancheng.cn/amphion-work/' : 'https://www.niuwancheng.cn/dsh/';
-  const [space, setSpace] = useState('');
-  const [task, setTask] = useState(t('work.default'));
-  const [handoff, setHandoff] = useState<Handoff>();
+  const [space, setSpace] = useState(initial?.space ?? '');
+  const [task, setTask] = useState(initial?.handoff?.task ?? t('work.default'));
+  const [handoff, setHandoff] = useState<Handoff | undefined>(initial?.handoff);
   const [manualId] = useState(randomId);
   const [output, setOutput] = useState('');
   const [copied, setCopied] = useState(false);
@@ -72,7 +84,7 @@ export function WorkDialog({ file, note = false, close }: Props) {
     setError('');
     try {
       const response = await request<Handoff>('/files/' + encodeURIComponent(file.id) + '/work', {
-        method: 'POST', body: { space_id: space || null, note, task: task.trim(), target: agent.toLowerCase() },
+        method: 'POST', body: { space_id: space || null, note, task: task.trim(), target },
       });
       setHandoff(response.data);
     } catch (e) { setError(errorMessage(e)); }
@@ -86,7 +98,7 @@ export function WorkDialog({ file, note = false, close }: Props) {
       const { data } = await api.createNote({
         kind: space ? 'doc' : 'memo', status: space ? 'filed' : 'inbox', space_id: space || null,
         title: agent + ' · ' + file.name, body_md: output.trim(), tags: [agent],
-        client_id: 'work-' + (handoff?.job || manualId), source: { app: 'agent', device: agent, raw_payload: JSON.stringify({ kind: note ? 'note' : 'file', id: file.id }) },
+        client_id: 'work-' + (handoff?.job || initial?.manualJob || manualId), source: { app: 'agent', device: agent, raw_payload: JSON.stringify({ kind: note ? 'note' : 'file', id: file.id }) },
       });
       bumpNotes();
       close();
@@ -106,27 +118,32 @@ export function WorkDialog({ file, note = false, close }: Props) {
     <Dialog open title={t('work.title')} onClose={close} required={busy}>
       <div className="work-form">
         <strong>{file.name}</strong>
-        <label>{t('work.agent')}
-          <select className="input" disabled={busy || !!handoff} value={agent} onChange={e => setAgent(e.target.value)}>
-            <option>Work</option>
-            <option>DSH</option>
+        {!initial?.manualJob && <><label>{t('work.agent')}
+          <select className="input" disabled={busy || !!handoff} value={target === 'cloud' ? 'cloud' : 'work'} onChange={e => setTarget(e.target.value)}>
+            <option value="work">{t('jobs.local')}</option>
+            <option value="cloud" disabled={!cloud}>
+              {t(cloud === false ? 'jobs.cloudOff' : cloud === null ? 'jobs.cloudUnknown' : 'jobs.cloud')}
+            </option>
           </select>
         </label>
+        {target === 'cloud' ? <p className="hint">{t(cloud === false ? 'jobs.cloudOff' : cloud === null ? 'jobs.cloudUnknown' : 'jobs.cloudHint')}</p> :
+          <label className="row-inline"><input type="checkbox" disabled={busy || !!handoff} checked={target === 'dsh'}
+            onChange={e => setTarget(e.target.checked ? 'dsh' : 'work')} />{t('jobs.paired')}</label>}</>}
         <label>{t('work.destination')}
-          <select className="input" disabled={busy || !!handoff} value={space} onChange={e => setSpace(e.target.value)}>
+          <select className="input" disabled={busy || !!handoff || !!initial?.manualJob} value={space} onChange={e => setSpace(e.target.value)}>
             <option value="">{t('nav.inbox')}</option>
             {spaces?.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
-        {!handoff ? <>
+        {initial?.manualJob ? null : !handoff ? <>
           <label>{t('work.task')}
             <textarea className="input" rows={3} maxLength={4000} value={task} onChange={e => setTask(e.target.value)} />
           </label>
           <p className="hint">{t(note ? 'work.noteExpiry' : 'work.expiry')}</p>
-          <button className="btn btn-primary" onClick={prepare} disabled={busy || !task.trim()}>{t('work.generate')}</button>
+          <button className="btn btn-primary" onClick={prepare} disabled={busy || !task.trim() || (target === 'cloud' && !cloud)}>{t('work.generate')}</button>
         </> : <>
-          <p>{t('work.hint', { time: new Date(handoff.expires * 1000).toLocaleTimeString() })}</p>
-          <a className="btn btn-primary" href={personal && handoff.code ? desk + 'from-note#' + handoff.code : desk}
+          <p>{t(target === 'cloud' ? 'work.cloudHint' : 'work.hint', { time: new Date(handoff.expires * 1000).toLocaleTimeString() })}</p>
+          <a className="btn btn-primary" href={personal && handoff.code ? desk + 'from-note#' + (target === 'cloud' ? 'cloud.' : '') + handoff.code : desk}
             target="_blank" rel="noopener noreferrer">
             {t('work.open', { agent })} <ArrowUpRight size={16} />
           </a>
@@ -137,13 +154,21 @@ export function WorkDialog({ file, note = false, close }: Props) {
               setError('');
             } catch { setError(t('work.copyFail')); }
           }}><Copy size={16} />{t(copied ? 'work.copied' : 'work.copy')}</button>
-          <button className="btn" disabled={busy} onClick={() => { setError(''); setHandoff(undefined); }}>{t('work.revise')}</button>
+          <button className="btn" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              await request('/work/jobs/' + handoff.job + '/revoke', { method: 'POST' });
+              setError('');
+              setHandoff(undefined);
+            } catch (e) { setError(errorMessage(e)); }
+            finally { setBusy(false); }
+          }}>{t('work.revise')}</button>
           <details>
             <summary>{t('work.preview')}</summary>
             <textarea className="input" readOnly rows={6} value={prompt} onFocus={e => e.target.select()} />
           </details>
         </>}
-        <details>
+        <details open={initial?.manualJob ? true : undefined}>
           <summary>{t('work.manual')}</summary>
           <textarea className="input" rows={5} value={output} placeholder={t('work.placeholder')} onChange={e => setOutput(e.target.value)} />
           <button className="btn" disabled={busy || !output.trim()} onClick={save}>{t('work.save')}</button>

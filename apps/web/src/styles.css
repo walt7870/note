@@ -752,6 +752,16 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .work-form { display: grid; gap: 14px; padding: 6px 0 16px; overflow-wrap: anywhere; }
 .work-form .input { width: 100%; margin-top: 6px; }
 .work-form textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
+.job-list > .pane-head { padding: 24px 0 14px; border-bottom: 0; }
+.job-list > .pane-head .pane-title { font-size: var(--fs-xl); }
+.job-list > .segmented { margin: 4px 0 14px; }
+.job-item { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.job-item .hub-row { border-bottom: none; }
+.job-item .hub-note > .chip { flex: none; }
+.job-actions, .device-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.device-caption { justify-content: space-between; }
+.device-panel { padding: 10px 16px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-l); }
+.inbox-reference-hint { padding: 4px 16px 8px; }
 .meeting-recorder { min-height: 64px; margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-l); }
 .meeting-recorder:hover { border-color: var(--focus); }
 .meeting-recorder > :nth-child(2) { flex: 1; font-weight: 500; }

@@ -139,7 +139,7 @@ const get = async <T>(path: string, query?: RequestOptions['query']) => (await r
 const send = async <T>(method: string, path: string, body?: unknown) => (await request<T>(path, { method, body })).data;
 
 export interface ListQuery {
-  scope?: 'pending' | 'materials' | 'knowledge';
+  scope?: 'pending' | 'referenced' | 'materials' | 'knowledge';
   sort?: 'recent';
   q?: string;
   kind?: string;

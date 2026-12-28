@@ -12,8 +12,10 @@
   let pending;
   if (start) {
     history.replaceState(null, '', root + (work ? '#/work' : '#/'));
-    if (!valid(fragment)) return;
-    pending = { code: fragment, expires: Date.now() + 1800000 };
+    const cloud = work && fragment.startsWith('cloud.');
+    const code = cloud ? fragment.slice(6) : fragment;
+    if (!valid(code)) return;
+    pending = { code, cloud, expires: Date.now() + 1800000 };
     try {
       sessionStorage.setItem(key, JSON.stringify(pending));
       // The cookie only signals that this browser may be returning from sign-in.
@@ -55,7 +57,9 @@
     status.style.cssText = 'max-width:230px;margin:0 6px';
     const insert = document.createElement('button');
     const close = document.createElement('button');
-    insert.textContent = label('带入 Note 任务', 'Insert Note task');
+    insert.textContent = pending.cloud
+      ? label('带入云端任务', 'Insert cloud task')
+      : label('带入 Note 任务', 'Insert Note task');
     insert.style.cssText = 'border:0;border-radius:9px;color:white;background:#126654;font:inherit;padding:9px 14px;cursor:pointer';
     close.style.cssText = 'border:0;color:inherit;background:none;font-size:20px;width:38px;height:40px;cursor:pointer';
     close.textContent = '×';
@@ -83,7 +87,9 @@
     insert.onclick = async () => {
       const composer = document.querySelector('textarea#composer');
       if (!composer || !composer.getClientRects().length || composer.disabled || composer.readOnly) {
-        status.textContent = label('请先选择电脑并打开会话。', 'Choose a computer and open a chat first.');
+        status.textContent = pending.cloud
+          ? label('请先打开云端工作区会话。', 'Open a cloud workspace chat first.')
+          : label('请先选择电脑并打开会话。', 'Choose a computer and open a chat first.');
         return;
       }
       if (composer.value) {
@@ -93,6 +99,17 @@
       const route = location.href;
       insert.disabled = true;
       try {
+        if (pending.cloud) {
+          const response = await fetch(root + 'api/cloud', { credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
+          const info = response.ok && await response.json();
+          const device = info?.workspace?.deviceId;
+          if (!info?.available || !info.workspace?.online || !device ||
+              !location.hash.startsWith('#/d/' + encodeURIComponent(device) + '/s/')) {
+            status.textContent = label('请先在 Work 打开在线的云端工作区会话。', 'Open a chat in your online cloud workspace first.');
+            return;
+          }
+          if (route !== location.href || !host.isConnected || !composer.isConnected || composer.value) return;
+        }
         if (!draft) {
           const response = await fetch(base + '/work/claim', { method: 'POST', body: code, credentials: 'omit', redirect: 'error' });
           if (!response.ok) throw new Error();
@@ -109,7 +126,9 @@
         composer.focus();
         dismiss();
       } catch {
-        status.textContent = label('领取失败，请重试或回 Note 复制任务。', 'Retry or copy the task from Note.');
+        status.textContent = pending.cloud
+          ? label('云端任务交接失败，请重试。', 'Cloud handoff failed. Try again.')
+          : label('领取失败，请重试或回 Note 复制任务。', 'Retry or copy the task from Note.');
       } finally {
         insert.disabled = false;
       }

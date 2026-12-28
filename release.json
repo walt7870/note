@@ -1,14 +1,14 @@
 {
-  "version": "0.8.1",
-  "android_version_code": 11,
+  "version": "0.9.0",
+  "android_version_code": 12,
   "notes": [
-    "个人 Note 两个网址都支持交给 Work 和 DSH，登录返回后可继续带入任务",
-    "站点外观支持跨标签页和返回前台时同步，保留编辑中的主题草稿",
-    "会议归档页新增录音入口，支持修改并重新生成 AI 任务"
+    "任务中心支持跨端接续、查找结果和撤销授权，支持自己的电脑和已启用的 Work 云端工作区",
+    "待整理与已引用资料分组查看，按当前版本判断引用关系",
+    "设备中心集中管理快传设备、接收限制和本机最近传输"
   ],
   "notes_en": [
-    "Continue Work and DSH handoffs across sign-in from both personal Note domains",
-    "Sync site themes between tabs and on resume while preserving edits",
-    "Open the recorder from meeting archives and revise or regenerate AI tasks"
+    "Resume tasks, find results and revoke access across devices. Choose a computer or an enabled Work cloud workspace",
+    "Review pending and referenced materials by current revision",
+    "Manage nearby peers, transfer limits and recent local transfers in Devices"
   ]
 }

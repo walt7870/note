@@ -46,8 +46,16 @@ pub static MESSAGES: &[(&str, &str)] = &[
     ),
     ("设备已断开或正在忙", "The device is offline or busy."),
     ("请求过于频繁", "Too many requests."),
+    (
+        "原资料已修改，请重新生成任务",
+        "The source changed. Create a new task.",
+    ),
+    ("云端工作区暂不可用", "Cloud workspace unavailable."),
     ("会声纪要暂不可用", "Meeting service unavailable."),
-    ("应用目录暂不可用", "App directory is currently unavailable."),
+    (
+        "应用目录暂不可用",
+        "App directory is currently unavailable.",
+    ),
     ("无效数据", "Invalid data."),
     ("请先登录", "Sign in first."),
     ("无效设备", "Invalid device."),

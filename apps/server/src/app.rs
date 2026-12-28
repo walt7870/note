@@ -55,7 +55,6 @@ pub const SESSION_TTL_DAYS: i64 = 90;
 pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
 
 pub struct AppState {
-    pub(crate) tickets: crate::personal::Tickets,
     pub(crate) devices: crate::transfer::Devices,
     pub db: DbRef,
     pub config: Arc<Config>,
@@ -1806,7 +1805,6 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         Arc::new(crate::vaultkey::load(&config.vault_key_file, &c)?)
     };
     let st: St = Arc::new(AppState {
-        tickets: Default::default(),
         devices: Default::default(),
         vault,
         db: deps.db,
@@ -1919,6 +1917,10 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/files", get(crate::files::list_files))
         .route("/me/apps", get(crate::personal::directory))
         .route("/files/{id}/work", post(crate::personal::handoff))
+        .route("/work/capabilities", get(crate::personal::capabilities))
+        .route("/work/jobs", get(crate::personal::jobs))
+        .route("/work/jobs/{id}/revoke", post(crate::personal::revoke))
+        .route("/work/jobs/{id}/resume", post(crate::personal::resume))
         .route("/work/claim", post(crate::personal::claim))
         .route("/work/state/{id}", get(crate::personal::state))
         .route("/me/meetings", post(crate::meetings::call))
