@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowRightLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, Check, ChevronRight, ClipboardList, FolderOpen,
+  ArrowRightLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, Monitor, Check, ChevronRight, ClipboardList, FolderOpen,
   Globe, Inbox, KeyRound, LayoutGrid, Link2, NotebookText, PenLine, Pin, RefreshCw, Search, Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -94,6 +94,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
   const local: Entry[] = [
     { id: 'transfer', name: t('transfer.title'), url: '', icon: ArrowRightLeft },
     { id: 'files', name: t('files.title'), url: '#/files', icon: FolderOpen },
+    { id: 'meetings', name: t('meeting.title'), url: '#/meetings', icon: CalendarDays },
     { id: 'spaces', name: t('nav.spaces'), url: '#/spaces', icon: BookOpen },
     { id: 'inbox', name: t('nav.inbox'), url: '#/inbox', icon: Inbox },
     { id: 'recent', name: t('nav.recent'), url: '#/recent', icon: NotebookText },
@@ -108,7 +109,13 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     .map(entry => ({ ...entry, id: 'flow.' + entry.id, icon: entry.id === 'work' ? BriefcaseBusiness : Globe }));
   if (directory?.state === 'ready') {
     if (!external.some(entry => entry.id === 'flow.work' || new URL(entry.url).hostname === 'work.niuwancheng.cn')) {
-      local.push({ id: 'work', name: 'Work', url: 'https://work.niuwancheng.cn/#/work', icon: BriefcaseBusiness });
+      local.push({ id: 'work', name: 'Work', url: 'https://work.niuwancheng.cn/amphion-work/#/work', icon: BriefcaseBusiness });
+    }
+    if (!external.some(entry => entry.url.startsWith('https://www.niuwancheng.cn/dsh/'))) {
+      local.push({ id: 'dsh', name: 'DSH', url: 'https://www.niuwancheng.cn/dsh/', icon: BriefcaseBusiness });
+    }
+    if (!external.some(entry => new URL(entry.url).hostname === 'desk.niuwancheng.cn')) {
+      local.push({ id: 'desk', name: 'NewDesk', url: 'https://desk.niuwancheng.cn/', icon: Monitor });
     }
     external.unshift({ id: 'flow', name: 'Flow', url: 'https://flow.niuwancheng.cn/', icon: LayoutGrid });
   }

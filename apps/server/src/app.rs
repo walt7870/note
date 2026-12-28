@@ -55,6 +55,7 @@ pub const SESSION_TTL_DAYS: i64 = 90;
 pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
 
 pub struct AppState {
+    pub(crate) tickets: crate::personal::Tickets,
     pub(crate) devices: crate::transfer::Devices,
     pub db: DbRef,
     pub config: Arc<Config>,
@@ -318,7 +319,13 @@ async fn cors_mw(State(st): State<St>, req: Request, next: Next) -> Response {
         .map(String::from);
     let ok = origin
         .as_ref()
-        .filter(|o| st.config.cors_origins.iter().any(|a| a == *o))
+        .filter(|o| {
+            st.config.cors_origins.iter().any(|a| a == *o)
+                || (o.as_str() == "https://work.niuwancheng.cn"
+                    && ["/work/claim", "/work/result"]
+                        .iter()
+                        .any(|p| req.uri().path().ends_with(p)))
+        })
         .cloned();
     if req.method() == Method::OPTIONS {
         let mut res = no_content();
@@ -1799,6 +1806,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         Arc::new(crate::vaultkey::load(&config.vault_key_file, &c)?)
     };
     let st: St = Arc::new(AppState {
+        tickets: Default::default(),
         devices: Default::default(),
         vault,
         db: deps.db,
@@ -1911,6 +1919,9 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/files", get(crate::files::list_files))
         .route("/me/apps", get(crate::personal::directory))
         .route("/files/{id}/work", post(crate::personal::handoff))
+        .route("/work/claim", post(crate::personal::claim))
+        .route("/work/state/{id}", get(crate::personal::state))
+        .route("/me/meetings", post(crate::meetings::call))
         .route("/work/result", post(crate::personal::result))
         .route("/files/transfer", post(crate::transfer::transfer))
         .route("/files/usage", get(crate::files::files_usage))

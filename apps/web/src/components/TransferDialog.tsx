@@ -52,11 +52,22 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<Result>();
   const [saving, setSaving] = useState(false);
   const [resume, setResume] = useState(0);
+  const [textMode, setTextMode] = useState(false);
+  const [message, setMessage] = useState('');
+  const [received, setReceived] = useState('');
   const [limit, setLimit] = useState(String(settings.limit));
   const selected = useRef<Peer | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const session = useRef<Transfer | null>(null);
   const file = result?.download;
+  useEffect(() => {
+    let active = true;
+    setReceived('');
+    if (file?.name === 'Note-Text.txt' && file.size <= 512 * 1024) {
+      void file.text().then(text => { if (active) setReceived(text); }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [file]);
   useEffect(() => {
     localStorage.setItem(key, JSON.stringify(settings));
     if (file) return;
@@ -100,6 +111,18 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
             {file ? (
               <>
                 <strong>{file.name} · {fmtBytes(file.size)}</strong>
+                {received && <>
+                  <textarea readOnly className="input" value={received} onFocus={e => e.target.select()} />
+                  <button className="btn" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(received);
+                      setResult({ text: t('transfer.copied'), download: file });
+                    } catch { setResult({ text: t('transfer.copyFail'), download: file, error: true }); }
+                  }}>{t('common.copy')}</button>
+                  {/^https?:\/\/[^\s]+$/i.test(received.trim()) &&
+                    <a className="btn" href={received.trim()} target="_blank" rel="noopener noreferrer">{t('transfer.open')}</a>}
+                  <button className="btn" onClick={() => setResult(undefined)}>{t('common.back')}</button>
+                </>}
                 <button className="btn btn-primary" disabled={saving} onClick={async () => {
                   setSaving(true);
                   try {
@@ -113,13 +136,24 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
             ) : (
               <>
                 <div className="muted">{t('transfer.this')} {settings.label}</div>
+                <label><input type="checkbox" checked={textMode} onChange={e => setTextMode(e.target.checked)} /> {t('transfer.text')}</label>
+                {textMode && <textarea className="input" maxLength={128000} placeholder={t('transfer.paste')}
+                  value={message} onChange={e => setMessage(e.target.value)} />}
                 {!peers?.length && <div role="status">{peers ? t('transfer.empty') : t('transfer.search')}</div>}
                 {peers?.map(peer => (
-                  <button key={peer.id} className="btn transfer-peer" disabled={!valid}
-                    onClick={() => { selected.current = peer; input.current?.click(); }}>
+                  <button key={peer.id} className="btn transfer-peer" disabled={!valid || (textMode && !message.trim())}
+                    onClick={() => {
+                      if (textMode) {
+                        setResult(undefined);
+                        session.current?.send(peer, new File([message], 'Note-Text.txt', { type: 'text/plain' }));
+                      } else {
+                        selected.current = peer;
+                        input.current?.click();
+                      }
+                    }}>
                     {peer.settings.label.includes(t('transfer.phone')) ? <Smartphone size={18} /> : <Laptop size={18} />}
                     <span>{peer.settings.label} · {Math.min(settings.limit, peer.settings.limit)} MB</span>
-                    <Send size={15} /> {t('transfer.pick')}
+                    <Send size={15} /> {t(textMode ? 'transfer.sendText' : 'transfer.pick')}
                   </button>
                 ))}
                 <input type="file" ref={input} hidden onChange={event => {
@@ -131,6 +165,14 @@ export function TransferDialog({ onClose }: { onClose: () => void }) {
                   }
                 }} />
                 <div className="transfer-settings">
+                  <label>{t('transfer.device')}
+                    <input className="input" type="text" defaultValue={settings.label} maxLength={32}
+                      onBlur={event => {
+                        const label = event.currentTarget.value.trim() || settings.label;
+                        event.currentTarget.value = label;
+                        if (label !== settings.label) setSettings(prev => ({ ...prev, label }));
+                      }} />
+                  </label>
                   <label>{t('transfer.limit')}
                     <input className="input" type="number" min="1" max="1024" value={limit}
                       onChange={event => setLimit(event.target.value)}

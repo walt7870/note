@@ -16,6 +16,7 @@ const FILES: &[&str] = &[
     "errors.rs",
     "files.rs",
     "netguard.rs",
+    "meetings.rs",
     "personal.rs",
     "requirements.rs",
     "sharing.rs",

@@ -12,6 +12,7 @@ import { href, navigate, useRoute, type Route } from './lib/router';
 import { startPath } from './lib/startPage';
 import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
 import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
+import { MeetingsPage } from './pages/MeetingsPage';
 import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
@@ -150,6 +151,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
 
   let page: React.ReactNode = null;
   switch (section) {
+    case 'meetings':
+      page = <MeetingsPage />;
+      break;
     case 'home':
     case 'apps':
       page = <HomePage key={section} apps={section === 'apps'} />;
@@ -478,7 +482,7 @@ function BottomNav({ section }: { section: string }) {
           {pending > 0 && <span className="badge badge-warn" aria-hidden>{pending}</span>}
         </span>
       </a>
-      {side({ key: ['apps'], label: t('home.apps'), icon: <LayoutGrid size={22} aria-hidden />, to: '/apps' })}
+      {side({ key: ['apps', 'meetings'], label: t('home.apps'), icon: <LayoutGrid size={22} aria-hidden />, to: '/apps' })}
       {side({ key: ['settings', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' })}
     </nav>
   );

@@ -725,6 +725,16 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .work-form { display: grid; gap: 14px; padding: 6px 0 16px; overflow-wrap: anywhere; }
 .work-form .input { width: 100%; margin-top: 6px; }
 .work-form textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
+.meeting-body { line-height: 1.7; min-width: 0; overflow-x: auto; }
+.meeting-body :is(h1,h2,h3) { font-size: var(--fs-l); margin: 12px 0 4px; }
+.meeting-body img { max-width: 100%; }
+.meeting-body ul { padding-inline-start: 1.2em; }
+.meeting-body li:has(input[type=checkbox]) { list-style: none; margin-inline-start: -1.2em; }
+.work-form > .text-link { justify-self: start; }
+.meeting-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.meeting-row .input { margin: 0; min-width: 0; }
+.meeting-code { letter-spacing: .18em; font-size: 24px; text-align: center; user-select: all; }
+.work-form .hub-note { text-align: left; }
 .work-form summary { cursor: pointer; color: var(--accent-ink); }
 @media (max-width: 680px) {
   .hub-grid { gap: 6px; }
@@ -735,6 +745,8 @@ span.storage-warn.storage-danger { color: var(--danger); }
 }
 .transfer { display: grid; gap: 14px; padding: 4px 0 14px; overflow-wrap: anywhere; }
 .transfer progress { width: 100%; accent-color: var(--accent); }
+.transfer textarea.input { min-height: 86px; width: 100%; padding: 10px; }
+.transfer-settings input[type=text] { max-width: 64%; margin-left: auto; }
 .transfer-peer.btn { justify-content: flex-start; min-height: 46px; }
 .transfer-peer span { flex: 1; text-align: left; }
 .transfer-settings { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 10px; }

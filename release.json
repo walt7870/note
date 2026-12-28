@@ -1,14 +1,14 @@
 {
-  "version": "0.7.0",
-  "android_version_code": 9,
+  "version": "0.8.0",
+  "android_version_code": 10,
   "notes": [
-    "新增首页和应用页，可固定常用入口，快速查找最近的笔记",
-    "应用页按个人 Flow 统一账号展示已开通的应用",
-    "文件可生成限时 Work 任务，支持将结果回传或手动保存到指定知识库或待整理"
+    "笔记、文件可交给个人 Work 或 DSH，在选定会话中确认发送，结果可回存到指定知识库",
+    "支持只读连接会声纪要，预览并归档摘要、笔记和待办",
+    "快传支持文字、链接和设备命名，新增个人账号、Flow 授权与远程桌面入口"
   ],
   "notes_en": [
-    "Pin shortcuts and find recent notes in the new Home and Apps tabs",
-    "View apps available to your linked personal Flow account",
-    "Create time-limited Work tasks from files and save results to a space or inbox, by callback or manually"
+    "Hand off notes or files to a personal Work or DSH chat and save results to a space",
+    "Connect Memo AI with read access and archive summaries, notes and action items",
+    "Transfer text and links, name devices and open personal account, Flow and remote desktop shortcuts"
   ]
 }

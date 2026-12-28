@@ -142,6 +142,10 @@ struct Job {
     user: String,
     session: String,
     file: String,
+    #[serde(default)]
+    note: bool,
+    #[serde(default)]
+    dsh: bool,
     space: Option<String>,
     id: String,
 }
@@ -153,25 +157,44 @@ pub async fn handoff(
     body: Body,
 ) -> ApiResult<Response> {
     let auth = session(&st, &headers).await?;
-    let space = opt_str(&read_json(body).await?, "space_id", 100)?;
+    let input = read_json(body).await?;
+    let space = opt_str(&input, "space_id", 100)?;
+    let note = input.get("note").and_then(Value::as_bool).unwrap_or(false);
+    let task = opt_str(&input, "task", 4000)?;
+    let dsh = input.get("target").and_then(Value::as_str) == Some("dsh");
     let job = Job {
         user: auth.user.id,
         session: auth.token.id,
         file: id,
+        note,
+        dsh,
         space,
         id: crate::ulid::ulid(),
     };
     let store = st.store.clone();
-    let job = st
+    let (job, name, content) = st
         .db
         .run(move |c| {
-            get_file(c, &job.user, &job.file)?
-                .filter(|f| f.kind == "file" && f.status == "ready")
-                .ok_or_else(|| not_found("文件不存在"))?;
+            let (name, content) = if note {
+                let row = store.must_get_note(c, &job.user, &job.file)?;
+                let body = row["body_md"].as_str().unwrap_or("");
+                if row["status"] == "trash" || body.trim().is_empty() || body.len() > 128 * 1024 {
+                    return Err(bad_request("无效数据"));
+                }
+                (
+                    row["title"].as_str().unwrap_or("").to_owned(),
+                    Some(body.to_owned()),
+                )
+            } else {
+                let file = get_file(c, &job.user, &job.file)?
+                    .filter(|f| f.kind == "file" && f.status == "ready")
+                    .ok_or_else(|| not_found("文件不存在"))?;
+                (file.name, None)
+            };
             if let Some(space) = &job.space {
                 store.get_space(c, &job.user, space)?;
             }
-            Ok(job)
+            Ok((job, name, content))
         })
         .await?;
     let exp = now_ms() / 1000 + 1800;
@@ -180,12 +203,16 @@ pub async fn handoff(
         crate::attachments::sign_until(secret, &job.user, &crate::files::sig_id(&job.file), exp);
     let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&job).map_err(ApiError::internal)?);
     let sig = crate::attachments::sign_until(secret, "work-result", &payload, exp);
-    Ok(private(json!({
-        "job":job.id,
-        "expires":exp,
-        "download":format!("{}/files/{}/download?exp={exp}&sig={file_sig}",st.api_prefix,job.file),
-        "receipt":format!("{payload}.{exp}.{sig}")
-    })))
+    let mut response = json!({
+        "job":job.id, "name":name, "expires":exp,
+        "download":if note {None}else{Some(format!("{}/files/{}/download?exp={exp}&sig={file_sig}",st.api_prefix,job.file))},
+        "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":task,
+    });
+    if task.is_some() {
+        let code = st.tickets.issue(&st, &job, response.clone(), exp)?;
+        response["code"] = json!(code);
+    }
+    Ok(private(response))
 }
 
 pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
@@ -226,12 +253,22 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
                 if !crate::auth::live_session(c, &job.user, &job.session)? {
                     return Err(denied());
                 }
-                let f = get_file(c, &job.user, &job.file)?
-                    .filter(|f| f.status == "ready")
-                    .ok_or_else(denied)?;
+                let agent = if job.dsh { "DSH" } else { "Work" };
+                let name = if job.note {
+                    let row = store.must_get_note(c, &job.user, &job.file)?;
+                    if row["status"] == "trash" {
+                        return Err(denied());
+                    }
+                    row["title"].as_str().unwrap_or("").to_owned()
+                } else {
+                    get_file(c, &job.user, &job.file)?
+                        .filter(|f| f.status == "ready")
+                        .ok_or_else(denied)?
+                        .name
+                };
                 let input = CreateNoteInput {
                     kind: if job.space.is_some() { "doc" } else { "memo" }.into(),
-                    title: Some(format!("Work · {}", f.name)),
+                    title: Some(format!("{agent} · {name}")),
                     body_md: Some(text),
                     status: Some(
                         if job.space.is_some() {
@@ -245,10 +282,14 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
                     client_id: Some(format!("work-{}", job.id)),
                     source: Some(SourceInput {
                         app: "agent".into(),
-                        device: Some("Work".into()),
+                        device: Some(agent.into()),
+                        raw_payload: Some(
+                            json!({"kind":if job.note {"note"} else {"file"},"id":job.file})
+                                .to_string(),
+                        ),
                         ..Default::default()
                     }),
-                    tags: Some(vec!["Work".into()]),
+                    tags: Some(vec![agent.into()]),
                     ..Default::default()
                 };
                 store.create_note_in(c, &job.user, &input)?;
@@ -257,4 +298,92 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
         })
         .await?;
     Ok(private(json!({"saved":true})))
+}
+
+// Only an opaque one-use handle crosses the browser address bar. Keep the
+// pending text out of URLs, cookies, logs and persistent browser storage.
+#[derive(Default)]
+pub(crate) struct Tickets(std::sync::Mutex<std::collections::HashMap<String, Ticket>>);
+struct Ticket {
+    user: String,
+    session: String,
+    data: Value,
+    expires: i64,
+    dsh: bool,
+}
+
+impl Tickets {
+    fn issue(&self, st: &St, job: &Job, data: Value, expires: i64) -> ApiResult<String> {
+        let mut bytes = [0u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_| unavailable())?;
+        let code = URL_SAFE_NO_PAD.encode(bytes);
+        let mut tickets = self.0.lock().unwrap();
+        tickets.retain(|_, t| t.expires > now_ms() / 1000);
+        if tickets.len() >= 256 || tickets.values().filter(|t| t.user == job.user).count() >= 16 {
+            return Err(ApiError::new(429, "rate_limited", "请求过于频繁"));
+        }
+        tickets.insert(
+            code.clone(),
+            Ticket {
+                user: job.user.clone(),
+                session: job.session.clone(),
+                data,
+                expires,
+                dsh: job.dsh,
+            },
+        );
+        let weak = std::sync::Arc::downgrade(st);
+        let key = code.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(1800)).await;
+            if let Some(st) = weak.upgrade() {
+                st.tickets.0.lock().unwrap().remove(&key);
+            }
+        });
+        Ok(code)
+    }
+}
+
+pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
+    let raw = axum::body::to_bytes(body, 64).await.map_err(|_| denied())?;
+    let key = std::str::from_utf8(&raw).map_err(|_| denied())?;
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(denied)?;
+    let ticket = {
+        let mut tickets = st.tickets.0.lock().unwrap();
+        let ticket = tickets.get(key).ok_or_else(denied)?;
+        let expected = if ticket.dsh {
+            "https://www.niuwancheng.cn"
+        } else {
+            "https://work.niuwancheng.cn"
+        };
+        if origin != expected || ticket.expires <= now_ms() / 1000 {
+            return Err(denied());
+        }
+        tickets.remove(key).unwrap()
+    };
+    let ok = st
+        .db
+        .run(move |c| crate::auth::live_session(c, &ticket.user, &ticket.session))
+        .await?;
+    if !ok {
+        return Err(denied());
+    }
+    Ok(private(ticket.data))
+}
+
+pub async fn state(
+    State(st): State<St>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let auth = session(&st, &headers).await?;
+    let store = st.store.clone();
+    let note = st
+        .db
+        .run(move |c| store.find_by_client_id(c, &auth.user.id, &format!("work-{id}")))
+        .await?;
+    Ok(private(json!({"note":note.map(|n|n["id"].clone())})))
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import { APP_LABELS, type Note, type Source } from '../api/types';
+import { navigate } from '../lib/router';
 import { findLink } from '../lib/links';
 import { t } from '../i18n';
 
@@ -14,6 +15,14 @@ const ENRICH_TEXT: Record<Source['enrich_status'], string> = {
 
 /** 小红书清单导入的旧条目，来源原文是一行 `- 标题 <!--编号-->`。 */
 const LEGACY_LINE = /^-\s+.*?\s*<!--\s*(\d+)\s*-->\s*$/;
+
+function handoffSource(source: Source) {
+  if (source.app !== 'agent' || !['Work', 'DSH'].includes(source.device || '') || !source.raw_payload) return;
+  try {
+    const data = JSON.parse(source.raw_payload);
+    if (['note', 'file'].includes(data.kind) && typeof data.id === 'string') return data;
+  } catch { /* Older agents used plain text. */ }
+}
 
 function sourceError(e: unknown): string {
   if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return t('source.err.unsupported');
@@ -39,6 +48,7 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const origin = handoffSource(s);
   const link = s.url || s.original_url;
   const meta = s.meta ?? {};
   const [imgOk, setImgOk] = useState(true);
@@ -140,6 +150,23 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
       <p className="hint">{t('source.editHint')}</p>
     </form>
   );
+
+  if (origin && !link) {
+    return <section className="source-card" aria-label={t('source.label')}>
+      <span className="chip">{s.device}</span>
+      {origin.kind === 'note' ?
+        <a className="text-link" href={'#/recent/' + encodeURIComponent(origin.id)}>{t('work.sourceNote')}</a> :
+        <button className="text-link" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            const file = await api.getFile(origin.id);
+            navigate('/files?q=' + encodeURIComponent(file.name));
+          } catch (e) { setError(errorMessage(e)); }
+          finally { setBusy(false); }
+        }}>{t('work.sourceFile')}</button>}
+      {error && <span className="field-error">{error}</span>}
+    </section>;
+  }
 
   return (
     <section className="source-card" aria-label={t('source.label')}>

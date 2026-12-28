@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor as TEditor } from '@tiptap/react';
 import {
-  AlertCircle, Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, CloudOff, FolderInput, Lightbulb, PenLine, RefreshCw, Share2, Trash2, X,
+  AlertCircle, BriefcaseBusiness, Archive, ArchiveRestore, ArrowLeft, Check, ChevronRight, CloudOff, FolderInput, Lightbulb, PenLine, RefreshCw, Share2, Trash2, X,
 } from 'lucide-react';
 import { api, ApiError, errorMessage, NetworkError, resolveAssetUrl } from '../api/client';
 import { fmtNumber, t } from '../i18n';
@@ -16,6 +16,7 @@ import { href, navigate } from '../lib/router';
 import { Editor, type Outline } from './Editor';
 import { Dialog } from './Dialog';
 import { Menu } from './Menu';
+import { WorkDialog } from './WorkDialog';
 import { ShareDialog } from './ShareDialog';
 import { MoveDialog } from './MoveDialog';
 import { SourceCard } from './SourceCard';
@@ -149,6 +150,7 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [workOpen, setWorkOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [classify, setClassify] = useState<
     { state: 'loading' } | { state: 'none' } | { state: 'error'; msg: string } | { state: 'ok'; items: ClassifySuggestion[] } | null
@@ -610,6 +612,14 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
               items={[
                 { label: t('note.action.suggest'), icon: <Lightbulb size={16} />, run: () => void runClassify() },
                 {
+                  label: t('work.title'),
+                  icon: <BriefcaseBusiness size={16} />,
+                  run: async () => {
+                    await saveNow();
+                    if (!blocked.current && !buildPatch()) setWorkOpen(true);
+                  },
+                },
+                {
                   label: t('note.action.share'),
                   icon: <Share2 size={16} />,
                   run: async () => {
@@ -933,6 +943,7 @@ function LoadedNote({ initial, onBack, backLabel, trail }: Props & { initial: No
           </>
         )}
       </Dialog>
+      {workOpen && <WorkDialog note file={{ id: note.id, name: title || t('note.untitled') }} close={() => setWorkOpen(false)} />}
       {shareOpen && <ShareDialog open type="note" id={note.id} title={note.title} onClose={() => setShareOpen(false)} />}
     </article>
   );

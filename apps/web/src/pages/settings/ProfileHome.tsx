@@ -19,7 +19,7 @@ import { SectionHead } from './parts';
 
 function LinkRow({ to, icon: Icon, children, detail }: { to: string; icon: LucideIcon; children: ReactNode; detail?: string }) {
   return (
-    <a className="profile-row" href={to}>
+    <a className="profile-row" href={to} target={to.startsWith('https:') ? '_blank' : undefined} rel="noopener noreferrer">
       <Icon size={18} aria-hidden />
       <span>{children}</span>
       {detail && <small>{detail}</small>}
@@ -96,6 +96,8 @@ export function ProfileHome() {
             <h2>{t('settings.title')}</h2>
             <div className="profile-group">
               <LinkRow to="#/settings/account" icon={UserRound}>{t('profile.security')}</LinkRow>
+              <LinkRow to="https://sso.niuwancheng.cn/account" icon={UserRound}>{t('profile.unified')}</LinkRow>
+              <LinkRow to="https://flow.niuwancheng.cn/" icon={KeyRound}>{t('profile.flow')}</LinkRow>
               <LinkRow to="#/settings/appearance" icon={Palette} detail={t(`settings.mode.${mode}`)}>{t('profile.appearance')}</LinkRow>
               <StartPicker />
               <LinkRow to="#/settings/clients" icon={Smartphone}>{t('profile.clients')}</LinkRow>
