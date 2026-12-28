@@ -784,6 +784,27 @@ span.storage-warn.storage-danger { color: var(--danger); }
   .hub-pin.icon-btn { width: 44px; height: 44px; }
 }
 .transfer { display: grid; gap: 14px; padding: 4px 0 14px; overflow-wrap: anywhere; }
+.transfer > *, .transfer-progress { min-width: 0; }
+.transfer-tabs, .transfer-pick, .transfer-discover, .transfer-metrics, .transfer-actions { display: flex; align-items: center; gap: 10px; }
+.transfer-tabs [aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
+.transfer-pick { border: 1px dashed var(--line-strong); border-radius: var(--r-l); background: var(--surface-2); padding: 0 12px; }
+.transfer-pick > button:first-child { display: flex; flex: 1; min-width: 0; gap: 12px; align-items: center; justify-content: center; padding: 20px 0; border: none; background: transparent; font: inherit; cursor: pointer; color: var(--accent-ink); }
+.transfer-pick span, .transfer-peer span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.transfer-pick small, .transfer-peer small { display: block; color: var(--text-3); font-weight: 400; margin-top: 4px; }
+.transfer-discover { gap: 18px; justify-content: center; flex-wrap: wrap; padding: 10px 0; }
+.transfer-discover > div { flex: 1 1 140px; max-width: 340px; }
+.transfer-discover span { color: var(--accent-ink); font-size: var(--fs-s); }
+.transfer-discover .hint { margin: 6px 0; }
+.transfer-devices, .transfer-progress { display: grid; gap: 12px; }
+.transfer-devices .transfer-peer { height: auto; padding: 12px 16px; }
+.transfer-progress { font-variant-numeric: tabular-nums; }
+.transfer-progress > button { justify-self: end; }
+.transfer-actions { justify-content: end; }
+.transfer-actions .btn { min-width: 96px; }
+.transfer-metrics { justify-content: space-between; flex-wrap: wrap; }
+.transfer-metrics b { color: var(--accent-ink); font-size: var(--fs-l); }
+.transfer-metrics.num { font-size: var(--fs-s); color: var(--text-2); }
+.transfer-options summary { cursor: pointer; font-size: var(--fs-s); color: var(--text-2); padding: 8px 0; }
 .transfer progress { width: 100%; accent-color: var(--accent); }
 .transfer textarea.input { min-height: 86px; width: 100%; padding: 10px; }
 .transfer-settings input[type=text] { max-width: 64%; margin-left: auto; }

@@ -33,10 +33,18 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
   const { config } = useAuthConfig(cfgBase);
   const cooldown = useCooldown(60);
 
+  // 从另一台设备扫码进入时，把快传路径交给现有的登录回跳校验。
+  let ssoUrl = config?.sso_url;
+  if (ssoUrl && location.hash === '#/devices') {
+    const login = new URL(ssoUrl, location.href);
+    login.searchParams.set('next', new URL('./', location.href).pathname + '#/devices');
+    ssoUrl = login.href;
+  }
+
   // 开了统一登录：首次打开且没有会话时直接走统一登录，不再停在这一页等人点。
   // 主动退出过、用的是自定义服务器、或 30 秒内已自动跳过一次（统一登录不通或账号未关联）时停在本页，邮箱登录照常可用。
   useEffect(() => {
-    const url = config?.sso_url;
+    const url = ssoUrl;
     // 手机端由用户主动打开独立登录窗口。
     if (!url || inShell() || sessionStorage.getItem('note.sso.manual') === '1') return;
     if (getBaseUrl() !== defaultBaseUrl().replace(/\/+$/, '')) return;
@@ -44,7 +52,7 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
     if (Date.now() - last < 30000) return;
     sessionStorage.setItem('note.sso.auto', String(Date.now()));
     window.location.replace(url);
-  }, [config?.sso_url]);
+  }, [ssoUrl]);
 
   useEffect(() => {
     if (isMobile()) return;
@@ -249,7 +257,7 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
           }}>{t('transfer.login')}</button>
         )}
         {config?.sso_url && !inShell() && (
-          <a className="btn btn-block sso-login" href={config.sso_url}>
+          <a className="btn btn-block sso-login" href={ssoUrl}>
             {config.sso_url === personalSso ? t('transfer.login') : t('auth.login.sso')}
           </a>
         )}

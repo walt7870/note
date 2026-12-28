@@ -3,12 +3,12 @@ import { t } from '../i18n';
 import { getToken } from './settings';
 
 export interface Settings { label: string; strict: boolean; limit: number }
-export interface Peer { id: string; settings: Settings }
+export interface Peer { id: string; busy?: boolean; settings: Settings & { pipelined?: boolean; no_rtc?: boolean } }
 type Message =
   | { kind: 'offer'; name: string; size: number }
   | { kind: 'sdp'; sdp: string }
-  | { kind: 'chunk'; data: string }
-  | { kind: 'accept' | 'ack' | 'end' | 'received' | 'cancel' };
+  | { kind: 'chunk'; data: string; offset?: number }
+  | { kind: 'seen' | 'accept' | 'ack' | 'end' | 'received' | 'cancel' };
 interface Envelope { from: string; job: string; message: Message }
 interface Batch { peers: Peer[]; messages: Envelope[] }
 export interface Progress {
@@ -17,10 +17,16 @@ export interface Progress {
   size: number;
   bytes: number;
   sending: boolean;
-  phase: 'waiting' | 'connecting' | 'direct' | 'relay';
+  textMode?: boolean;
+  started: number;
+  updated: number;
+  confirming?: boolean;
+  phase: 'inviting' | 'waiting' | 'connecting' | 'direct' | 'relay';
 }
 interface Job extends Progress {
   id: string;
+  cursor: number;
+  pending: Map<number, ArrayBuffer>;
   file?: File;
   pc?: RTCPeerConnection;
   parts: BlobPart[];
@@ -30,6 +36,9 @@ interface Job extends Progress {
 }
 export interface Result { text: string; download?: File; error?: boolean }
 const MiB = 1024 * 1024;
+const CHUNK = 384 * 1024;
+const WINDOW = 4;
+const jobState = () => ({ started: Date.now(), updated: Date.now(), cursor: 0, pending: new Map<number, ArrayBuffer>() });
 
 // 普通内网 HTTP 页面也能使用 getRandomValues。
 export function randomId() {
@@ -51,6 +60,8 @@ export class Transfer {
   private controller = new AbortController();
   private current?: Job;
   private devices: Peer[] = [];
+  private pipelined = false;
+  private holding = false;
 
   constructor(
     private settings: Settings,
@@ -71,7 +82,10 @@ export class Transfer {
   async start() {
     while (!this.controller.signal.aborted) {
       try {
-        await this.post('join', { settings: this.settings });
+        const joined = await this.post<{pipelined?: boolean}>('join', {
+          settings: { ...this.settings, pipelined: true, no_rtc: typeof RTCPeerConnection === 'undefined' },
+        });
+        this.pipelined = !!joined.pipelined;
         while (!this.controller.signal.aborted) {
           const batch = await this.post<Batch>('poll');
           if (this.controller.signal.aborted) return;
@@ -89,6 +103,14 @@ export class Transfer {
         await new Promise(resolve => setTimeout(resolve, 2500));
       }
     }
+  }
+
+  ready() {
+    if (!this.holding) return;
+    this.holding = false;
+    if (this.pipelined) void this.post('ready').catch(() => {
+      if (!this.controller.signal.aborted) void this.post('leave').catch(() => {});
+    });
   }
 
   close() {
@@ -121,12 +143,19 @@ export class Transfer {
   private update(job: Job) {
     if (this.current !== job) return;
     clearTimeout(job.timer);
-    job.timer = window.setTimeout(() => this.fail(), 90000);
+    job.updated = Date.now();
+    const inviting = job.phase === 'inviting';
+    job.timer = window.setTimeout(() => {
+      if (this.current === job) this.fail(t(inviting ? 'transfer.unreachable' : 'transfer.timedOut'));
+    }, inviting ? 10000 : 90000);
     const { peer, name, size, bytes, sending, phase } = job;
-    this.progress({ peer, name, size, bytes, sending, phase });
+    this.progress({
+      peer, name, size, bytes, sending, phase,
+      textMode: job.textMode, started: job.started, updated: job.updated, confirming: job.confirming,
+    });
   }
 
-  send(peer: Peer, file: File) {
+  send(peer: Peer, file: File, textMode = false) {
     if (this.current) return;
     const limit = Math.min(this.settings.limit, peer.settings.limit);
     if (file.size > limit * MiB) {
@@ -134,8 +163,8 @@ export class Transfer {
       return;
     }
     const job: Job = {
-      id: randomId(), peer, name: file.name, size: file.size, bytes: 0,
-      sending: true, phase: 'waiting', file, parts: [], buffers: [],
+      ...jobState(), id: randomId(), peer, name: file.name, size: file.size, bytes: 0,
+      sending: true, textMode, phase: this.pipelined && peer.settings.pipelined ? 'inviting' : 'waiting', file, parts: [], buffers: [],
     };
     this.current = job;
     this.update(job);
@@ -154,15 +183,18 @@ export class Transfer {
   private async handle({ from, job: id, message }: Envelope) {
     const peer = this.devices.find(p => p.id === from);
     if (message.kind === 'offer' && peer) {
-      if (this.current || message.size > this.settings.limit * MiB) {
+      if (this.holding || this.current || message.size > this.settings.limit * MiB) {
         await this.post('send', { to: from, job: id, message: { kind: 'cancel' } }).catch(() => {});
         return;
       }
       this.current = {
-        id, peer, name: message.name.replace(/[\\/\u0000-\u001f]/g, '_'), size: message.size,
+        ...jobState(), id, peer, name: message.name.replace(/[\\/\u0000-\u001f]/g, '_'), size: message.size,
         bytes: 0, sending: false, phase: 'waiting', parts: [], buffers: [],
       };
       this.update(this.current);
+      if (this.pipelined && peer.settings.pipelined) {
+        void this.postTo(this.current, { kind: 'seen' }).catch(() => {});
+      }
       return;
     }
     const job = this.current;
@@ -172,11 +204,17 @@ export class Transfer {
       this.result({ text: t('transfer.cancelled'), error: true });
       return;
     }
-    if (job.phase === 'waiting') {
+    if (job.phase === 'inviting' && message.kind === 'seen') {
+      job.phase = 'waiting';
+      this.update(job);
+      return;
+    }
+    if (job.phase === 'waiting' || job.phase === 'inviting') {
       if (!job.sending || message.kind !== 'accept') return;
       job.phase = 'connecting';
       this.update(job);
-      job.fallback = window.setTimeout(() => this.fallback(job), 6500);
+      if (job.peer.settings.no_rtc || typeof RTCPeerConnection === 'undefined') return this.fallback(job);
+      job.fallback = window.setTimeout(() => this.fallback(job), this.strict(job) ? 6500 : 3600);
       void this.connect(job).catch(() => this.fallback(job));
       return;
     }
@@ -187,19 +225,36 @@ export class Transfer {
         void this.connect(job, message.sdp).catch(() => job.pc?.close());
       }
     } else if (job.sending) {
-      if (message.kind === 'ack' && job.phase === 'relay') await this.relay(job);
-      if (message.kind === 'received' && job.bytes === job.size) {
+      if (message.kind === 'ack' && job.phase === 'relay' && !job.confirming && job.bytes < job.cursor) {
+        job.bytes = Math.min(job.bytes + CHUNK, job.size);
+        this.update(job);
+        this.relay(job);
+      }
+      if (message.kind === 'received' && job.cursor === job.size && job.confirming) {
         this.reset();
         this.result({ text: t('transfer.sent') });
       }
     } else if (message.kind === 'chunk' || message.kind === 'end') {
       if (this.strict(job) || job.phase === 'direct') return this.fail();
+      if (job.phase !== 'relay') job.started = Date.now();
       job.phase = 'relay';
       job.pc?.close();
       if (message.kind !== 'chunk') return this.finish(job);
-      const buffer = Uint8Array.from(atob(message.data), c => c.charCodeAt(0)).buffer;
-      this.append(job, buffer);
-      if (job === this.current) await this.postTo(job, { kind: 'ack' });
+      const offset = message.offset ?? job.bytes;
+      if (!Number.isSafeInteger(offset) || offset < job.bytes || offset >= job.bytes + WINDOW * CHUNK ||
+          offset % CHUNK !== 0 || job.pending.has(offset)) return this.fail();
+      const binary = atob(message.data);
+      if (binary.length !== Math.min(CHUNK, job.size - offset)) return this.fail();
+      const buffer = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) buffer[i] = binary.charCodeAt(i);
+      job.pending.set(offset, buffer.buffer);
+      // 仅确认已按序拼接的分块，乱序抵达时先等待缺失块。
+      while (job === this.current && job.pending.has(job.bytes)) {
+        const next = job.pending.get(job.bytes)!;
+        job.pending.delete(job.bytes);
+        this.append(job, next);
+        void this.postTo(job, { kind: 'ack' }).catch(() => { if (this.current === job) this.fail(); });
+      }
     }
   }
 
@@ -215,6 +270,17 @@ export class Transfer {
         if (job !== this.current || job.phase !== 'connecting') return;
         clearTimeout(job.fallback);
         job.phase = 'direct';
+        job.started = Date.now();
+        this.update(job);
+        channel.onmessage = ({ data }) => {
+          if (this.current !== job || typeof data !== 'string') return;
+          const bytes = Number(data);
+          if (Number.isSafeInteger(bytes) && bytes > job.bytes && bytes <= job.cursor) {
+            job.bytes = bytes;
+            this.update(job);
+          }
+        };
+        channel.onclose = () => { if (this.current === job && !job.confirming) this.fail(); };
         void this.stream(job, channel).catch(() => { if (job === this.current) this.fail(); });
       };
       await pc.setLocalDescription(await pc.createOffer());
@@ -223,9 +289,15 @@ export class Transfer {
         channel.binaryType = 'arraybuffer';
         channel.onmessage = ({ data }) => {
           if (this.current !== job || job.phase === 'relay') return;
+          if (job.phase !== 'direct') job.started = Date.now();
           job.phase = 'direct';
           if (data === 'end') void this.finish(job);
-          else if (data instanceof ArrayBuffer) this.append(job, data);
+          else if (data instanceof ArrayBuffer) {
+            this.append(job, data);
+            if (job === this.current && (job.bytes % (256 * 1024) === 0 || job.bytes === job.size)) {
+              if (channel.readyState === 'open') channel.send(String(job.bytes));
+            }
+          }
           else this.fail();
         };
       };
@@ -250,39 +322,69 @@ export class Transfer {
 
   private async stream(job: Job, channel: RTCDataChannel) {
     const file = job.file!;
-    while (job.bytes < file.size) {
-      while (channel.bufferedAmount > 2 * MiB && job === this.current && channel.readyState === 'open') {
-        await new Promise(resolve => setTimeout(resolve, 10));
+    // 一次读 1 MiB；按 32 KiB 消息发送，等待通道本身的低水位事件。
+    channel.bufferedAmountLowThreshold = MiB;
+    while (job.cursor < file.size) {
+      const block = await file.slice(job.cursor, job.cursor + MiB).arrayBuffer();
+      if (!block.byteLength) throw new Error('Empty file slice');
+      for (let pos = 0; pos < block.byteLength; pos += 32768) {
+        if (this.current !== job) return;
+        if (channel.bufferedAmount > 2 * MiB && channel.readyState === 'open') {
+          await new Promise<void>(resolve => {
+            const resume = () => {
+              channel.removeEventListener('bufferedamountlow', resume);
+              channel.removeEventListener('close', resume);
+              resolve();
+            };
+            channel.addEventListener('bufferedamountlow', resume);
+            channel.addEventListener('close', resume);
+          });
+        }
+        if (this.current !== job) return;
+        const part = new Uint8Array(block, pos, Math.min(32768, block.byteLength - pos));
+        channel.send(part);
+        job.cursor += part.byteLength;
       }
-      if (job !== this.current) return;
-      const part = await file.slice(job.bytes, job.bytes + 32768).arrayBuffer();
-      if (job !== this.current) return;
-      if (!part.byteLength) throw new Error('Empty file slice');
-      channel.send(part);
-      job.bytes += part.byteLength;
-      this.update(job);
+      if (!job.peer.settings.pipelined) {
+        job.bytes = Math.max(0, job.cursor - channel.bufferedAmount);
+        this.update(job);
+      }
     }
     channel.send('end');
+    job.confirming = true;
+    this.update(job);
   }
 
   private fallback(job: Job) {
     if (this.current !== job || job.phase !== 'connecting') return;
     if (this.strict(job)) return this.fail(t('transfer.noLan'));
     job.phase = 'relay';
+    job.started = Date.now();
+    this.update(job);
     job.pc?.close();
-    void this.relay(job).catch(() => { if (job === this.current) this.fail(); });
+    this.relay(job);
   }
 
-  // 中转每次只允许一个分块在途，收到对端确认后再读下一块。
-  private async relay(job: Job) {
-    if (job.bytes === job.size) return this.postTo(job, { kind: 'end' });
-    const part = job.file!.slice(job.bytes, job.bytes + 384 * 1024);
-    if (!part.size) throw new Error('Empty file slice');
-    const data = await base64(part);
-    if (job !== this.current) return;
-    job.bytes += part.size;
-    this.update(job);
-    await this.postTo(job, { kind: 'chunk', data });
+  // 双方与服务端都支持偏移量时才并行，旧版逐块确认。
+  private relay(job: Job) {
+    const parallel = this.pipelined && job.peer.settings.pipelined;
+    const failed = () => { if (this.current === job) this.fail(); };
+    if (job.bytes === job.size) {
+      job.confirming = true;
+      this.update(job);
+      void this.postTo(job, { kind: 'end' }).catch(failed);
+      return;
+    }
+    const limit = Math.min(job.size, job.bytes + (parallel ? WINDOW : 1) * CHUNK);
+    while (job.cursor < limit) {
+      const offset = job.cursor;
+      const part = job.file!.slice(offset, offset + CHUNK);
+      if (!part.size) return failed();
+      job.cursor += part.size;
+      void base64(part).then(data => {
+        if (this.current === job) return this.postTo(job, { kind: 'chunk', data, offset: parallel ? offset : undefined });
+      }).catch(failed);
+    }
   }
 
   private append(job: Job, part: ArrayBuffer) {
@@ -293,15 +395,23 @@ export class Transfer {
       job.parts.push(new Blob(job.buffers));
       job.buffers = [];
     }
-    this.update(job);
+    if (job.phase !== 'direct' || job.bytes === part.byteLength || job.bytes === job.size || Date.now() - job.updated >= 80) {
+      this.update(job);
+    }
   }
 
   private async finish(job: Job) {
+    if (job.confirming) return;
     if (job.bytes !== job.size) return this.fail();
     const download = new File([...job.parts, ...job.buffers], job.name, { type: 'application/octet-stream' });
-    clearTimeout(job.timer);
+    job.confirming = true;
+    this.update(job);
     await this.postTo(job, { kind: 'received' }).catch(() => {});
-    if (this.current !== job) return;
+    if (this.current !== job) {
+      if (this.pipelined) void this.post('ready').catch(() => {});
+      return;
+    }
+    this.holding = true;
     this.reset();
     this.result({ text: job.phase === 'direct' ? t('transfer.gotLan') : t('transfer.gotRelay'), download });
   }

@@ -25,6 +25,10 @@ struct Settings {
     label: String,
     limit: u64,
     strict: bool,
+    #[serde(default)]
+    pipelined: bool,
+    #[serde(default)]
+    no_rtc: bool,
 }
 
 struct Device {
@@ -35,6 +39,7 @@ struct Device {
     wake: Arc<Notify>,
     messages: Vec<Value>,
     queued: usize,
+    holding: bool,
     // 接收端同意后才允许中转，额度按实际剩余字节数计算。
     incoming: Option<Incoming>,
 }
@@ -62,6 +67,7 @@ enum Action {
     },
     Leave,
     Poll,
+    Ready,
     Send {
         to: String,
         job: String,
@@ -72,10 +78,20 @@ enum Action {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Message {
-    Offer { name: String, size: u64 },
+    Offer {
+        name: String,
+        size: u64,
+    },
+    Seen,
     Accept,
-    Sdp { sdp: String },
-    Chunk { data: String },
+    Sdp {
+        sdp: String,
+    },
+    Chunk {
+        data: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        offset: Option<u64>,
+    },
     Ack,
     End,
     Received,
@@ -99,7 +115,10 @@ fn forward(
         .get(to)
         .filter(|d| d.uid == sender.uid && id != to)
         .ok_or_else(gone)?;
-    if job.len() != 36 || target.messages.len() >= 32 || target.queued + bytes > 1024 * 1024 {
+    // 新版最多同时在途四个分块，每块编码后约 512 KiB，另留控制消息空间。
+    let pipelined = sender.settings.pipelined && target.settings.pipelined;
+    let queue_limit = if pipelined { 3 } else { 1 } * 1024 * 1024;
+    if job.len() != 36 || target.messages.len() >= 32 || target.queued + bytes > queue_limit {
         return Err(gone());
     }
     let strict = sender.settings.strict || target.settings.strict;
@@ -107,7 +126,12 @@ fn forward(
     let target = devices.get_mut(to).unwrap();
     match &msg {
         Message::Offer { name, size } => {
-            if name.is_empty() || name.len() > 1024 || *size > limit || target.incoming.is_some() {
+            if name.is_empty()
+                || name.len() > 1024
+                || *size > limit
+                || target.holding
+                || target.incoming.is_some()
+            {
                 return Err(gone());
             }
             target.incoming = Some(Incoming {
@@ -118,7 +142,10 @@ fn forward(
                 strict,
             });
         }
-        Message::Chunk { data } => {
+        Message::Chunk { data, offset } => {
+            if offset.is_some() && !pipelined {
+                return Err(gone());
+            }
             use base64::Engine;
             let incoming = target
                 .incoming
@@ -153,7 +180,11 @@ fn forward(
     {
         match msg {
             Message::Accept => r.accepted = true,
-            Message::Cancel | Message::Received => sender.incoming = None,
+            Message::Cancel => sender.incoming = None,
+            Message::Received => {
+                sender.incoming = None;
+                sender.holding = sender.settings.pipelined;
+            }
             _ => (),
         }
     } else if matches!(msg, Message::Accept) {
@@ -165,6 +196,11 @@ fn forward(
         .push(json!({"from":id,"job":job,"message":msg}));
     target.queued += bytes;
     target.wake.notify_one();
+    if devices[id].holding {
+        for device in devices.values().filter(|d| d.uid == devices[id].uid) {
+            device.wake.notify_one();
+        }
+    }
     Ok(())
 }
 
@@ -226,6 +262,7 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 wake: Arc::default(),
                 messages: Vec::new(),
                 queued: 0,
+                holding: false,
                 incoming: None,
             },
         );
@@ -244,7 +281,7 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 }
             }
         });
-        return Ok(ok_json(200, &json!({"id":id})));
+        return Ok(ok_json(200, &json!({"id":id,"pipelined":true})));
     }
     let me = devices
         .get_mut(&id)
@@ -252,6 +289,12 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
         .ok_or_else(gone)?;
     me.last = Instant::now();
     match cmd.action {
+        Action::Ready => {
+            me.holding = false;
+            for d in devices.values().filter(|d| d.uid == uid) {
+                d.wake.notify_one();
+            }
+        }
         Action::Leave => remove(&mut devices, &id),
         Action::Send { to, job, message } => {
             forward(&mut devices, &id, &to, &job, message, raw.len())?
@@ -265,8 +308,10 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
             }
             let peers: Vec<_> = devices
                 .iter()
-                .filter(|(key, d)| **key != id && d.uid == uid)
-                .map(|(key, d)| json!({"id":key,"settings":d.settings}))
+                .filter(|(key, d)| {
+                    **key != id && d.uid == uid && d.last.elapsed() <= Duration::from_secs(15)
+                })
+                .map(|(key, d)| json!({"id":key,"settings":d.settings,"busy":d.holding}))
                 .collect();
             let me = devices
                 .get_mut(&id)

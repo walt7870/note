@@ -1,14 +1,14 @@
 {
-  "version": "0.10.0",
-  "android_version_code": 13,
+  "version": "0.11.0",
+  "android_version_code": 14,
   "notes": [
-    "上传、链接转存和快传保存可选择存储位置，并在当前设备记住选择",
-    "文件可按类型、最近更新和大小浏览，存储管理可查看分类用量与配额",
-    "支持通过私有连接接入个人存储节点，下载中断时自动尝试续传"
+    "快传支持扫码打开设备中心，选好或拖入文件后即可选择接收设备",
+    "两端显示等待状态、传输方式、速度与预计剩余时间，进度停滞时给出提示",
+    "优化局域网发送和文件中转，取消或中断后可保留已选文件重试"
   ],
   "notes_en": [
-    "Choose where to save uploads, URL imports and received transfers. This device remembers your choice",
-    "Browse files by type, recency or size and review usage by category and quota",
-    "Connect private storage nodes and automatically resume interrupted downloads"
+    "Scan to open Devices, then choose or drop a file and select a receiver",
+    "Track delivery, connection type, speed and remaining time on both devices, with alerts for stalls",
+    "Improved LAN and relay transfers. Retry interrupted transfers without picking the file again"
   ]
 }

@@ -1,7 +1,8 @@
 import { useStorageLocation } from './StorageLocation';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import { Laptop, Send, Smartphone } from 'lucide-react';
+import { QrCode } from './QrCode';
+import { FileUp, Laptop, Send, Smartphone, X } from 'lucide-react';
 import { FolderBrowser, useFolderListing } from './FolderBrowser';
 import { uploadFile } from '../lib/files';
 import { errorMessage } from '../api/client';
@@ -17,13 +18,14 @@ const documents = registerPlugin<{
   finish(options: { success: boolean }): Promise<void>;
 }>('TransferDocument');
 
-async function save(file: File) {
+async function save(file: File, progress: (bytes: number) => void) {
   if (Capacitor.getPlatform() === 'android') {
     await documents.create({ name: file.name });
     const chunk = 384 * 1024;
     try {
       for (let pos = 0; pos < file.size; pos += chunk) {
         await documents.write({ data: await base64(file.slice(pos, pos + chunk)) });
+        progress(Math.min(file.size, pos + chunk));
       }
       await documents.finish({ success: true });
     } catch (e) {
@@ -98,13 +100,54 @@ function SaveReceived({ file, onSaved, saving, setSaving }: {
       {location.picker}
     </fieldset>
     {error && <p className="field-error" role="alert">{error}</p>}
-    {saving && <progress value={sent} max={file.size || 1} aria-label={t('transfer.saving')} />}
+    {saving && <div role="status">
+      {sent >= file.size ? t('transfer.persist') : t('transfer.saving') + ' ' + fmtBytes(sent) + ' / ' + fmtBytes(file.size)}
+      <progress value={sent < file.size ? sent : undefined} max={file.size || 1} aria-label={t('transfer.saving')} />
+    </div>}
     <div className="file-paging">
       <button className="btn" disabled={saving} onClick={() => setChoose(false)}>{t('common.cancel')}</button>
       <button className="btn btn-primary" disabled={saving || !listing.ready || !location.ready} onClick={() => void store()}>
         {t(saving ? 'transfer.saving' : 'storage.confirm')}
       </button>
     </div>
+  </section>;
+}
+
+function TransferProgress({ progress, strict, accept, cancel }: {
+  progress: Progress; strict: boolean; accept: () => void; cancel: () => void;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(interval);
+  }, []);
+  const { peer, sending, phase, size, bytes, updated, started, confirming } = progress;
+  const incoming = !sending && phase === 'waiting';
+  const active = phase === 'direct' || phase === 'relay';
+  const idle = Math.max(0, Math.floor((now - updated) / 1000));
+  const speed = bytes / Math.max(0.5, (Math.max(now, updated) - started) / 1000);
+  const percent = size ? Math.min(99, Math.floor(100 * bytes / size)) : 0;
+  const finalizing = active && (confirming || !sending) && bytes === size;
+  return <section className="transfer-progress">
+    <strong>{t(sending ? 'transfer.to' : 'transfer.from')} {peer.settings.label}</strong>
+    <div>{progress.name} · {fmtBytes(size)}</div>
+    {incoming ? <div className="transfer-actions">
+      <button className="btn" onClick={cancel}>{t('transfer.reject')}</button>
+      <button className="btn btn-primary" onClick={accept}>{t('transfer.accept')}</button>
+    </div> : <>
+      <div className="transfer-metrics" role="status">
+        <strong>{finalizing ? t(sending ? 'transfer.pending' : 'transfer.finalize') : t(`transfer.${phase}`)}</strong>
+        {active && !finalizing ? <b>{percent}%</b> : <span>{t('transfer.elapsed', { sec: idle })}</span>}
+      </div>
+      <progress max={100} value={active && !finalizing ? percent : undefined} aria-label={t('transfer.title')} />
+      {active && <div className="transfer-metrics num">
+        <span>{fmtBytes(bytes)} / {fmtBytes(size)}</span>
+        {!finalizing && speed > 0 && idle < 5 && <span>{fmtBytes(Math.round(speed))}/s · {t('transfer.eta', { sec: Math.ceil((size - bytes) / speed) })}</span>}
+      </div>}
+      {phase === 'connecting' && <p className="hint">{t(strict || peer.settings.strict ? 'transfer.strict' : 'transfer.auto')}</p>}
+      {(active || phase === 'connecting') && idle >= 5 && <p className="hint">{t('transfer.stalled', { sec: idle })}</p>}
+      <button className="btn" onClick={cancel}>{t('common.cancel')}</button>
+    </>}
   </section>;
 }
 
@@ -132,6 +175,8 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
   const [message, setMessage] = useState('');
   const [received, setReceived] = useState('');
   const [limit, setLimit] = useState(String(settings.limit));
+  const [picked, setPicked] = useState<File>();
+  const [localBytes, setLocalBytes] = useState<number>();
   const selected = useRef<Peer | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const session = useRef<Transfer | null>(null);
@@ -145,8 +190,7 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
     return () => { active = false; };
   }, [file]);
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(settings));
-    if (file) return;
+    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { /* Session only. */ }
     setPeers(null);
     let latest: Progress | undefined;
     const transfer = new Transfer(settings, setPeers, next => {
@@ -155,6 +199,10 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
     }, outcome => {
       setSavedAt(undefined);
       setResult(outcome);
+      if (latest?.sending && !outcome.error) {
+        if (latest.textMode) setMessage('');
+        else setPicked(undefined);
+      }
       if (latest && !outcome.error && ['relay','direct'].includes(latest.phase)) {
         const entry = {
           peer: latest.peer.settings.label, sent: latest.sending, bytes: latest.size,
@@ -178,26 +226,24 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
       window.removeEventListener('pagehide', leave);
       transfer.close();
     };
-  }, [settings, key, file, resume]);
+  }, [settings, key, resume]);
+  useEffect(() => {
+    if (!file) session.current?.ready();
+  }, [file]);
 
   const valid = Number.isInteger(+limit) && +limit >= 1 && +limit <= 1024;
-  const percent = progress && progress.size ? Math.floor(100 * progress.bytes / progress.size) : 0;
+  const selectFile = (file: File) => {
+    setPicked(file);
+    setTextMode(false);
+    setResult(undefined);
+    const target = selected.current;
+    selected.current = null;
+    if (target && peers?.some(peer => peer.id === target.id && !peer.busy)) session.current?.send(target, file);
+  };
   const content = (
       <div className="transfer">
         {progress ? (
-          <>
-            <strong>{progress.sending ? t('transfer.to') : t('transfer.from')} {progress.peer.settings.label}</strong>
-            <div>{progress.name} · {fmtBytes(progress.size)}</div>
-            {progress.phase !== 'waiting' || progress.sending ? (
-              <div role="status">
-                {t(`transfer.${progress.phase}`)}
-                {['direct', 'relay'].includes(progress.phase) && (
-                  <><span> · {percent}%</span><progress max="100" value={percent} /></>
-                )}
-              </div>
-            ) : <button className="btn btn-primary" onClick={() => session.current?.accept()}>{t('transfer.accept')}</button>}
-            <button className="btn" onClick={() => session.current?.cancel()}>{t('common.cancel')}</button>
-          </>
+          <TransferProgress progress={progress} strict={settings.strict} accept={() => session.current?.accept()} cancel={() => session.current?.cancel()} />
         ) : (
           <>
             {result && <div role="status" className={result.error ? 'field-error' : ''}>{result.text}</div>}
@@ -215,7 +261,6 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
                   }}>{t('common.copy')}</button>
                   {/^https?:\/\/[^\s]+$/i.test(received.trim()) &&
                     <a className="btn" href={received.trim()} target="_blank" rel="noopener noreferrer">{t('transfer.open')}</a>}
-                  <button className="btn" onClick={() => setResult(undefined)}>{t('common.back')}</button>
                 </>}
                 <SaveReceived file={file} saving={saving} setSaving={setSaving} onSaved={(name, folder) => {
                   setResult({ text: t('storage.saved', { name }) });
@@ -225,79 +270,110 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
                 <button className="btn btn-primary" disabled={saving} onClick={async () => {
                   setSaving(true);
                   try {
-                    await save(file);
-                    setResult({ text: t('common.saved') });
+                    setLocalBytes(0);
+                    await save(file, setLocalBytes);
+                    setResult({ text: t(Capacitor.getPlatform() === 'android' ? 'common.saved' : 'transfer.localStarted') });
                   } catch {
                     setResult({ text: t('transfer.saveFailed'), download: file, error: true });
-                  } finally { setSaving(false); }
-                }}>{saving ? t('transfer.saving') : t('storage.localSave')}</button>
+                  } finally { setSaving(false); setLocalBytes(undefined); }
+                }}>{localBytes !== undefined ? t('transfer.saving') : t('storage.localSave')}</button>
+                {localBytes !== undefined && <div role="status">
+                  {fmtBytes(localBytes)} / {fmtBytes(file.size)}
+                  <progress value={localBytes} max={file.size || 1} />
+                </div>}
+                {!saving && <button className="btn" onClick={() => setResult(undefined)}>{t('transfer.finish')}</button>}
               </>
             ) : (
               <>
                 <div className="device-caption">
                   <strong>{t('transfer.this')} · {settings.label}</strong>
-                  {page ? <span className="chip chip-accent">{t('devices.online', { count: peers?.length ?? 0 })}</span>
+                  {page ? <span className="chip chip-accent">{peers ? t('devices.online', { count: peers.length }) : t('transfer.discover')}</span>
                     : <a href="#/devices" onClick={onClose} className="text-link">{t('devices.title')}</a>}
                 </div>
-                <label><input type="checkbox" checked={textMode} onChange={e => setTextMode(e.target.checked)} /> {t('transfer.text')}</label>
-                {textMode && <textarea className="input" maxLength={128000} placeholder={t('transfer.paste')}
-                  value={message} onChange={e => setMessage(e.target.value)} />}
-                {!peers?.length && <div role="status">{peers ? t('transfer.empty') : t('transfer.search')}</div>}
-                {peers?.map(peer => (
-                  <button key={peer.id} className="btn transfer-peer" disabled={!valid || (textMode && !message.trim())}
-                    onClick={() => {
-                      if (textMode) {
-                        setResult(undefined);
-                        session.current?.send(peer, new File([message], 'Note-Text.txt', { type: 'text/plain' }));
-                      } else {
-                        selected.current = peer;
-                        input.current?.click();
-                      }
-                    }}>
-                    {peer.settings.label.includes(t('transfer.phone')) ? <Smartphone size={18} /> : <Laptop size={18} />}
-                    <span>{peer.settings.label} · {Math.min(settings.limit, peer.settings.limit)} MB</span>
-                    <Send size={15} /> {t(textMode ? 'transfer.sendText' : 'transfer.pick')}
-                  </button>
-                ))}
-                <input type="file" ref={input} hidden onChange={event => {
-                  const picked = event.target.files?.[0];
-                  event.target.value = '';
-                  if (picked && selected.current) {
-                    setResult(undefined);
-                    session.current?.send(selected.current, picked);
-                  }
-                }} />
-                <div className="transfer-settings">
-                  <label>{t('transfer.device')}
-                    <input className="input" type="text" defaultValue={settings.label} maxLength={32}
-                      onBlur={event => {
-                        const label = event.currentTarget.value.trim() || settings.label;
-                        event.currentTarget.value = label;
-                        if (label !== settings.label) setSettings(prev => ({ ...prev, label }));
-                      }} />
-                  </label>
-                  <label>{t('transfer.limit')}
-                    <input className="input" type="number" min="1" max="1024" value={limit}
-                      onChange={event => setLimit(event.target.value)}
-                      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-                      onBlur={() => { if (valid && +limit !== settings.limit) setSettings(prev => ({ ...prev, limit: +limit })); }} />
-                    MB
-                  </label>
-                  {!valid && <p className="field-error">{t('transfer.range')}</p>}
-                  <label>
-                    <input type="checkbox" checked={settings.strict}
-                      onChange={event => setSettings({ ...settings, strict: event.target.checked })} />
-                    {t('transfer.strict')}
-                  </label>
-                  <p className="hint">{settings.strict ? t('transfer.strictHint') : t('transfer.autoHint')}</p>
+                <div className="transfer-tabs">
+                  <button className="chip-tab" aria-pressed={!textMode} onClick={() => setTextMode(false)}>{t('transfer.file')}</button>
+                  <button className="chip-tab" aria-pressed={textMode} onClick={() => setTextMode(true)}>{t('transfer.textTab')}</button>
                 </div>
+                {textMode ? <textarea className="input" maxLength={128000} placeholder={t('transfer.paste')}
+                  value={message} onChange={e => setMessage(e.target.value)} /> :
+                  <div className="transfer-pick" onDragOver={e => e.preventDefault()} onDrop={e => {
+                    e.preventDefault();
+                    selected.current = null;
+                    if (e.dataTransfer.files[0]) selectFile(e.dataTransfer.files[0]);
+                  }}>
+                    <button type="button" onClick={() => { selected.current = null; input.current?.click(); }}>
+                      <FileUp size={22} />
+                      <span>{picked ? <><strong>{picked.name}</strong><small>{fmtBytes(picked.size)} · {t('transfer.change')}</small></> : t('transfer.pickFirst')}</span>
+                    </button>
+                    {picked && <button className="icon-btn" aria-label={t('common.cancel')} onClick={() => setPicked(undefined)}><X size={16} /></button>}
+                  </div>}
+                <input type="file" ref={input} hidden onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) selectFile(file);
+                }} />
+                {!peers ? <div role="status" className="hint">{t('transfer.connectingHint')}</div> :
+                  peers.length === 0 ? <div className="transfer-discover" role="status">
+                    <QrCode size={128} text={new URL('../../#/devices', getBaseUrl() + '/').href} label={t('transfer.scan')} />
+                    <div><strong>{t('transfer.scan')}</strong><p className="hint">{t('transfer.qrHint')}</p>
+                      <span>{t('transfer.discover')}…</span>
+                    </div>
+                  </div> : <div className="transfer-devices">
+                  <strong>{t(textMode || picked ? 'transfer.choose' : 'transfer.ready')}</strong>
+                  {peers.map(peer => (
+                    <button key={peer.id} className="btn transfer-peer" disabled={peer.busy || !valid || (textMode && !message.trim())}
+                      onClick={() => {
+                        setResult(undefined);
+                        if (textMode) {
+                          session.current?.send(peer, new File([message], 'Note-Text.txt', { type: 'text/plain' }), true);
+                        } else if (picked) {
+                          session.current?.send(peer, picked);
+                        } else {
+                          selected.current = peer;
+                          input.current?.click();
+                        }
+                      }}>
+                      {peer.settings.label.includes(t('transfer.phone')) ? <Smartphone size={20} /> : <Laptop size={20} />}
+                      <span>{peer.settings.label}<small>{t('transfer.limit')} {Math.min(settings.limit, peer.settings.limit)} MB</small></span>
+                      {!peer.busy && <Send size={15} />}
+                      {t(peer.busy ? 'transfer.busy' : textMode || picked ? 'transfer.sendText' : 'transfer.pick')}
+                    </button>
+                  ))}
+                  </div>}
+                <details className="transfer-options">
+                  <summary>{t('transfer.options')}</summary>
+                  <div className="transfer-settings">
+                    <label>{t('transfer.device')}
+                      <input className="input" type="text" defaultValue={settings.label} maxLength={32}
+                        onBlur={event => {
+                          const label = event.currentTarget.value.trim() || settings.label;
+                          event.currentTarget.value = label;
+                          if (label !== settings.label) setSettings(prev => ({ ...prev, label }));
+                        }} />
+                    </label>
+                    <label>{t('transfer.limit')}
+                      <input className="input" type="number" min="1" max="1024" value={limit}
+                        onChange={event => setLimit(event.target.value)}
+                        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                        onBlur={() => { if (valid && +limit !== settings.limit) setSettings(prev => ({ ...prev, limit: +limit })); }} />
+                      MB
+                    </label>
+                    {!valid && <p className="field-error">{t('transfer.range')}</p>}
+                    <label>
+                      <input type="checkbox" checked={settings.strict}
+                        onChange={event => setSettings({ ...settings, strict: event.target.checked })} />
+                      {t('transfer.strict')}
+                    </label>
+                    <p className="hint">{settings.strict ? t('transfer.strictHint') : t('transfer.autoHint')}</p>
+                  </div>
+                </details>
               </>
             )}
           </>
         )}
       </div>
   );
-  if (!page) return <Dialog open title={t('transfer.title')} required={saving} onClose={() => onClose?.()}>{content}</Dialog>;
+  if (!page) return <Dialog open title={t('transfer.title')} required={saving || !!progress} onClose={() => onClose?.()}>{content}</Dialog>;
   return <>
     <section className="device-panel">{content}</section>
     <section>
