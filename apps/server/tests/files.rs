@@ -585,7 +585,7 @@ async fn interrupted_imports_are_marked_failed_on_start() {
         )
         .unwrap();
     }
-    note_server::files::recover(&env.st).await;
+    note_server::files::recover(&env.st);
     let r = env.get("/files/F1").await;
     assert_eq!(r.data["status"], "failed");
 }
@@ -820,4 +820,89 @@ async fn deleting_an_import_stops_the_transfer() {
     let tmp = env.dir.path().join("files-tmp");
     let left = std::fs::read_dir(&tmp).map(|d| d.count()).unwrap_or(0);
     assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn named_storage_is_explicit_and_never_falls_back() {
+    let vars = [
+        ("NOTE_FILES_NODES", "home,private"),
+        ("NOTE_NODE_HOME_USERS", "*"),
+        ("NOTE_NODE_HOME_NAME", "Home"),
+        ("NOTE_NODE_PRIVATE_USERS", "different-user"),
+    ];
+    let mut values: std::collections::HashMap<String, String> = vars
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+    for node in ["HOME", "PRIVATE"] {
+        for (k, v) in [
+            ("ENDPOINT", "http://127.0.0.1:1"),
+            ("BUCKET", "test"),
+            ("ACCESS_KEY_ID", "test"),
+            ("SECRET_ACCESS_KEY", "dummy"),
+        ] {
+            values.insert(format!("NOTE_NODE_{node}_{k}"), v.into());
+        }
+    }
+    let mut cfg =
+        note_server::objstore::FilesConfig::from_env(&note_server::config::EnvSource::Map(values))
+            .unwrap();
+    cfg.min_free_bytes = 0;
+    let env = TestEnv::new(Opts {
+        files: Some(cfg),
+        ..Default::default()
+    })
+    .await;
+    let usage = env.get("/files/usage").await;
+    assert_eq!(
+        usage.data["destinations"],
+        json!([{"id":"local"},{"id":"home","name":"Home"}])
+    );
+    for id in ["unknown", "private", "s3"] {
+        assert_eq!(
+            upload(&env, &format!("name=a&node={id}"), vec![1])
+                .await
+                .status,
+            400
+        );
+        assert_eq!(
+            env.post(
+                "/files/import",
+                json!({"url":"https://example.com","node":id})
+            )
+            .await
+            .status,
+            400
+        );
+    }
+    assert_eq!(upload(&env, "name=a&node=home", vec![1]).await.status, 502);
+    assert_eq!(env.get("/files/usage").await.data["count"], 0);
+    let local = upload(&env, "name=a&node=local", vec![1]).await;
+    assert_eq!(local.data["node"], "local");
+    let id = local.data["id"].as_str().unwrap();
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute("UPDATE files SET backend='retired' WHERE id=?", [id])
+        .unwrap();
+    assert_eq!(env.get(&format!("/files/{id}/download")).await.status, 503);
+    assert_eq!(
+        env.req("DELETE", &format!("/files/{id}"), None)
+            .await
+            .status,
+        204
+    );
+    let queued: i64 = env
+        .st
+        .db
+        .get()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM file_deletions WHERE backend='retired'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(queued, 1);
 }

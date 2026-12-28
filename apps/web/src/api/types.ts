@@ -286,6 +286,8 @@ export interface FileItem {
   mime?: string | null;
   status?: 'ready' | 'importing' | 'failed';
   backend?: 'local' | 's3' | null;
+  node?: string | null;
+  node_name?: string | null;
   source_url?: string | null;
   error?: string;
   /** 转存中：已接收字节与总大小（对方没给大小时为 null） */
@@ -302,7 +304,7 @@ export const fileViews = ['recent', 'image', 'video', 'audio', 'document', 'othe
 export type FileView = typeof fileViews[number];
 
 export interface StorageOverview {
-  stores: { backend: 'local' | 's3' | null; bytes: number; count: number }[];
+  stores: { backend: string | null; name?: string; bytes: number; count: number }[];
   default_backend: 'local' | 's3';
   default_quota: number;
   max_file_bytes: number;
@@ -311,6 +313,7 @@ export interface StorageOverview {
 }
 
 export interface FilesUsage extends Storage {
+  destinations?: { id: string; name?: string }[];
   categories?: { category: Exclude<FileView, 'recent' | 'largest'> | 'attachments'; bytes: number; count: number }[];
   max_file_bytes: number;
   backend: 'local' | 's3';

@@ -1415,6 +1415,9 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .storage-row svg { margin-left: auto; flex-shrink: 0; }
 a.storage-row:hover, button.storage-row:hover { background: var(--hover); }
 .store-received fieldset { margin: 8px 0; padding: 0; border: none; min-width: 0; }
+.storage-location { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--fs-s); color: var(--text-2); }
+.storage-location .input { width: auto; max-width: 65%; min-width: 108px; height: 38px; }
+form .storage-location, fieldset .storage-location { margin-top: 12px; }
 .files-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .fcrumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; font-size: var(--fs-s); color: var(--text-3); }
 .fcrumb-wrap { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }

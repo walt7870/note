@@ -586,6 +586,9 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "S3 未配置，暂时无法读取这个文件",
         "S3 isn't configured, so this file can't be read right now.",
     ),
+    ("存储位置不可用，请重新选择", "Storage location unavailable. Choose another location."),
+    ("文件所在的存储节点未配置", "The storage location for this file is not configured."),
+    ("存储返回的文件范围无效", "The storage service returned an invalid byte range."),
     ("S3 未配置", "S3 isn't configured."),
     (
         "文件存储暂时无法读取，请稍后重试",

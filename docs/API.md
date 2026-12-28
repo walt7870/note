@@ -513,7 +513,7 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
   "created_at": "…", "updated_at": "…",
   // 以下只有文件才有
   "size": 1843200, "mime": "application/pdf", "status": "ready" | "importing" | "failed",
-  "backend": "local" | "s3", "source_url": "https://…" | null,
+  "backend": "local" | "s3", "node": "home", "node_name": "家庭电脑", "source_url": "https://…" | null,
   "error": "对方返回 HTTP 404",                 // 仅 failed
   "progress": { "received": 1048576, "total": 3145728 | null },  // 仅 importing
   "download_url": "/note/api/v1/files/<id>/download?exp=…&sig=…", // 仅 ready，7 天有效，不需要令牌
@@ -522,8 +522,11 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
   "text": true                                   // 可用 /text 读取内容
 }
 // FilesUsage
-{ "used_bytes": 0, "count": 0, "quota_bytes": 5368709120, "custom": false, "max_file_bytes": 1073741824, "backend": "local" }
+{ "used_bytes": 0, "count": 0, "quota_bytes": 5368709120, "custom": false, "max_file_bytes": 1073741824, "backend": "local",
+  "destinations": [{"id":"local"}, {"id":"home", "name":"家庭电脑"}] }
 ```
+
+上传用查询参数 `node`，转存用 JSON 字段 `node`，值取当前账号 `destinations` 中的 ID。省略时写入第一项（服务端默认）。未知或无权限的位置返回 400。节点离线时写入失败，客户端重试时沿用原位置。文件夹与物理存储相互独立，移动和改名保留文件 ID 和存储位置。删除立即撤销文件访问，服务端在原节点重试清理对象。
 
 ### 接口
 
@@ -534,8 +537,8 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 | `GET /files/usage` | read | 用量 `FilesUsage`，另含已就绪文件的 categories（category、count、bytes），需求附件单列 attachments |
 | `GET /admin/storage` | admin | 已保存文件按后端统计数量与大小，返回默认存储、配额、文件上限、服务器数据盘可用空间和预留值 |
 | `POST /files/folders {name, parent_id?}` | write | 新建文件夹，201 |
-| `POST /files/upload?name=&parent_id=` 或 `&folder=路径` | write | 请求体就是文件内容（不是 multipart），必须带 Content-Length（否则 411）。`folder` 路径不存在时逐级创建。201 返回 FileItem |
-| `POST /files/import {url, parent_id? \| folder?, name?}` | write | 服务器后台从链接下载，立即返回 202 和 `status: importing` 的记录；之后轮询 `GET /files/:id` 看 `progress`，完成变 `ready`，失败变 `failed` 并带 `error` |
+| `POST /files/upload?name=&parent_id=&node=` 或 `&folder=路径` | write | 请求体就是文件内容（不是 multipart），必须带 Content-Length（否则 411）。`folder` 路径不存在时逐级创建。201 返回 FileItem |
+| `POST /files/import {url, node?, parent_id? \| folder?, name?}` | write | 服务器后台从链接下载，立即返回 202 和 `status: importing` 的记录；之后轮询 `GET /files/:id` 看 `progress`，完成变 `ready`，失败变 `failed` 并带 `error` |
 | `GET /files/:id` | read | FileItem，另带 `path`（所在文件夹的路径） |
 | `PATCH /files/:id {name?, parent_id?}` | write | 改名或移动（`parent_id: null` 移到根目录）；不能移进自己或子文件夹 |
 | `DELETE /files/:id` | write | 删除；文件夹连同里面的全部内容。转存中的记录会先停止转存。204 |

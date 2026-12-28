@@ -44,7 +44,7 @@ pub const USAGE: &str = "用法：
   note-server backup <目标文件>          （在线备份数据库，目标文件不能已存在）
   note-server vault-keygen <路径>        （生成密钥箱密钥文件，已存在则拒绝；不输出密钥内容）
   note-server reindex                   （重建全文索引）
-  note-server files check-s3            （按环境变量里的 S3 配置写入、读取、删除一个探测对象）
+  note-server files check-s3 [节点]     （按环境变量里的 S3 配置写入、读取、删除一个探测对象）
   note-server import-xhs <md路径> --user <邮箱>
                                         （导入小红书收藏清单到该用户名下，可重复执行）
   note-server xhs-links <csv|json> --user <邮箱>
@@ -619,8 +619,12 @@ fn run_inner(args: &[String], data_dir: &Path, io: &mut Io) -> Result<i32, Strin
         // ---------- 文件存储 ----------
         (Some("files"), Some("check-s3")) => {
             let cfg = crate::objstore::FilesConfig::from_env(&crate::config::EnvSource::Process)?;
-            let Some(s3) = cfg.s3 else {
-                errln!(io, "没有配置 S3（NOTE_S3_ENDPOINT 等）");
+            let selected = match args.get(2).map(String::as_str) {
+                Some(id) if id != "s3" => cfg.nodes.get(id).map(|node| node.config.clone()),
+                _ => cfg.s3,
+            };
+            let Some(s3) = selected else {
+                errln!(io, "没有配置指定的 S3 存储节点");
                 return Ok(2);
             };
             let desc = format!("{} 存储桶 {} 前缀「{}」", s3.endpoint, s3.bucket, s3.prefix);

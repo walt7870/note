@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { api, errorMessage, request } from '../../api/client';
 import type { AdminUser } from '../../api/types';
+import { useStorageLocation } from '../../components/StorageLocation';
 import { ListState } from '../../components/Split';
 import { fmtBytes, t } from '../../i18n';
 import { displayName, isAdmin } from '../../lib/settings';
@@ -54,6 +55,7 @@ function useStorage<T>(load: () => Promise<T>) {
 
 export function PersonalStorage() {
   const { data, error, refresh } = useStorage(api.filesUsage);
+  const location = useStorageLocation(data);
   if (!data) return <ListState loading={!error} error={error} onRetry={refresh} />;
   return <section className="storage-view">
     <div className="hub-heading">
@@ -61,6 +63,7 @@ export function PersonalStorage() {
       <a href="#/files">{t('files.all')}<ChevronRight size={16} /></a>
     </div>
     <StorageBar kind="files" s={data} />
+    {location.picker}
     <p className="hint">{t('storage.available', {
       free: fmtBytes(Math.max(0, data.quota_bytes - data.used_bytes)), max: fmtBytes(data.max_file_bytes),
     })}</p>
@@ -96,7 +99,7 @@ export function AdminStorage() {
       <div className="storage-row"><span>{t('storage.default')}</span>{t(`storage.${overview.default_backend}`)}</div>
       {overview.stores.map(store => (
         <div key={store.backend || 'unknown'} className="storage-row">
-          <span>{t(`storage.${store.backend ?? 'unknown'}`)} <small>{t('settings.storage.files', { count: store.count })}</small></span>
+          <span>{store.name ?? (store.backend === 'local' || store.backend === 's3' ? t(`storage.${store.backend}`) : store.backend || t('storage.unknown'))} <small>{t('settings.storage.files', { count: store.count })}</small></span>
           <span className="num">{fmtBytes(store.bytes)}</span>
         </div>
       ))}

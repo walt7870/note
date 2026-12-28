@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
 import { WorkDialog } from '../components/WorkDialog';
+import { locationName, useStorageLocation } from '../components/StorageLocation';
 import { TransferDialog } from '../components/TransferDialog';
 import { ShareDialog } from '../components/ShareDialog';
 import { fileViews } from '../api/types';
@@ -66,6 +67,7 @@ export function FilesPage({ route }: { route: Route }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const uploads = useUploads();
+  const location = useStorageLocation(data?.usage);
   const reqId = useRef(0);
 
   const load = useCallback(async () => {
@@ -99,6 +101,7 @@ export function FilesPage({ route }: { route: Route }) {
   const folderName = data?.path.length ? data.path[data.path.length - 1].name : t('files.all');
   const upload = (files: File[]) => {
     if (!files.length) return;
+    if (!location.ready) return toast({ tone: 'error', text: t('storage.unavailable') });
     const max = data?.usage.max_file_bytes;
     const tooBig = max ? files.filter((f) => f.size > max) : [];
     if (tooBig.length) {
@@ -108,6 +111,7 @@ export function FilesPage({ route }: { route: Route }) {
       files.filter((f) => !tooBig.includes(f)),
       q ? null : folderId,
       q ? t('files.all') : folderName,
+      location.node,
     );
   };
 
@@ -141,7 +145,7 @@ export function FilesPage({ route }: { route: Route }) {
     if (!f.source_url) return;
     try {
       // 先建新的转存，成功后再删掉失败的那条，最后把新记录改回原名（建的时候原名还被占着，会自动加「(2)」）
-      const next = await api.importFile({ url: f.source_url, parent_id: f.parent_id, name: f.name });
+      const next = await api.importFile({ url: f.source_url, node: f.node ?? undefined, parent_id: f.parent_id, name: f.name });
       await api.deleteFile(f.id);
       if (next.name !== f.name) await api.patchFile(next.id, { name: f.name }).catch(() => undefined);
       void load();
@@ -253,7 +257,7 @@ export function FilesPage({ route }: { route: Route }) {
             <span className="hide-xs">{t('files.newFolder')}</span>
             <span className="show-compact">{t('files.newFolderShort')}</span>
           </button>}
-          <button className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+          <button className="btn btn-primary" disabled={!location.ready} onClick={() => fileInput.current?.click()}>
             <Upload size={15} aria-hidden />
             {t('files.upload')}
           </button>
@@ -310,6 +314,7 @@ export function FilesPage({ route }: { route: Route }) {
               </>
             )}
           </nav>
+          {location.picker}
           <form
             className="files-search"
             role="search"
@@ -438,13 +443,14 @@ export function FilesPage({ route }: { route: Route }) {
       />
       <ImportDialog
         open={dialog?.kind === 'import'}
+        location={location}
         folderName={q ? t('files.all') : folderName}
         busy={busy}
         error={dialogErr}
         onClose={closeDialog}
         onSubmit={(url, name) =>
           void run(async () => {
-            await api.importFile({ url, name: name || undefined, parent_id: q ? null : folderId });
+            await api.importFile({ url, node: location.node, name: name || undefined, parent_id: q ? null : folderId });
             toast({ text: t('files.importStarted') });
             await load();
           })
@@ -561,7 +567,10 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
           <span className="file-name" title={f.name}>
             {f.name}
           </span>
-          <span className="file-meta">{meta}</span>
+          <span className="file-meta">
+            {f.node && <span>{locationName(f.node, f.node_name)}</span>}
+            {meta}
+          </span>
           {ratio !== null && (
             <span className="file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={t('files.row.importProgress', { name: f.name })}>
               <span style={{ width: `${ratio * 100}%` }} />
@@ -654,8 +663,8 @@ function UploadPanel({ tasks }: { tasks: UploadTask[] }) {
 }
 
 function ImportDialog({
-  open, folderName, busy, error, onClose, onSubmit,
-}: { open: boolean; folderName: string; busy: boolean; error: string | null; onClose: () => void; onSubmit: (url: string, name: string) => void }) {
+  open, folderName, location, busy, error, onClose, onSubmit,
+}: { open: boolean; location: ReturnType<typeof useStorageLocation>; folderName: string; busy: boolean; error: string | null; onClose: () => void; onSubmit: (url: string, name: string) => void }) {
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -667,6 +676,7 @@ function ImportDialog({
     }
   }, [open]);
   const submit = () => {
+    if (busy || !location.ready) return;
     const u = url.trim();
     if (!/^https?:\/\/\S+$/i.test(u)) return setLocalErr(t('files.import.badUrl'));
     onSubmit(u, name.trim());
@@ -682,7 +692,7 @@ function ImportDialog({
           <button className="btn" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </button>
-          <button className="btn btn-primary" onClick={submit} disabled={busy}>
+          <button className="btn btn-primary" onClick={submit} disabled={busy || !location.ready}>
             {busy ? t('files.import.submitting') : t('files.import.start')}
           </button>
         </>
@@ -716,6 +726,7 @@ function ImportDialog({
           {t('files.import.saveAs')}
         </label>
         <input id="import-name" className="input" placeholder={t('files.import.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
+        {location.picker}
         <p className="hint" id="import-hint">
           {t('files.import.hint', { folder: folderName })}
         </p>

@@ -10,6 +10,7 @@ import { inShell, openDownloadPage } from './update';
  * 进度来自 XHR 的 upload.onprogress（真实已发送字节），同时最多传 2 个（服务端每人最多 4 个并发）。
  */
 export interface UploadTask {
+  node?: string;
   key: string;
   file: File;
   name: string;
@@ -58,12 +59,12 @@ export function onUploadDone(fn: (t: UploadTask) => void): () => void {
 }
 
 /** 加入上传队列，返回各文件对应的任务 key（与 files 顺序一致）。 */
-export function enqueueUploads(files: File[], parentId: string | null, folderName: string): string[] {
+export function enqueueUploads(files: File[], parentId: string | null, folderName: string, node?: string): string[] {
   const keys: string[] = [];
   for (const file of files) {
     const key = `u${++seq}`;
     keys.push(key);
-    tasks.push({ key, file, name: file.name || t('files.untitled'), parentId, folderName, sent: 0, state: 'queued' });
+    tasks.push({ key, file, name: file.name || t('files.untitled'), parentId, folderName, node, sent: 0, state: 'queued' });
   }
   emit();
   pump();
@@ -99,7 +100,7 @@ function pump() {
 
 function start(task: UploadTask) {
   update(task.key, { state: 'uploading', sent: 0 });
-  uploadFile(task.file, task.name, task.parentId, (sent) => update(task.key, { sent }), (xhr) => (task.xhr = xhr))
+  uploadFile(task.file, task.name, task.parentId, (sent) => update(task.key, { sent }), (xhr) => (task.xhr = xhr), undefined, task.node)
     .then((result) => {
       update(task.key, { state: 'done', sent: task.file.size, result, xhr: undefined });
       doneListeners.forEach((l) => l(task));
@@ -120,11 +121,12 @@ export function uploadFile(
   onXhr?: (x: XMLHttpRequest) => void,
   /** 作为这条需求的附件上传（不进「文件」列表），此时忽略 parentId */
   reqId?: string,
+  node?: string,
 ): Promise<FileItem> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     onXhr?.(xhr);
-    xhr.open('POST', buildUrl('/files/upload', reqId ? { name, req_id: reqId } : { name, parent_id: parentId }));
+    xhr.open('POST', buildUrl('/files/upload', reqId ? { name, req_id: reqId } : { name, parent_id: parentId, node }));
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');

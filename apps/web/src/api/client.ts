@@ -229,7 +229,7 @@ export const api = {
   filesUsage: () => get<FilesUsage>('/files/usage'),
   getFile: (id: string) => get<FileItem>(`/files/${encodeURIComponent(id)}`),
   createFolder: (name: string, parent_id: string | null) => send<FileItem>('POST', '/files/folders', { name, parent_id }),
-  importFile: (body: { url: string; parent_id?: string | null; name?: string }) => send<FileItem>('POST', '/files/import', body),
+  importFile: (body: { url: string; node?: string; parent_id?: string | null; name?: string }) => send<FileItem>('POST', '/files/import', body),
   patchFile: (id: string, body: { name?: string; parent_id?: string | null }) => send<FileItem>('PATCH', `/files/${encodeURIComponent(id)}`, body),
   deleteFile: (id: string) => send<unknown>('DELETE', `/files/${encodeURIComponent(id)}`),
   fileText: (id: string, max = 200_000) => get<FileText>(`/files/${encodeURIComponent(id)}/text`, { max }),

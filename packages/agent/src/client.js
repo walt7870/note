@@ -15,10 +15,10 @@ import { loadConfig, normalizeBaseUrl } from './config.js';
  * @typedef {{ id: string, name: string, description: string, icon: string|null, sort_order: number, note_count: number, created_at: string, updated_at: string }} Space
  * @typedef {{ id: string, title: string, kind: Kind, children: TreeNode[] }} TreeNode
  * @typedef {{ id: string, kind: 'folder'|'file', name: string, parent_id: string|null, created_at: string, updated_at: string,
- *   size?: number, mime?: string|null, status?: 'ready'|'importing'|'failed', backend?: string|null, source_url?: string|null, error?: string,
+ *   size?: number, mime?: string|null, status?: 'ready'|'importing'|'failed', backend?: string|null, node?: string|null, node_name?: string|null, source_url?: string|null, error?: string,
  *   progress?: { received: number, total: number|null }, download_url?: string, inline_url?: string, preview?: string|null, text?: boolean,
  *   path?: {id:string,name:string}[] }} FileItem
- * @typedef {{ used_bytes: number, count: number, quota_bytes: number, custom: boolean, max_file_bytes: number, backend: string }} FilesUsage
+ * @typedef {{ used_bytes: number, count: number, quota_bytes: number, custom: boolean, max_file_bytes: number, backend: string, destinations?: {id:string,name?:string}[] }} FilesUsage
  * @typedef {{ id: string, title: string, status: string, priority: string, version: number, owner: {id:string,name:string}, mine: boolean,
  *   excerpt: string, attachment_count: number, shared?: {teams:number,users:number}, created_at: string, updated_at: string }} RequirementSummary
  * @typedef {RequirementSummary & { body: string, attachments: FileItem[], shares?: {teams:{id:string,name:string,active:boolean}[], users:{id:string,name:string,active:boolean}[]},
@@ -293,14 +293,14 @@ export class NoteClient {
   /**
    * 上传本地文件（流式，不整体读进内存）。
    * @param {string} localPath
-   * @param {{ name?: string, folder?: string }} [opts] folder 为文件夹 id 或路径（不存在时创建）
+   * @param {{ name?: string, folder?: string, node?: string }} [opts] folder 为文件夹 id 或路径（不存在时创建）
    * @returns {Promise<FileItem>}
    */
   uploadFile(localPath, opts = {}) {
     const st = fs.statSync(localPath);
     if (!st.isFile()) throw new NoteApiError(`不是普通文件：${localPath}`, { code: 'not_file' });
     const name = opts.name || localPath.split(/[\\/]/).pop() || 'file';
-    const query = { name };
+    const query = { name, node: opts.node };
     if (opts.folder) Object.assign(query, looksLikeId(opts.folder) ? { parent_id: opts.folder } : { folder: opts.folder });
     const stream = /** @type {ReadableStream} */ (Readable.toWeb(fs.createReadStream(localPath)));
     // 大文件按 1 MB/s 估算超时，至少 2 分钟
@@ -310,11 +310,11 @@ export class NoteClient {
 
   /**
    * 让服务器从链接转存文件（后台进行，返回 importing 状态的记录）。
-   * @param {string} url @param {{ name?: string, folder?: string }} [opts]
+   * @param {string} url @param {{ name?: string, folder?: string, node?: string }} [opts]
    * @returns {Promise<FileItem>}
    */
   importFile(url, opts = {}) {
-    const body = { url, name: opts.name || undefined };
+    const body = { url, name: opts.name || undefined, node: opts.node };
     if (opts.folder) Object.assign(body, looksLikeId(opts.folder) ? { parent_id: opts.folder } : { folder: opts.folder });
     return this.request('POST', '/files/import', { body });
   }

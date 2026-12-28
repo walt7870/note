@@ -15,6 +15,7 @@
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
@@ -31,13 +32,15 @@ type HmacSha256 = Hmac<Sha256>;
 pub enum BackendKind {
     Local,
     S3,
+    Node(String),
 }
 
 impl BackendKind {
-    pub fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             BackendKind::Local => "local",
             BackendKind::S3 => "s3",
+            BackendKind::Node(id) => id,
         }
     }
 }
@@ -69,12 +72,26 @@ impl std::fmt::Debug for S3Config {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct StorageNode {
+    pub name: String,
+    pub users: Vec<String>,
+    pub config: S3Config,
+}
+
+impl StorageNode {
+    pub fn allows(&self, uid: &str) -> bool {
+        self.users.iter().any(|user| user == uid || user == "*")
+    }
+}
+
 /// 文件功能的配置（环境变量，见 deploy/note.env.example「文件」一节）。
 #[derive(Debug, Clone)]
 pub struct FilesConfig {
     /// 新上传的文件存到哪里
     pub default_backend: BackendKind,
     pub s3: Option<S3Config>,
+    pub nodes: BTreeMap<String, StorageNode>,
     /// 单个文件上限（字节）
     pub max_file_bytes: i64,
     /// 每个用户默认的文件空间（字节）
@@ -97,6 +114,62 @@ fn env_mb(env: &EnvSource, key: &str, default: i64) -> i64 {
 impl FilesConfig {
     pub fn from_env(env: &EnvSource) -> Result<FilesConfig, String> {
         let s3 = s3_config_from(env)?;
+        let mut nodes = BTreeMap::new();
+        if let Some(ids) = env.non_empty("NOTE_FILES_NODES") {
+            for id in ids.split(',').map(str::trim) {
+                if id.is_empty()
+                    || id.len() > 32
+                    || matches!(id, "local" | "s3")
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                    || nodes.contains_key(id)
+                {
+                    return Err("NOTE_FILES_NODES 需要互不重复的小写英文、数字或下划线标识（保留 local 和 s3）".into());
+                }
+                let prefix = format!("NOTE_NODE_{}_", id.to_ascii_uppercase());
+                let vars = [
+                    "ENDPOINT",
+                    "BUCKET",
+                    "REGION",
+                    "PREFIX",
+                    "PATH_STYLE",
+                    "ACCESS_KEY_ID",
+                    "SECRET_FILE",
+                    "SECRET_ACCESS_KEY",
+                ]
+                .into_iter()
+                .filter_map(|key| {
+                    env.non_empty(&format!("{prefix}{key}"))
+                        .map(|value| (format!("NOTE_S3_{key}"), value))
+                })
+                .collect();
+                let mut node = s3_config_from(&EnvSource::Map(vars))
+                    .map_err(|e| e.replace("NOTE_S3_", &prefix))?
+                    .ok_or_else(|| format!("缺少 {prefix}ENDPOINT"))?;
+                // 私有访问端只对服务端可见，浏览器始终走有权限检查的下载接口。
+                node.proxy_download = true;
+                let name = env
+                    .non_empty(&format!("{prefix}NAME"))
+                    .unwrap_or_else(|| id.to_owned());
+                let users = env
+                    .non_empty(&format!("{prefix}USERS"))
+                    .ok_or_else(|| format!("缺少 {prefix}USERS，请指定用户 ID 或 *"))?
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                nodes.insert(
+                    id.to_owned(),
+                    StorageNode {
+                        name,
+                        users,
+                        config: node,
+                    },
+                );
+            }
+        }
         let default_backend = match env.non_empty("NOTE_FILES_BACKEND").as_deref() {
             None | Some("local") => BackendKind::Local,
             Some("s3") => {
@@ -115,6 +188,7 @@ impl FilesConfig {
         Ok(FilesConfig {
             default_backend,
             s3,
+            nodes,
             max_file_bytes: env_mb(env, "NOTE_FILES_MAX_MB", 1024),
             default_quota: env_mb(env, "NOTE_FILES_QUOTA_MB", 5120),
             min_free_bytes: env_mb(env, "NOTE_FILES_MIN_FREE_MB", 2048) as u64,
@@ -127,10 +201,12 @@ fn s3_config_from(env: &EnvSource) -> Result<Option<S3Config>, String> {
     let Some(endpoint) = env.non_empty("NOTE_S3_ENDPOINT") else {
         return Ok(None);
     };
-    let endpoint =
-        Url::parse(endpoint.trim()).map_err(|_| format!("NOTE_S3_ENDPOINT 无效：{endpoint}"))?;
+    let endpoint = Url::parse(endpoint.trim()).map_err(|_| "NOTE_S3_ENDPOINT 无效".to_owned())?;
     if !matches!(endpoint.scheme(), "http" | "https")
         || endpoint.host_str().is_none()
+        || !endpoint.username().is_empty()
+        || endpoint.password().is_some()
+        || endpoint.fragment().is_some()
         || endpoint.query().is_some()
         || !matches!(endpoint.path(), "" | "/")
     {
@@ -308,6 +384,7 @@ pub fn amz_now() -> String {
 
 // ───────────────────────────── S3 客户端 ─────────────────────────────
 
+#[derive(Clone)]
 pub struct S3Store {
     pub cfg: S3Config,
     http: reqwest::Client,
@@ -358,6 +435,7 @@ impl S3Store {
     pub fn new(cfg: S3Config) -> Result<S3Store, String> {
         let http = reqwest::Client::builder()
             .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(120))
             .user_agent(concat!("note-server/", env!("CARGO_PKG_VERSION")))
@@ -403,6 +481,8 @@ impl S3Store {
             &amz_date[..8],
             self.cfg.region
         );
+        // 只有幂等请求能在隧道重连后原样重放，创建和合并分片不能重放。
+        let retryable = method == reqwest::Method::PUT || method == reqwest::Method::GET;
         let mut req = self.http.request(method, url).header("authorization", auth);
         for (k, v) in &headers {
             if k != "host" {
@@ -412,9 +492,18 @@ impl S3Store {
         if let Some(b) = body {
             req = req.body(b);
         }
+        if retryable {
+            for delay in [350, 1000] {
+                let Some(copy) = req.try_clone() else { break };
+                if let Ok(response) = copy.send().await {
+                    return Ok(response);
+                }
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
+        }
         req.send()
             .await
-            .map_err(|e| format!("连接对象存储失败：{e}"))
+            .map_err(|e| format!("连接对象存储失败：{}", e.without_url()))
     }
 
     async fn expect_ok(res: reqwest::Response) -> Result<reqwest::Response, String> {
@@ -579,10 +668,70 @@ impl S3Store {
     }
 
     pub async fn get(&self, key: &str) -> Result<reqwest::Response, String> {
+        self.get_range(key, None).await
+    }
+
+    pub async fn get_range(
+        &self,
+        key: &str,
+        range: Option<(u64, u64)>,
+    ) -> Result<reqwest::Response, String> {
+        let mut headers = Vec::new();
+        if let Some((start, end)) = range {
+            headers.push(("range".into(), format!("bytes={start}-{end}")));
+        }
         let res = self
-            .send(reqwest::Method::GET, key, vec![], vec![], None)
+            .send(reqwest::Method::GET, key, vec![], headers, None)
             .await?;
         Self::expect_ok(res).await
+    }
+
+    /// 文件对象不可覆写。仅在服务返回确切的剩余区间时拼接，避免重连后重复发送开头。
+    pub fn download_stream(
+        self,
+        key: String,
+        response: reqwest::Response,
+        start: u64,
+        end_exclusive: u64,
+        total: u64,
+    ) -> impl futures_util::Stream<Item = std::io::Result<bytes::Bytes>> {
+        let state = (self, key, response, start, 0);
+        futures_util::stream::try_unfold(
+            state,
+            move |(store, key, mut response, offset, mut retries)| async move {
+                if offset >= end_exclusive {
+                    return Ok(None);
+                }
+                loop {
+                    if let Ok(Some(chunk)) = response.chunk().await {
+                        let next = offset + chunk.len() as u64;
+                        if next > end_exclusive {
+                            return Err(std::io::Error::other("文件长度与记录不一致"));
+                        }
+                        return Ok(Some((chunk, (store, key, response, next, retries))));
+                    }
+                    if retries >= 3 {
+                        return Err(std::io::Error::other("文件传输中断"));
+                    }
+                    retries += 1;
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    let end = end_exclusive - 1;
+                    response = store
+                        .get_range(&key, Some((offset, end)))
+                        .await
+                        .map_err(std::io::Error::other)?;
+                    let expected = format!("bytes {offset}-{end}/{total}");
+                    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT
+                        || !response
+                            .headers()
+                            .get("content-range")
+                            .is_some_and(|value| value == expected.as_str())
+                    {
+                        return Err(std::io::Error::other("存储返回的文件范围无效"));
+                    }
+                }
+            },
+        )
     }
 
     pub async fn delete(&self, key: &str) -> Result<(), String> {
@@ -680,12 +829,20 @@ impl S3Store {
 pub struct ObjStore {
     pub local_root: PathBuf,
     pub s3: Option<S3Store>,
+    pub nodes: BTreeMap<String, S3Store>,
 }
 
 impl ObjStore {
     pub fn new(data_dir: &Path, cfg: &FilesConfig) -> Result<ObjStore, String> {
         Ok(ObjStore {
             local_root: data_dir.join("files"),
+            nodes: cfg
+                .nodes
+                .iter()
+                .map(|(id, node)| {
+                    S3Store::new(node.config.clone()).map(|store| (id.clone(), store))
+                })
+                .collect::<Result<_, _>>()?,
             s3: match &cfg.s3 {
                 Some(c) => Some(S3Store::new(c.clone())?),
                 None => None,
@@ -702,10 +859,12 @@ impl ObjStore {
         self.local_root.join(safe)
     }
 
-    fn s3(&self) -> Result<&S3Store, String> {
-        self.s3
-            .as_ref()
-            .ok_or_else(|| "这个文件存在 S3 上，但服务端当前没有配置 S3".to_string())
+    pub fn remote(&self, id: &str) -> Result<&S3Store, String> {
+        match id {
+            "s3" => self.s3.as_ref(),
+            _ => self.nodes.get(id),
+        }
+        .ok_or_else(|| "文件所在的存储节点未配置".to_owned())
     }
 
     /// 把临时文件存进后端（本地为改名，S3 为上传；成功后临时文件被移走或删除）。
@@ -729,8 +888,11 @@ impl ObjStore {
                     .await
                     .map_err(|e| format!("保存文件失败：{e}"))
             }
-            BackendKind::S3 => {
-                let r = self.s3()?.put_file(key, tmp, size, mime).await;
+            BackendKind::S3 | BackendKind::Node(_) => {
+                let r = self
+                    .remote(backend.as_str())?
+                    .put_file(key, tmp, size, mime)
+                    .await;
                 let _ = tokio::fs::remove_file(tmp).await;
                 r
             }
@@ -739,12 +901,12 @@ impl ObjStore {
 
     pub async fn delete(&self, backend: &str, key: &str) -> Result<(), String> {
         match backend {
-            "s3" => self.s3()?.delete(key).await,
-            _ => match tokio::fs::remove_file(self.local_path(key)).await {
+            "local" => match tokio::fs::remove_file(self.local_path(key)).await {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e.to_string()),
             },
+            _ => self.remote(backend)?.delete(key).await,
         }
     }
 }
@@ -877,6 +1039,7 @@ mod tests {
     #[test]
     fn local_path_never_escapes() {
         let s = ObjStore {
+            nodes: BTreeMap::new(),
             local_root: PathBuf::from("/data/files"),
             s3: None,
         };

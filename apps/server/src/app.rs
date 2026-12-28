@@ -1838,8 +1838,9 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         api_prefix: api_prefix.clone(),
     });
     if tokio::runtime::Handle::try_current().is_ok() {
-        let st2 = st.clone();
-        tokio::spawn(async move { crate::files::recover(&st2).await });
+        // 先恢复上次运行的状态，再开始收新文件，避免误删刚收到的临时文件。
+        crate::files::recover(&st);
+        crate::files::start_cleanup(&st);
     }
 
     let api = Router::new()

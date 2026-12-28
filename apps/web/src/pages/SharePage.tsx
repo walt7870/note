@@ -1,3 +1,4 @@
+import { useStorageLocation } from '../components/StorageLocation';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, File as FileIcon, FileImage, FolderInput, ImageIcon, Link2, X } from 'lucide-react';
 import { ConfirmDialog } from '../components/Dialog';
@@ -172,6 +173,7 @@ function ShareItem({ item, onDone }: { item: PendingShare; onDone: () => void })
 function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSaved: () => void; onDiscard: () => void }) {
   const [at, setAt] = useState<string | null>(null);
   const listing = useFolderListing(at, true);
+  const location = useStorageLocation(listing.list?.usage);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const toast = useToast();
@@ -193,7 +195,7 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
         if (!res.ok) throw new ReadFileError(t('share.file.readFailed', { name: f.name }));
         files.push(new File([await res.blob()], f.name, { type: f.mime }));
       }
-      const keys = enqueueUploads(files, at, listing.destName);
+      const keys = enqueueUploads(files, at, listing.destName, location.node);
       keys.forEach((k, i) => releaseAfterUpload.set(k, ok[i].path));
       toast({ text: t('share.file.uploading', { name: listing.destName }) });
       onSaved();
@@ -228,6 +230,7 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
       <div className="field">
         <span className="field-label">{t('share.file.saveTo')}</span>
         <FolderBrowser at={at} onAt={setAt} listing={listing} />
+        {location.picker}
       </div>
       {overQuota && (
         <p className="banner banner-warn" role="alert">
@@ -245,7 +248,7 @@ function FileSaveForm({ item, onSaved, onDiscard }: { item: PendingShare; onSave
         <button type="button" className="btn" disabled={busy} onClick={onDiscard}>
           {t('share.discard')}
         </button>
-        <button type="submit" className="btn btn-primary" disabled={!ok.length || !listing.ready || overQuota} aria-disabled={busy}>
+        <button type="submit" className="btn btn-primary" disabled={!ok.length || !listing.ready || !location.ready || overQuota} aria-disabled={busy}>
           {busy ? <span className="spinner spinner-xs" aria-hidden /> : <FolderInput size={15} aria-hidden />}
           {busy ? t('share.file.reading') : t('share.file.submit', { name: listing.destName })}
         </button>

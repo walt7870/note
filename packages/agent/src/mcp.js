@@ -374,7 +374,9 @@ export function createServer(opts = {}) {
     guarded(async (a) => {
       const r = await client.listFiles({ folder: a.folder, q: a.query });
       const where = a.query ? `搜索「${a.query}」` : r.path.length ? `/${r.path.map((p) => p.name).join('/')}` : '/（根目录）';
-      const head = `${where}  共 ${r.items.length} 项 · 已用 ${formatBytes(r.usage.used_bytes)} / ${formatBytes(r.usage.quota_bytes)}`;
+      const locations = r.usage.destinations?.map(d => d.name ? d.name + ' (' + d.id + ')' : d.id).join('、');
+      const head = `${where}  共 ${r.items.length} 项 · 已用 ${formatBytes(r.usage.used_bytes)} / ${formatBytes(r.usage.quota_bytes)}` +
+        (locations ? '\n可选存储位置 ' + locations : '');
       if (!r.items.length) return ok(`${head}\n（${a.query ? '没有名称匹配的文件' : '这个文件夹是空的'}）`);
       return ok([head, '', ...r.items.map(formatFile)].join('\n'));
     })
@@ -445,6 +447,7 @@ export function createServer(opts = {}) {
           '把本机的一个文件上传到「文件」。只在用户明确要求保存某个文件时使用；不能上传密钥、令牌、.env 之类的敏感文件。需要令牌带 write scope。',
         inputSchema: {
           path: z.string().min(1).describe('本机文件的绝对路径'),
+          node: z.string().optional().describe('存储位置 ID，省略时使用默认位置'),
           folder: z.string().optional().describe('目标文件夹 id 或路径（如「资料/合同」，不存在时自动创建）；省略为根目录'),
           name: z.string().optional().describe('保存的文件名，默认用本地文件名；同名时服务端自动加 (2)'),
         },
@@ -454,7 +457,7 @@ export function createServer(opts = {}) {
         const p = a.path.startsWith('~/') ? path.join(env.HOME || os.homedir(), a.path.slice(2)) : a.path;
         if (!path.isAbsolute(p)) return fail('path 必须是绝对路径');
         if (sensitiveUploadPath(p, env)) return fail(`拒绝上传 ${p}：这是密钥、令牌或环境配置一类的敏感文件`);
-        const f = await client.uploadFile(p, { folder: a.folder, name: a.name });
+        const f = await client.uploadFile(p, { folder: a.folder, name: a.name, node: a.node });
         return ok(`已上传：${formatFile(f)}`);
       })
     );
@@ -468,6 +471,7 @@ export function createServer(opts = {}) {
           '默认最多等待 wait_seconds 秒，完成就返回结果，否则返回「转存中」，之后可用 get_file 查看进度。需要令牌带 write scope。',
         inputSchema: {
           url: z.string().url().describe('文件的下载链接'),
+          node: z.string().optional().describe('存储位置 ID，省略时使用默认位置'),
           folder: z.string().optional().describe('目标文件夹 id 或路径（不存在时自动创建）；省略为根目录'),
           name: z.string().optional().describe('保存的文件名，默认取对方提供的文件名'),
           wait_seconds: z.number().int().min(0).max(120).optional().describe('最多等待完成的秒数，默认 30'),
@@ -475,7 +479,7 @@ export function createServer(opts = {}) {
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },
       guarded(async (a) => {
-        let f = await client.importFile(a.url, { folder: a.folder, name: a.name });
+        let f = await client.importFile(a.url, { folder: a.folder, name: a.name, node: a.node });
         const deadline = Date.now() + (a.wait_seconds ?? 30) * 1000;
         while (f.status === 'importing' && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 1500));

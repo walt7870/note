@@ -28,7 +28,7 @@ use crate::auth::RateLimiter;
 use crate::errors::{ApiError, ApiResult, bad_request, not_found};
 use crate::jsutil::{js_trim, now_iso, truncate};
 use crate::netguard::SafeFetcher;
-use crate::objstore::{FilesConfig, ObjStore, free_bytes};
+use crate::objstore::{BackendKind, FilesConfig, ObjStore, free_bytes};
 use crate::static_files::URI_COMPONENT;
 
 /// 每个用户同时进行的上传与转存数
@@ -59,6 +59,7 @@ pub struct FilesState {
     progress: Mutex<HashMap<String, (i64, Option<i64>)>>,
     /// 转存中被删除的文件 id：转存任务看到后立即停止
     cancelled: Mutex<std::collections::HashSet<String>>,
+    pub cleanup: Arc<tokio::sync::Notify>,
     pub import_gate: tokio::sync::Semaphore,
     pub import_limiter: RateLimiter,
     pub fetcher: Arc<SafeFetcher>,
@@ -78,6 +79,7 @@ impl FilesState {
             reserved: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
             cancelled: Mutex::new(std::collections::HashSet::new()),
+            cleanup: Arc::default(),
             import_gate: tokio::sync::Semaphore::new(IMPORT_CONCURRENCY),
             import_limiter: RateLimiter::new(30, 60 * 60_000),
             fetcher,
@@ -549,7 +551,19 @@ pub fn file_json_ttl(st: &St, f: &FileRow, lang: crate::i18n::Lang, ttl: i64) ->
         v["size"] = json!(f.size);
         v["mime"] = json!(f.mime);
         v["status"] = json!(f.status);
-        v["backend"] = json!(f.backend);
+        v["backend"] =
+            json!(
+                f.backend
+                    .as_deref()
+                    .map(|id| if id == "local" { "local" } else { "s3" })
+            );
+        v["node"] = json!(f.backend);
+        v["node_name"] = json!(
+            f.backend
+                .as_ref()
+                .and_then(|id| st.files.0.cfg.nodes.get(id))
+                .map(|node| &node.name)
+        );
         v["source_url"] = json!(f.source_url);
         if let Some(e) = &f.error {
             v["error"] = json!(crate::i18n::tr(lang, e));
@@ -582,7 +596,25 @@ pub(crate) fn sig_id(id: &str) -> String {
     format!("file:{id}")
 }
 
+fn destination(cfg: &FilesConfig, uid: &str, requested: Option<&str>) -> ApiResult<BackendKind> {
+    let id = requested.unwrap_or(cfg.default_backend.as_str());
+    if id == cfg.default_backend.as_str() {
+        return Ok(cfg.default_backend.clone());
+    }
+    if cfg.nodes.get(id).is_some_and(|node| node.allows(uid)) {
+        return Ok(BackendKind::Node(id.to_owned()));
+    }
+    Err(bad_request("存储位置不可用，请重新选择"))
+}
+
 fn usage_json(c: &Connection, st: &St, uid: &str) -> ApiResult<Value> {
+    let cfg = &st.files.0.cfg;
+    let mut destinations = vec![json!({"id": cfg.default_backend.as_str()})];
+    for (id, node) in &cfg.nodes {
+        if node.allows(uid) {
+            destinations.push(json!({"id": id, "name": node.name}));
+        }
+    }
     let (used, count) = files_used(c, uid)?;
     let (quota, custom) = files_quota(c, uid, st.files.0.cfg.default_quota)?;
     Ok(json!({
@@ -591,14 +623,15 @@ fn usage_json(c: &Connection, st: &St, uid: &str) -> ApiResult<Value> {
         "quota_bytes": quota,
         "custom": custom,
         "max_file_bytes": st.files.0.cfg.max_file_bytes,
-        "backend": st.files.0.cfg.default_backend.as_str(),
+        "backend": cfg.default_backend.as_str(),
+        "destinations": destinations,
     }))
 }
 
 /// 只返回按存储位置汇总的用量，避免向管理端传递文件名、对象键和连接配置。
 pub async fn admin_storage(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     authenticate(&st, &headers, "admin").await?;
-    let stores = st
+    let mut stores = st
         .db
         .run(|c| {
             let mut stmt = c.prepare(
@@ -618,6 +651,13 @@ pub async fn admin_storage(State(st): State<St>, headers: HeaderMap) -> ApiResul
         })
         .await?;
     let files = &st.files.0;
+    for (id, node) in &files.cfg.nodes {
+        if let Some(store) = stores.iter_mut().find(|s| s["backend"] == *id) {
+            store["name"] = json!(node.name);
+        } else {
+            stores.push(json!({"backend":id, "name":node.name, "bytes":0, "count":0}));
+        }
+    }
     Ok(ok_json(
         200,
         &json!({
@@ -977,6 +1017,7 @@ pub async fn upload_file(
     let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let q = parse_query(raw.as_deref());
+    let backend = destination(&st.files.0.cfg, &uid, q_first(&q, "node"))?;
     let name = q_first(&q, "name")
         .map(|s| js_trim(s).to_string())
         .filter(|s| !s.is_empty())
@@ -1033,7 +1074,7 @@ pub async fn upload_file(
             "收到的内容与声明的大小不一致",
         ));
     }
-    let row = finish_store(&st, &uid, target, &name, got, None).await?;
+    let row = finish_store(&st, &uid, target, &name, got, backend).await?;
     Ok(ok_json(201, &file_json(&st, &row, lang)))
 }
 
@@ -1044,12 +1085,11 @@ async fn finish_store(
     parent: Option<String>,
     name: &str,
     got: Received,
-    source_url: Option<String>,
+    backend: BackendKind,
 ) -> ApiResult<FileRow> {
     let id = crate::ulid::ulid();
     let key = object_key(uid, &id);
     let mime = guess_mime(name, &got.head);
-    let backend = st.files.0.cfg.default_backend.clone();
     st.files
         .0
         .store
@@ -1072,7 +1112,7 @@ async fn finish_store(
         backend: Some(backend.as_str().into()),
         object_key: Some(key.clone()),
         status: "ready".into(),
-        source_url,
+        source_url: None,
         created_at: t.clone(),
         updated_at: t,
         ..Default::default()
@@ -1116,6 +1156,7 @@ pub async fn import_file(
     let lang = crate::i18n::current();
     let uid = authenticate(&st, &headers, "write").await?.user.id;
     let b = read_json(body).await?;
+    let backend = destination(&st.files.0.cfg, &uid, opt_str(&b, "node", 32)?.as_deref())?;
     let url = opt_str(&b, "url", 4000)?
         .map(|s| js_trim(&s).to_string())
         .filter(|s| !s.is_empty())
@@ -1167,6 +1208,7 @@ pub async fn import_file(
         kind: "file".into(),
         name: display,
         status: "importing".into(),
+        backend: Some(backend.as_str().into()),
         source_url: Some(url.clone()),
         created_at: t.clone(),
         updated_at: t,
@@ -1186,7 +1228,7 @@ pub async fn import_file(
     let (st2, id) = (st.clone(), row.id.clone());
     let keep_name = name.is_some();
     tokio::spawn(async move {
-        run_import(st2, uid, id, url, keep_name, reservation).await;
+        run_import(st2, uid, id, url, keep_name, reservation, backend).await;
     });
     Ok(ok_json(202, &file_json(&st, &row, lang)))
 }
@@ -1235,6 +1277,7 @@ async fn run_import(
     url: String,
     keep_name: bool,
     reservation: Reservation,
+    backend: BackendKind,
 ) {
     let files = st.files.clone();
     let _permit = files.0.import_gate.acquire().await;
@@ -1322,7 +1365,6 @@ async fn run_import(
                 .map_err(|e| e.message.clone())?;
             guess_mime(current_name.as_deref().unwrap_or(""), &got.head)
         };
-        let backend = files.0.cfg.default_backend.clone();
         files
             .0
             .store
@@ -1486,7 +1528,7 @@ pub async fn delete_file(
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
     let uid = authenticate(&st, &headers, "write").await?.user.id;
-    let objects = st
+    let importing = st
         .db
         .run(move |conn| {
             let tx = conn.transaction()?;
@@ -1505,25 +1547,13 @@ pub async fn delete_file(
                 .filter(|r| r.status == "importing")
                 .map(|r| r.id.clone())
                 .collect();
-            let objects = all
-                .into_iter()
-                .filter_map(|r| Some((r.backend?, r.object_key?)))
-                .collect::<Vec<_>>();
-            Ok((objects, importing))
+            Ok(importing)
         })
         .await?;
-    let (objects, importing) = objects;
     for id in &importing {
         st.files.0.cancel(id);
     }
-    let files = st.files.clone();
-    tokio::spawn(async move {
-        for (backend, key) in objects {
-            if let Err(e) = files.0.store.delete(&backend, &key).await {
-                tracing::warn!("删除对象失败（{backend} {key}）：{e}");
-            }
-        }
-    });
+    st.files.0.cleanup.notify_one();
     Ok(no_content())
 }
 
@@ -1611,14 +1641,13 @@ pub async fn download_file(
     let disp = disposition(kind, &f.name);
     let backend = f.backend.clone().unwrap_or_default();
     let key = f.object_key.clone().unwrap_or_default();
-    if backend == "s3" {
-        let s3 = st.files.0.store.s3.as_ref().ok_or_else(|| {
-            ApiError::new(
-                503,
-                "storage_unavailable",
-                "S3 未配置，暂时无法读取这个文件",
-            )
-        })?;
+    if backend != "local" {
+        let s3 = st
+            .files
+            .0
+            .store
+            .remote(&backend)
+            .map_err(|e| ApiError::new(503, "storage_unavailable", e))?;
         if !s3.cfg.proxy_download && job.is_none() {
             let url = s3.presign_get(&key, &content_type, &disp, &crate::objstore::amz_now());
             let mut res = StatusCode::FOUND.into_response();
@@ -1637,14 +1666,46 @@ pub async fn download_file(
             );
             return Ok(res);
         }
-        let upstream = s3.get(&key).await.map_err(|e| {
+        let range = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|r| parse_range(r, f.size as u64));
+        let upstream = s3.get_range(&key, range).await.map_err(|e| {
             tracing::error!("读取对象失败：{e}");
             ApiError::new(502, "storage_failed", "文件存储暂时无法读取，请稍后重试")
         })?;
+        let partial = upstream.status() == StatusCode::PARTIAL_CONTENT;
         let len = upstream.content_length();
-        let body = Body::from_stream(upstream.bytes_stream());
+        let content_range = if partial {
+            let expected = range.map(|(start, end)| format!("bytes {start}-{end}/{}", f.size));
+            Some(
+                upstream
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .filter(|v| expected.as_deref().is_some_and(|s| *v == s))
+                    .cloned()
+                    .ok_or_else(|| {
+                        ApiError::new(502, "storage_failed", "存储返回的文件范围无效")
+                    })?,
+            )
+        } else {
+            None
+        };
+        let total = f.size as u64;
+        let (start, limit) = range
+            .filter(|_| partial)
+            .map(|(start, end)| (start, end + 1))
+            .unwrap_or((0, total));
+        let body = Body::from_stream(
+            s3.clone()
+                .download_stream(key, upstream, start, limit, total),
+        );
         let mut res = Response::new(body);
         set_file_headers(res.headers_mut(), &content_type, &disp, cat, len);
+        if let Some(value) = content_range {
+            *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+            res.headers_mut().insert(header::CONTENT_RANGE, value);
+        }
         return Ok(res);
     }
     let path = st.files.0.store.local_path(&key);
@@ -1780,14 +1841,14 @@ pub async fn read_text(st: &St, f: &FileRow, max: usize) -> ApiResult<Value> {
     }
     let key = f.object_key.clone().unwrap_or_default();
     let mut buf: Vec<u8> = Vec::with_capacity(max.min(f.size.max(0) as usize) + 4);
-    if f.backend.as_deref() == Some("s3") {
+    let backend = f.backend.as_deref().unwrap_or_default();
+    if backend != "local" {
         let s3 = st
             .files
             .0
             .store
-            .s3
-            .as_ref()
-            .ok_or_else(|| ApiError::new(503, "storage_unavailable", "S3 未配置"))?;
+            .remote(backend)
+            .map_err(|e| ApiError::new(503, "storage_unavailable", e))?;
         let res = s3.get(&key).await.map_err(|e| {
             tracing::error!("读取对象失败：{e}");
             ApiError::new(502, "storage_failed", "文件存储暂时无法读取，请稍后重试")
@@ -1821,26 +1882,86 @@ pub async fn read_text(st: &St, f: &FileRow, max: usize) -> ApiResult<Value> {
 /// 服务重启时中断的转存的失败原因（存库为中文，读出时按语言翻译）。
 const RESTART_INTERRUPTED: &str = "服务重启，转存中断，请重新转存";
 
-/// 启动时：上次没跑完的转存标为失败，清理临时目录。
-pub async fn recover(st: &St) {
-    let r = st
+// 网络请求在事务外执行。删除是幂等的，断电或节点离线时保留队列，按原位置重试。
+async fn cleanup_batch(st: &St) -> ApiResult<bool> {
+    let pending = st
         .db
         .run(|c| {
+            let mut stmt = c.prepare(
+                "SELECT backend, object_key FROM file_deletions
+             WHERE retry_at <= unixepoch() ORDER BY retry_at LIMIT 64",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?;
+    let more = pending.len() == 64;
+    futures_util::stream::iter(pending)
+        .for_each_concurrent(4, |(backend, key)| async move {
+            let removed = matches!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    st.files.0.store.delete(&backend, &key)
+                )
+                .await,
+                Ok(Ok(()))
+            );
+            let sql = if removed {
+                "DELETE FROM file_deletions WHERE backend=? AND object_key=?"
+            } else {
+                "UPDATE file_deletions SET retry_at=unixepoch()+60 WHERE backend=? AND object_key=?"
+            };
+            let result = st
+                .db
+                .run(move |c| {
+                    c.execute(sql, params![backend, key])?;
+                    Ok(())
+                })
+                .await;
+            if let Err(e) = result {
+                tracing::warn!("更新文件清理队列失败：{e}");
+            }
+        })
+        .await;
+    Ok(more)
+}
+
+pub fn start_cleanup(st: &St) {
+    let notify = st.files.0.cleanup.clone();
+    let weak = Arc::downgrade(st);
+    tokio::spawn(async move {
+        while let Some(state) = weak.upgrade() {
+            match cleanup_batch(&state).await {
+                Ok(true) => continue,
+                Ok(false) => (),
+                Err(e) => tracing::warn!("读取文件清理队列失败：{e}"),
+            }
+            drop(state);
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(30), notify.notified()).await;
+        }
+    });
+}
+
+/// 启动时：上次没跑完的转存标为失败，清理临时目录。
+pub fn recover(st: &St) {
+    let r = st.db.get().and_then(|c| {
             Ok(c.execute(
                 "UPDATE files SET status = 'failed', error = ?, updated_at = ? WHERE status = 'importing'",
                 params![RESTART_INTERRUPTED, now_iso()],
             )?)
-        })
-        .await;
+        });
     match r {
         Ok(n) if n > 0 => tracing::info!("{n} 个转存因服务重启中断，已标为失败"),
         Err(e) => tracing::warn!("恢复转存状态失败：{e}"),
         _ => {}
     }
     let dir = st.files.0.tmp_dir.clone();
-    if let Ok(mut rd) = tokio::fs::read_dir(&dir).await {
-        while let Ok(Some(e)) = rd.next_entry().await {
-            let _ = tokio::fs::remove_file(e.path()).await;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let _ = std::fs::remove_file(e.path());
         }
     }
 }

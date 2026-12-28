@@ -197,6 +197,8 @@ fn detail_json(
                     if let Some(o) = v.as_object_mut() {
                         o.remove("parent_id");
                         o.remove("backend");
+                        o.remove("node");
+                        o.remove("node_name");
                     }
                     v
                 })
@@ -243,6 +245,8 @@ pub fn public_json(
                     if let Some(o) = v.as_object_mut() {
                         o.remove("parent_id");
                         o.remove("backend");
+                        o.remove("node");
+                        o.remove("node_name");
                         o.remove("source_url");
                     }
                     v
@@ -271,20 +275,6 @@ fn like_pattern(s: &str) -> String {
             .replace('%', "\\%")
             .replace('_', "\\_")
     )
-}
-
-fn delete_objects(st: &St, objects: Vec<(String, String)>) {
-    if objects.is_empty() {
-        return;
-    }
-    let files = st.files.clone();
-    tokio::spawn(async move {
-        for (backend, key) in objects {
-            if let Err(e) = files.0.store.delete(&backend, &key).await {
-                tracing::warn!("删除对象失败（{backend} {key}）：{e}");
-            }
-        }
-    });
 }
 
 // ───────────────────────────── 接口 ─────────────────────────────
@@ -508,12 +498,10 @@ pub async fn delete_requirement(
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
     let uid = authenticate(&st, &headers, "write").await?.user.id;
-    let objects = st
-        .db
+    st.db
         .run(move |conn| {
             crate::db::tx(conn, |c| {
                 let r = must_own(c, &uid, &id)?;
-                let files = attachments(c, &r)?;
                 c.execute(
                     "DELETE FROM files WHERE user_id = ? AND parent_id = ?",
                     params![uid, req_parent(&r.id)],
@@ -523,14 +511,11 @@ pub async fn delete_requirement(
                     params![r.id, uid],
                 )?;
                 sharing::delete_for(c, "req", &r.id)?;
-                Ok(files
-                    .into_iter()
-                    .filter_map(|f| Some((f.backend?, f.object_key?)))
-                    .collect::<Vec<_>>())
+                Ok(())
             })
         })
         .await?;
-    delete_objects(&st, objects);
+    st.files.0.cleanup.notify_one();
     Ok(no_content())
 }
 
@@ -619,8 +604,7 @@ pub async fn delete_attachment(
     Path((id, fid)): Path<(String, String)>,
 ) -> ApiResult<Response> {
     let uid = authenticate(&st, &headers, "write").await?.user.id;
-    let objects = st
-        .db
+    st.db
         .run(move |conn| {
             crate::db::tx(conn, |c| {
                 let r = must_own(c, &uid, &id)?;
@@ -633,11 +617,11 @@ pub async fn delete_attachment(
                     "UPDATE requirements SET updated_at = ? WHERE id = ?",
                     params![now_iso(), r.id],
                 )?;
-                Ok(f.backend.zip(f.object_key).into_iter().collect::<Vec<_>>())
+                Ok(())
             })
         })
         .await?;
-    delete_objects(&st, objects);
+    st.files.0.cleanup.notify_one();
     Ok(no_content())
 }
 

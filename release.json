@@ -1,14 +1,14 @@
 {
-  "version": "0.9.0",
-  "android_version_code": 12,
+  "version": "0.10.0",
+  "android_version_code": 13,
   "notes": [
-    "任务中心支持跨端接续、查找结果和撤销授权，支持自己的电脑和已启用的 Work 云端工作区",
-    "待整理与已引用资料分组查看，按当前版本判断引用关系",
-    "设备中心集中管理快传设备、接收限制和本机最近传输"
+    "上传、链接转存和快传保存可选择存储位置，并在当前设备记住选择",
+    "文件可按类型、最近更新和大小浏览，存储管理可查看分类用量与配额",
+    "支持通过私有连接接入个人存储节点，下载中断时自动尝试续传"
   ],
   "notes_en": [
-    "Resume tasks, find results and revoke access across devices. Choose a computer or an enabled Work cloud workspace",
-    "Review pending and referenced materials by current revision",
-    "Manage nearby peers, transfer limits and recent local transfers in Devices"
+    "Choose where to save uploads, URL imports and received transfers. This device remembers your choice",
+    "Browse files by type, recency or size and review usage by category and quota",
+    "Connect private storage nodes and automatically resume interrupted downloads"
   ]
 }

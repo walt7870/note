@@ -1,3 +1,4 @@
+import { useStorageLocation } from './StorageLocation';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Laptop, Send, Smartphone } from 'lucide-react';
@@ -74,13 +75,14 @@ function SaveReceived({ file, onSaved, saving, setSaving }: {
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);
   const listing = useFolderListing(folder, choose);
+  const location = useStorageLocation(listing.list?.usage);
   async function store() {
-    if (saving || !listing.ready) return;
+    if (saving || !listing.ready || !location.ready) return;
     setSaving(true);
     setSent(0);
     setError('');
     try {
-      const item = await uploadFile(file, file.name, folder, setSent);
+      const item = await uploadFile(file, file.name, folder, setSent, undefined, undefined, location.node);
       onSaved(item.name, folder);
     } catch (e) {
       setError(errorMessage(e));
@@ -93,12 +95,13 @@ function SaveReceived({ file, onSaved, saving, setSaving }: {
     <strong>{t('storage.destination')}</strong>
     <fieldset disabled={saving}>
       <FolderBrowser at={folder} onAt={setFolder} listing={listing} />
+      {location.picker}
     </fieldset>
     {error && <p className="field-error" role="alert">{error}</p>}
     {saving && <progress value={sent} max={file.size || 1} aria-label={t('transfer.saving')} />}
     <div className="file-paging">
       <button className="btn" disabled={saving} onClick={() => setChoose(false)}>{t('common.cancel')}</button>
-      <button className="btn btn-primary" disabled={saving || !listing.ready} onClick={() => void store()}>
+      <button className="btn btn-primary" disabled={saving || !listing.ready || !location.ready} onClick={() => void store()}>
         {t(saving ? 'transfer.saving' : 'storage.confirm')}
       </button>
     </div>

@@ -980,6 +980,8 @@ pub fn file_view(
         for k in [
             "parent_id",
             "backend",
+            "node",
+            "node_name",
             "source_url",
             "status",
             "error",

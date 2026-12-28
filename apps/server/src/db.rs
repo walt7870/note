@@ -411,6 +411,21 @@ const MIGRATIONS: &[&str] = &[
       CREATE INDEX work_jobs_user ON work_jobs(user_id,created DESC,id DESC);
       CREATE INDEX work_jobs_expiry ON work_jobs(expires) WHERE claim_hash IS NOT NULL;
     "#,
+    // 离线存储也要能删除。与元数据同一事务入队，包含目录、需求和用户的级联删除。
+    r#"
+      CREATE TABLE file_deletions (
+        backend TEXT NOT NULL,
+        object_key TEXT NOT NULL,
+        retry_at INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (backend, object_key)
+      );
+      CREATE INDEX file_deletions_due ON file_deletions(retry_at);
+      CREATE TRIGGER files_queue_delete AFTER DELETE ON files
+      WHEN OLD.backend IS NOT NULL AND OLD.object_key IS NOT NULL
+      BEGIN
+        INSERT OR IGNORE INTO file_deletions(backend, object_key) VALUES(OLD.backend, OLD.object_key);
+      END;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
