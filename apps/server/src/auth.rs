@@ -300,6 +300,16 @@ pub fn verify_token(c: &Connection, token: &str) -> ApiResult<Option<AuthContext
 }
 
 /// 全部令牌及其所属用户邮箱（管理命令用）。
+pub(crate) fn live_session(c: &Connection, uid: &str, id: &str) -> ApiResult<bool> {
+    let rec = c.query_row(
+        &format!("SELECT {TOKEN_COLS} FROM tokens t WHERE t.user_id = ? AND t.id = ? AND t.kind = 'session'"),
+        [uid, id],
+        record_from_row,
+    ).optional()?;
+    Ok(rec.is_some_and(|r| r.is_live(now_ms()))
+        && crate::users::get_user(c, uid)?.is_some_and(|user| user.is_active()))
+}
+
 pub fn list_tokens(c: &Connection) -> ApiResult<Vec<(TokenRecord, Option<String>)>> {
     Ok(c.prepare(&format!(
         "SELECT {TOKEN_COLS}, u.email FROM tokens t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.created_at"

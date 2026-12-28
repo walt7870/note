@@ -20,6 +20,7 @@ pub mod mail;
 pub mod media;
 pub mod netguard;
 pub mod objstore;
+mod personal;
 pub mod requirements;
 pub mod server;
 pub mod share;

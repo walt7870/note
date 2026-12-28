@@ -84,6 +84,9 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 | `POST /share` | write | 分享接收入口：`{text?, subject?, url?, app?, device?, client_id?}`。服务端从文本中提取第一个链接，按域名识别来源 app（`mp.weixin.qq.com`→wechat，`xhslink.com`/`xiaohongshu.com`→xhs，`b23.tv`/`bilibili.com`→bilibili，`zhihu.com`→zhihu，`douyin.com`→douyin，`weibo.com`/`weibo.cn`→weibo，其他→web，无链接→manual），以 kind=clip（无链接时为 memo）进入收件箱，原文存入 raw_payload，异步补全。返回 201 `Note` |
 | `POST /attachments` | write | multipart，字段 `file`，可带 `note_id`；只接受图片，单张最大 20 MB，每条笔记最多 50 张（409 `too_many_attachments`），超出图片空间 413 `quota_exceeded`；同一用户同一原图挂在同一笔记时返回已有记录。返回附件对象（见下） |
 | `GET /attachments/:id` | read 或签名 | 返回对外显示的文件（已去掉定位）；`?v=thumb` 缩略图、`?v=preview` 预览图（没有时退回显示文件）；`?v=orig` 原图，只认令牌、不认签名，以附件形式下载。`url` 字段自带短期签名参数 `?sig=`，方便 `<img>` 直接引用。正文里保存不带签名的路径 `/note/api/v1/attachments/<id>`（`GET /notes/:id` 原样返回），这种请求带 read 令牌即可访问；签名错误或过期且无令牌时 401；`state` 不是 `ready` 的附件签名访问返回 404 |
+| `GET /me/apps` | 登录会话 | 通过唯一的统一身份映射返回授权目录 `{state, apps}`。未配置返回 disabled，映射缺失或有歧义返回 unlinked |
+| `POST /files/:id/work` | 登录会话 | 传 `{space_id?: string \| null}`，返回 `{job, download, receipt, expires}`。下载与回传限 30 分钟，expires 为 Unix 秒 |
+| `POST /work/result` | Bearer receipt | UTF-8 纯文本 Markdown，最多 512 KiB。服务端检查原会话与文件，按 job 幂等写入所选知识库或待整理。返回 `{saved:true}` |
 | `GET /me/storage` | read | 自己的图片空间 `{used_bytes, count, quota_bytes, custom}`：按原图去重计算，缩略图、预览图不计 |
 | `GET /classifier/providers` | admin | 已配置的分类服务（不返回密钥） |
 

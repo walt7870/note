@@ -379,6 +379,10 @@ pub fn sign_attachment_ttl(secret: &str, uid: &str, id: &str, ttl_seconds: i64) 
     sign_attachment_ttl_at(secret, uid, id, now_ms(), ttl_seconds)
 }
 
+pub(crate) fn sign_until(secret: &str, uid: &str, id: &str, expires: i64) -> String {
+    hmac(secret, uid, id, &expires.to_string())
+}
+
 pub fn sign_attachment(secret: &str, uid: &str, id: &str) -> (i64, String) {
     sign_attachment_at(secret, uid, id, now_ms())
 }

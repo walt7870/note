@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertCircle, ArrowRightLeft, ChevronRight, Copy, Download, Eye, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet,
+  AlertCircle, BriefcaseBusiness, ArrowRightLeft, ChevronRight, Copy, Download, Eye, File as FileIcon, FileArchive, FileAudio, FileImage, FileSpreadsheet,
   FileText, FileVideo, Folder, FolderInput, FolderOpen, FolderPlus, Link2, Loader2, Pencil, Presentation, RefreshCw, Search, Send, Share2, Trash2, Upload, X,
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
+import { WorkDialog } from '../components/WorkDialog';
 import { TransferDialog } from '../components/TransferDialog';
 import { ShareDialog } from '../components/ShareDialog';
 import type { FileItem, FileList, FileText as FileTextData } from '../api/types';
@@ -43,6 +44,7 @@ export function FilesPage({ route }: { route: Route }) {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(q);
   const [dialog, setDialog] = useState<
+    | { kind: 'work'; item: FileItem }
     | { kind: 'transfer' }
     | { kind: 'folder' }
     | { kind: 'import' }
@@ -174,6 +176,7 @@ export function FilesPage({ route }: { route: Route }) {
     f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: t('files.menu.preview'), icon: <Eye size={16} />, run: () => open(f) },
     f.kind === 'file' && f.status === 'ready' && { label: t('common.download'), icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
     canSend && f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.send'), icon: <Send size={16} />, run: () => void send(f) },
+    f.kind === 'file' && f.status === 'ready' && { label: t('work.title'), icon: <BriefcaseBusiness size={16} />, run: () => setDialog({ kind: 'work', item: f }) },
     f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.copyLink'), icon: <Copy size={16} />, run: () => void copyLink(f) },
     f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.share'), icon: <Share2 size={16} />, run: () => setDialog({ kind: 'share', item: f }) },
     f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: t('files.menu.reimport'), icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
@@ -367,6 +370,7 @@ export function FilesPage({ route }: { route: Route }) {
           })
         }
       />
+      {dialog?.kind === 'work' && <WorkDialog file={dialog.item} close={() => setDialog(null)} />}
       {dialog?.kind === 'transfer' && <TransferDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'share' && <ShareDialog open type="file" id={dialog.item.id} title={dialog.item.name} onClose={() => setDialog(null)} />}
       <PromptDialog

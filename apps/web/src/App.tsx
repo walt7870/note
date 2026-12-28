@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, NotebookText, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
+import { House, LayoutGrid, ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, NotebookText, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -12,6 +12,7 @@ import { href, navigate, useRoute, type Route } from './lib/router';
 import { startPath } from './lib/startPage';
 import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
 import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
+import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
 import { ForgotPage, PUBLIC_SECTIONS, RegisterPage, ResetPage, VerifyPage } from './pages/auth/AccountPages';
@@ -149,6 +150,10 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
 
   let page: React.ReactNode = null;
   switch (section) {
+    case 'home':
+    case 'apps':
+      page = <HomePage key={section} apps={section === 'apps'} />;
+      break;
     case 'inbox':
       page = <InboxPage route={route} />;
       break;
@@ -275,6 +280,8 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
   const [allTags, setAllTags] = useState(false);
   const outbox = useOutbox();
   const nav: { key: string; label: string; icon: React.ReactNode; to: string; count?: string; badge?: number; kbd?: string }[] = [
+    { key: 'home', label: t('home.title'), icon: <House size={16} aria-hidden />, to: '/home' },
+    { key: 'apps', label: t('home.apps'), icon: <LayoutGrid size={16} aria-hidden />, to: '/apps' },
     { key: 'recent', label: t('nav.recent'), icon: <NotebookText size={16} aria-hidden />, to: '/recent', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
     { key: 'memo', label: t('nav.memo'), icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
     { key: 'search', label: t('common.search'), icon: <Search size={16} aria-hidden />, to: '/search', kbd: isMac ? '⌘K' : 'Ctrl K' },
@@ -461,8 +468,8 @@ function BottomNav({ section }: { section: string }) {
   const memoOn = section === 'memo';
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>
-      {side({ key: ['recent', 'inbox'], label: t('nav.recent'), icon: <NotebookText size={22} aria-hidden />, to: '/recent' })}
-      {side({ key: ['spaces', 'space', 'tag'], label: t('nav.spaces'), icon: <BookOpen size={22} aria-hidden />, to: '/spaces' })}
+      {side({ key: ['home'], label: t('home.title'), icon: <House size={22} aria-hidden />, to: '/home' })}
+      {side({ key: ['recent', 'inbox', 'spaces', 'space', 'tag', 'files', 'search'], label: t('home.library'), icon: <NotebookText size={22} aria-hidden />, to: '/recent' })}
       {/* 速记是最常用的动作：放在正中做主按钮；离线待同步的条数跟着它 */}
       <a className={`tab tab-compose ${memoOn ? 'is-on' : ''}`} href={href('/memo')} aria-current={memoOn ? 'page' : undefined} aria-label={pending ? t('nav.composePending', { count: pending }) : t('nav.compose')}
         onClick={memoOn ? focusMemo : undefined}>
@@ -471,8 +478,8 @@ function BottomNav({ section }: { section: string }) {
           {pending > 0 && <span className="badge badge-warn" aria-hidden>{pending}</span>}
         </span>
       </a>
-      {side({ key: ['search'], label: t('common.search'), icon: <Search size={22} aria-hidden />, to: '/search' })}
-      {side({ key: ['settings', 'files', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' })}
+      {side({ key: ['apps'], label: t('home.apps'), icon: <LayoutGrid size={22} aria-hidden />, to: '/apps' })}
+      {side({ key: ['settings', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' })}
     </nav>
   );
 }

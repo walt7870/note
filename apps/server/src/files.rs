@@ -578,7 +578,7 @@ pub fn file_json_ttl(st: &St, f: &FileRow, lang: crate::i18n::Lang, ttl: i64) ->
     v
 }
 
-fn sig_id(id: &str) -> String {
+pub(crate) fn sig_id(id: &str) -> String {
     format!("file:{id}")
 }
 

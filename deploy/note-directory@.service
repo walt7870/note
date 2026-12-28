@@ -1,0 +1,18 @@
+[Unit]
+Description=Note personal app directory request
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/ai-native-id/environment
+ExecStart=/usr/bin/python3 -I -B /etc/note/note-directory.py
+StandardInput=socket
+StandardOutput=socket
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RuntimeMaxSec=8
+MemoryMax=48M

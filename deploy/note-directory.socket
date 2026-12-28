@@ -1,0 +1,13 @@
+[Unit]
+Description=Note personal app directory
+
+[Socket]
+ListenStream=/run/note-directory.sock
+SocketUser=note
+SocketMode=0600
+Accept=yes
+MaxConnections=12
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

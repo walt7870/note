@@ -1,4 +1,4 @@
-export const startPages = ['recent', 'memo', 'spaces', 'search', 'settings'] as const;
+export const startPages = ['home', 'apps', 'recent', 'memo', 'spaces', 'search', 'settings'] as const;
 const key = 'note.startPage';
 // 旧版本的启动页：收件箱并进了「笔记 → 待整理」
 const renamed: Record<string, string> = { inbox: 'recent' };
@@ -15,5 +15,5 @@ export function saveStartPage(page: string) {
 }
 
 export function startPath(_phone?: boolean) {
-  return '/' + (startPage() || 'recent');
+  return '/' + (startPage() || 'home');
 }

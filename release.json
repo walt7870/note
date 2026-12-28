@@ -1,14 +1,14 @@
 {
-  "version": "0.6.2",
-  "android_version_code": 8,
+  "version": "0.7.0",
+  "android_version_code": 9,
   "notes": [
-    "「文件」新增快传，网页和安卓可在同一账号下双向传文件，接收后保存到本机",
-    "优先局域网点对点直传，支持关闭服务中转，单文件上限可设为 1–1024 MB",
-    "安卓支持使用已关联的个人 Flow 账号登录"
+    "新增首页和应用页，可固定常用入口，快速查找最近的笔记",
+    "应用页按个人 Flow 统一账号展示已开通的应用",
+    "文件可生成限时 Work 任务，支持将结果回传或手动保存到指定知识库或待整理"
   ],
   "notes_en": [
-    "Transfer files between web and Android under the same account from Files, and save them locally",
-    "LAN peer-to-peer transfer with optional relay and a configurable 1–1024 MB file limit",
-    "Android can sign in with a linked personal Flow account"
+    "Pin shortcuts and find recent notes in the new Home and Apps tabs",
+    "View apps available to your linked personal Flow account",
+    "Create time-limited Work tasks from files and save results to a space or inbox, by callback or manually"
   ]
 }

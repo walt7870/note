@@ -45,6 +45,7 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "Something went wrong on the server. Try again later.",
     ),
     ("设备已断开或正在忙", "The device is offline or busy."),
+    ("应用目录暂不可用", "App directory is currently unavailable."),
     ("无效数据", "Invalid data."),
     ("请先登录", "Sign in first."),
     ("无效设备", "Invalid device."),

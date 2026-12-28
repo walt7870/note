@@ -31,6 +31,7 @@ function LinkRow({ to, icon: Icon, children, detail }: { to: string; icon: Lucid
 function StartPicker() {
   const [page, setPage] = useState(startPage);
   const labels = {
+    home: t('home.title'), apps: t('home.apps'),
     inbox: t('nav.inbox'), memo: t('nav.memo'), recent: t('nav.recent'),
     spaces: t('nav.spaces'), search: t('common.search'), settings: t('profile.me'),
   };

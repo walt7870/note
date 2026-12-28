@@ -16,8 +16,8 @@ test('启动页按设备默认，可选固定入口并忽略未知路径', () =>
   }
   for (const page of ['settings/admin', 'login', '']) {
     saveStartPage(page);
-    assert.equal(startPath(true), '/recent');
-    assert.equal(startPath(false), '/recent');
+    assert.equal(startPath(true), '/home');
+    assert.equal(startPath(false), '/home');
   }
   // 旧版本存的「收件箱」改去笔记列表
   storage.set('note.startPage', 'inbox');
