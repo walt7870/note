@@ -107,6 +107,9 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
   const external: Entry[] = (directory?.apps || []).filter(entry => /^https:\/\//i.test(entry.url))
     .map(entry => ({ ...entry, id: 'flow.' + entry.id, icon: entry.id === 'work' ? BriefcaseBusiness : Globe }));
   if (directory?.state === 'ready') {
+    if (!external.some(entry => entry.id === 'flow.work' || new URL(entry.url).hostname === 'work.niuwancheng.cn')) {
+      local.push({ id: 'work', name: 'Work', url: 'https://work.niuwancheng.cn/#/work', icon: BriefcaseBusiness });
+    }
     external.unshift({ id: 'flow', name: 'Flow', url: 'https://flow.niuwancheng.cn/', icon: LayoutGrid });
   }
   const entries = [...local, ...external];

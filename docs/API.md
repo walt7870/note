@@ -90,6 +90,10 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 | `GET /me/storage` | read | 自己的图片空间 `{used_bytes, count, quota_bytes, custom}`：按原图去重计算，缩略图、预览图不计 |
 | `GET /classifier/providers` | admin | 已配置的分类服务（不返回密钥） |
 
+### 个人应用目录部署
+
+在与个人统一身份服务同机的 Linux 主机，将 `deploy/note-directory.py` 安装到 `/usr/local/lib/note/note-directory.py`，把同目录的 `note-directory.socket` 与 `note-directory@.service` 安装到 systemd 并启用 socket。Note 服务配置 `NOTE_DIRECTORY_SOCKET=/run/note-directory.sock`。套接字仅允许 note 用户访问。独立进程从身份服务配置读取内部授权，按统一身份查询获准访问的应用。客户端只收到目录数据。
+
 ## 分类服务接口（预留）
 
 服务端定义 `Classifier` 接口，默认不启用。配置文件 `$NOTE_DATA_DIR/classifier.json`：

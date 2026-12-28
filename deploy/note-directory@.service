@@ -4,9 +4,10 @@ Description=Note personal app directory request
 [Service]
 DynamicUser=yes
 EnvironmentFile=/etc/ai-native-id/environment
-ExecStart=/usr/bin/python3 -I -B /etc/note/note-directory.py
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/note/note-directory.py
 StandardInput=socket
 StandardOutput=socket
+StandardError=journal
 NoNewPrivileges=yes
 ProtectSystem=strict
 PrivateTmp=yes
