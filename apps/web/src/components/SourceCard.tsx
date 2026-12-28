@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { api, ApiError, errorMessage } from '../api/client';
 import { APP_LABELS, type Note, type Source } from '../api/types';
-import { navigate } from '../lib/router';
 import { findLink } from '../lib/links';
 import { t } from '../i18n';
 
@@ -156,15 +155,7 @@ export function SourceCard({ note, canWrite, onRequested, onSourceSaved }: Props
       <span className="chip">{s.device}</span>
       {origin.kind === 'note' ?
         <a className="text-link" href={'#/recent/' + encodeURIComponent(origin.id)}>{t('work.sourceNote')}</a> :
-        <button className="text-link" disabled={busy} onClick={async () => {
-          setBusy(true);
-          try {
-            const file = await api.getFile(origin.id);
-            navigate('/files?q=' + encodeURIComponent(file.name));
-          } catch (e) { setError(errorMessage(e)); }
-          finally { setBusy(false); }
-        }}>{t('work.sourceFile')}</button>}
-      {error && <span className="field-error">{error}</span>}
+        <a className="text-link" href={'#/files?file=' + encodeURIComponent(origin.id)}>{t('work.sourceFile')}</a>}
     </section>;
   }
 

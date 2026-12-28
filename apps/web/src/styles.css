@@ -1456,6 +1456,7 @@ form .storage-location, fieldset .storage-location { margin-top: 12px; }
 .file-row:first-child .file-main { border-top-left-radius: calc(var(--r-l) - 1px); }
 .file-row:last-child .file-main { border-bottom-left-radius: calc(var(--r-l) - 1px); }
 .file-row { position: relative; display: flex; align-items: center; gap: 8px; padding-right: 8px; }
+.file-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
 .file-row + .file-row { border-top: 1px solid var(--line); }
 .file-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
 .file-main:hover:not(:disabled) { background: var(--hover); }

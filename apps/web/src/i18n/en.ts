@@ -922,6 +922,8 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
   'jobs.until': 'Valid until {time}',
   'jobs.view': 'View result',
   'jobs.resume': 'Resume',
+  'jobs.chat': 'Return to Work chat',
+  'jobs.removed': 'Result deleted',
   'jobs.workspace': 'Open workspace',
   'jobs.new': 'Start again',
   'jobs.revoke': 'Revoke access',

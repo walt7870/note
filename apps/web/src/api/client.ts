@@ -225,7 +225,7 @@ export const api = {
   putPrefsTheme: (t: Theme | null) => send<Theme | null>('PUT', '/prefs/theme', t),
   share: (body: SharePayload) => send<Note>('POST', '/share', body),
   // ---- 文件 ----
-  listFiles: (q: { parent_id?: string | null; q?: string; view?: FileView; offset?: number }) => get<FileList>('/files', q),
+  listFiles: (q: { file?: string; parent_id?: string | null; q?: string; view?: FileView; offset?: number }) => get<FileList>('/files', q),
   filesUsage: () => get<FilesUsage>('/files/usage'),
   getFile: (id: string) => get<FileItem>(`/files/${encodeURIComponent(id)}`),
   createFolder: (name: string, parent_id: string | null) => send<FileItem>('POST', '/files/folders', { name, parent_id }),

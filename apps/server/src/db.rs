@@ -426,6 +426,20 @@ const MIGRATIONS: &[&str] = &[
         INSERT OR IGNORE INTO file_deletions(backend, object_key) VALUES(OLD.backend, OLD.object_key);
       END;
     "#,
+    r#"
+      ALTER TABLE work_jobs ADD COLUMN work_device TEXT;
+      ALTER TABLE work_jobs ADD COLUMN work_chat TEXT;
+      ALTER TABLE work_jobs ADD COLUMN completed INTEGER NOT NULL DEFAULT 0;
+      UPDATE work_jobs SET completed=1, instruction=NULL, claim_hash=NULL
+      WHERE EXISTS (SELECT 1 FROM notes WHERE user_id=work_jobs.user_id AND client_id='work-'||work_jobs.id);
+      -- 手动保存和自动回传都经由 notes；彻底删除结果后也不能重新领取或回传。
+      CREATE TRIGGER work_result_saved AFTER INSERT ON notes
+      WHEN substr(NEW.client_id, 1, 5) = 'work-'
+      BEGIN
+        UPDATE work_jobs SET completed=1, instruction=NULL, claim_hash=NULL
+        WHERE id=substr(NEW.client_id, 6) AND user_id=NEW.user_id;
+      END;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

@@ -1,14 +1,16 @@
 {
-  "version": "0.11.0",
-  "android_version_code": 14,
+  "version": "0.11.1",
+  "android_version_code": 15,
   "notes": [
-    "快传支持扫码打开设备中心，选好或拖入文件后即可选择接收设备",
-    "两端显示等待状态、传输方式、速度与预计剩余时间，进度停滞时给出提示",
-    "优化局域网发送和文件中转，取消或中断后可保留已选文件重试"
+    "任务和结果页可定位原文件，改名或移动后仍能在所在文件夹中高亮显示",
+    "从任务中心回到领取任务的 Work 会话，切换会话时保护已有草稿",
+    "手动保存与自动回传共用一份结果，删除后旧领取码和回执失效",
+    "快传收齐文件即可保存，等待回执时断网也能保留下载"
   ],
   "notes_en": [
-    "Scan to open Devices, then choose or drop a file and select a receiver",
-    "Track delivery, connection type, speed and remaining time on both devices, with alerts for stalls",
-    "Improved LAN and relay transfers. Retry interrupted transfers without picking the file again"
+    "Locate the original file from tasks and results, even after moving or renaming it",
+    "Return to the Work chat that claimed a task and protect drafts when switching chats",
+    "Manual saves and callbacks share a result. Old claims and callbacks expire when the result is deleted",
+    "Save a complete transfer even if the connection drops while acknowledging receipt"
   ]
 }

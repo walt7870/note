@@ -62,6 +62,7 @@ export class Transfer {
   private devices: Peer[] = [];
   private pipelined = false;
   private holding = false;
+  private receipt?: Promise<unknown>;
 
   constructor(
     private settings: Settings,
@@ -108,7 +109,7 @@ export class Transfer {
   ready() {
     if (!this.holding) return;
     this.holding = false;
-    if (this.pipelined) void this.post('ready').catch(() => {
+    if (this.pipelined) void Promise.resolve(this.receipt).then(() => this.post('ready')).catch(() => {
       if (!this.controller.signal.aborted) void this.post('leave').catch(() => {});
     });
   }
@@ -400,17 +401,13 @@ export class Transfer {
     }
   }
 
-  private async finish(job: Job) {
-    if (job.confirming) return;
+  private finish(job: Job) {
+    if (this.current !== job || job.confirming) return;
     if (job.bytes !== job.size) return this.fail();
     const download = new File([...job.parts, ...job.buffers], job.name, { type: 'application/octet-stream' });
     job.confirming = true;
-    this.update(job);
-    await this.postTo(job, { kind: 'received' }).catch(() => {});
-    if (this.current !== job) {
-      if (this.pipelined) void this.post('ready').catch(() => {});
-      return;
-    }
+    // 文件已完整到达。回执等待期间的断线或取消不能丢掉本地下载。
+    this.receipt = this.postTo(job, { kind: 'received' }).catch(() => {});
     this.holding = true;
     this.reset();
     this.result({ text: job.phase === 'direct' ? t('transfer.gotLan') : t('transfer.gotRelay'), download });

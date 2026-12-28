@@ -852,7 +852,7 @@ const FILE_CATEGORY: &str = "CASE
          'application/toml','application/epub+zip') THEN 'document'
     ELSE 'other' END";
 
-/// `GET /files?parent_id=&path=&q=`：列出某个文件夹（默认根目录），或按名称搜索全部文件。
+/// `GET /files?parent_id=&path=&q=&file=`：列出某个文件夹（默认根目录），或按名称搜索全部文件。
 pub async fn list_files(
     State(st): State<St>,
     headers: HeaderMap,
@@ -869,6 +869,7 @@ pub async fn list_files(
         .map(|s| js_trim(s).to_string())
         .filter(|s| !s.is_empty());
     let view = q_first(&q, "view").map(String::from);
+    let focus = q_first(&q, "file").map(String::from);
     let offset = q_first(&q, "offset")
         .map(str::parse::<u32>)
         .transpose()
@@ -878,10 +879,18 @@ pub async fn list_files(
     let v = st
         .db
         .run(move |c| {
-            let folder = match (&parent, &path) {
-                (Some(p), _) => Some(must_folder(c, &uid, p)?.id),
-                (None, Some(p)) => resolve_path(c, &uid, p, false)?,
-                (None, None) => None,
+            let folder = match (&focus, &parent, &path) {
+                (Some(id), None, None) if search.is_none() && view.is_none() => {
+                    let file = must_get(c, &uid, id)?;
+                    if file.kind != "file" || file.parent_id.as_deref().is_some_and(|p| p.starts_with("req:")) {
+                        return Err(not_found("文件不存在"));
+                    }
+                    file.parent_id
+                }
+                (Some(_), _, _) => return Err(bad_request("无效数据")),
+                (_, Some(p), _) => Some(must_folder(c, &uid, p)?.id),
+                (_, None, Some(p)) => resolve_path(c, &uid, p, false)?,
+                (_, None, None) => None,
             };
             let mut more = false;
             let rows: Vec<FileRow> = if let Some(view) = view.as_deref() {

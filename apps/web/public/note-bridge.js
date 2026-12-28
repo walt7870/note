@@ -66,6 +66,7 @@
     close.ariaLabel = label('关闭', 'Close');
     function dismiss() {
       observer.disconnect();
+      window.removeEventListener('hashchange', sync);
       clearTimeout(expiry);
       forget();
       host.remove();
@@ -75,15 +76,46 @@
     panel.append(box);
     const sync = () => {
       const field = document.querySelector('textarea#composer');
-      if (field && !host.isConnected) document.body.append(host);
-      if (!field && host.isConnected) host.remove();
+      const waiting = work && !field && (location.hash === '#/work' || location.hash.startsWith('#/d/'));
+      if (waiting) {
+        status.textContent = pending.cloud
+          ? label('Note 任务待领取，请打开云端工作区会话。', 'Open a cloud chat to claim your Note task.')
+          : label('Note 任务待领取，请选择或配对电脑后打开会话。', 'Choose or pair a computer and open a chat to claim your Note task.');
+      } else if (insert.hidden) {
+        status.textContent = '';
+      }
+      insert.hidden = waiting;
+      if ((waiting || field) && !host.isConnected) document.body.append(host);
+      if (!waiting && !field && host.isConnected) host.remove();
     };
     const observer = new MutationObserver(sync);
     observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('hashchange', sync);
     const expiry = setTimeout(dismiss, pending.expires - Date.now());
     sync();
 
     let draft;
+    let claimedRoute;
+    async function workChat() {
+      const match = /^#\/d\/([^/]+)\/s\/([^/?#]+)(?:[?#].*)?$/.exec(location.hash);
+      if (!match) return null;
+      const device = decodeURIComponent(match[1]);
+      const chat = decodeURIComponent(match[2]);
+      const read = async path => {
+        const response = await fetch(root + 'api/' + path, {
+          credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) throw new Error();
+        return response.json();
+      };
+      const cloud = pending.cloud || (await read('config')).cloud;
+      if (cloud) {
+        const info = await read('cloud');
+        const selected = info.workspace?.deviceId === device;
+        if (selected !== pending.cloud || (selected && (!info.available || !info.workspace.online))) return null;
+      }
+      return { code, device, chat, cloud: pending.cloud };
+    }
     insert.onclick = async () => {
       const composer = document.querySelector('textarea#composer');
       if (!composer || !composer.getClientRects().length || composer.disabled || composer.readOnly) {
@@ -99,26 +131,31 @@
       const route = location.href;
       insert.disabled = true;
       try {
-        if (pending.cloud) {
-          const response = await fetch(root + 'api/cloud', { credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
-          const info = response.ok && await response.json();
-          const device = info?.workspace?.deviceId;
-          if (!info?.available || !info.workspace?.online || !device ||
-              !location.hash.startsWith('#/d/' + encodeURIComponent(device) + '/s/')) {
-            status.textContent = label('请先在 Work 打开在线的云端工作区会话。', 'Open a chat in your online cloud workspace first.');
+        if (!draft) {
+          const data = work ? await workChat() : null;
+          if (work && !data) {
+            status.textContent = pending.cloud
+              ? label('请先打开在线的云端工作区会话。', 'Open a chat in your online cloud workspace first.')
+              : label('请先打开已配对电脑的会话。', 'Open a chat on a paired computer first.');
             return;
           }
           if (route !== location.href || !host.isConnected || !composer.isConnected || composer.value) return;
-        }
-        if (!draft) {
-          const response = await fetch(base + '/work/claim', { method: 'POST', body: code, credentials: 'omit', redirect: 'error' });
+          const response = await fetch(base + '/work/claim', {
+            method: 'POST', body: data ? JSON.stringify(data) : code, credentials: 'omit', redirect: 'error',
+          });
+          if (response.status === 403 || response.status === 409) {
+            status.textContent = label('任务已失效或已领取，请回 Note 任务中心查看。', 'Task unavailable or already claimed. Check Tasks in Note.');
+            forget();
+            return;
+          }
           if (!response.ok) throw new Error();
           draft = prompt(await response.json());
+          claimedRoute = route;
           forget();
         }
         if (!host.isConnected) return;
-        if (route !== location.href || !composer.isConnected || composer.value || composer.disabled || composer.readOnly) {
-          status.textContent = label('会话已变化，请重新确认。', 'Chat changed. Confirm again.');
+        if (claimedRoute !== location.href || !composer.isConnected || composer.value || composer.disabled || composer.readOnly) {
+          status.textContent = label('请回到领取任务时的会话，清空草稿后再次带入。', 'Return to the original chat with an empty draft and insert again.');
           return;
         }
         composer.value = draft;

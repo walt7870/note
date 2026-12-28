@@ -48,16 +48,15 @@ async fn storage_views_respect_ownership_and_attachment_boundaries() {
     assert_eq!(item.status, 201);
     let req = env.post("/requirements", json!({"title":"internal"})).await;
     let id = req.data["id"].as_str().unwrap();
-    assert_eq!(
-        upload(
-            &env,
-            &format!("name=private.md&req_id={id}"),
-            b"private".to_vec()
-        )
-        .await
-        .status,
-        201
-    );
+    let private = upload(
+        &env,
+        &format!("name=private.md&req_id={id}"),
+        b"private".to_vec(),
+    )
+    .await;
+    assert_eq!(private.status, 201);
+    let hidden = format!("/files?file={}", private.data["id"].as_str().unwrap());
+    assert_eq!(env.get(&hidden).await.status, 404);
     for view in ["recent", "document", "largest"] {
         let data = env.get(&format!("/files?view={view}")).await.data;
         assert_eq!(data["items"].as_array().unwrap().len(), 1);
@@ -84,6 +83,30 @@ async fn storage_views_respect_ownership_and_attachment_boundaries() {
         .await;
     assert_eq!(stats.data["stores"][0]["bytes"], 11);
     assert!(!stats.text.contains("private.md"));
+
+    let file = item.data["id"].as_str().unwrap();
+    let locate = format!("/files?file={file}");
+    assert_eq!(
+        env.req_as(Some(&reader), "GET", &locate, None).await.status,
+        404
+    );
+    upload(&env, "name=note.md", b"other".to_vec()).await;
+    assert_eq!(env.get(&locate).await.data["folder"], parent);
+    env.req(
+        "PATCH",
+        &format!("/files/{file}"),
+        Some(json!({"name":"new.md","parent_id":null})),
+    )
+    .await;
+    let moved = env.get(&locate).await.data;
+    assert_eq!(moved["folder"], Value::Null);
+    assert!(
+        moved["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["id"] == file && f["name"] == "new.md")
+    );
 }
 
 #[tokio::test]

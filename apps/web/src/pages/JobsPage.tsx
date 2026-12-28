@@ -17,8 +17,10 @@ interface Job {
   created: number;
   expires: number;
   result: string | null;
+  device?: string | null;
+  chat?: string | null;
   revoked: boolean;
-  status: 'saved' | 'claimed' | 'pending' | 'expired' | 'revoked' | 'changed' | 'missing' | 'generated';
+  status: 'saved' | 'removed' | 'claimed' | 'pending' | 'expired' | 'revoked' | 'changed' | 'missing' | 'generated';
 }
 
 function active(job: Job) {
@@ -29,6 +31,7 @@ export function Tasks({ compact = false }: { compact?: boolean }) {
   const [jobs, setJobs] = useState<Job[]>();
   const [version, setVersion] = useState(0);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Job>();
   const [dialog, setDialog] = useState<{ job: Job; handoff?: Handoff; manualJob?: string }>();
@@ -44,9 +47,12 @@ export function Tasks({ compact = false }: { compact?: boolean }) {
       loading = true;
       try {
         const { data } = await request<{ items: Job[] }>('/work/jobs', { signal: controller.signal });
-        if (!controller.signal.aborted) setJobs(data.items);
+        if (!controller.signal.aborted) {
+          setJobs(data.items);
+          setLoadError('');
+        }
       } catch (e) {
-        if (!controller.signal.aborted) setError(errorMessage(e));
+        if (!controller.signal.aborted) setLoadError(errorMessage(e));
       } finally { loading = false; }
     }
     void load();
@@ -87,12 +93,15 @@ export function Tasks({ compact = false }: { compact?: boolean }) {
           className={key === filter ? 'is-on' : ''} onClick={() => setFilter(key)}>{t(`jobs.${key}`)}</button>)}
       </div>
     </>}
-    {error && <p role="alert" className="field-error">{error}</p>}
-    {!jobs && !error && <span className="spinner" />}
+    {(error || loadError) && <p role="alert" className="field-error">{error || loadError}</p>}
+    {!jobs && !error && !loadError && <span className="spinner" />}
     {jobs && !visible.length && <p className="hub-empty">{t(filter === 'all' ? 'jobs.empty' : 'jobs.none')}</p>}
     {visible.map(job => {
       const title = job.name === null ? t('jobs.missing') : job.name || t('note.untitled');
-      const source = job.note ? '#/recent/' + job.source : '#/files?q=' + encodeURIComponent(job.name || '');
+      const source = job.note ? '#/recent/' + job.source : '#/files?file=' + encodeURIComponent(job.source);
+      const chat = job.target !== 'dsh' && job.device && job.chat
+        ? 'https://work.niuwancheng.cn/amphion-work/#/d/' + encodeURIComponent(job.device) + '/s/' + encodeURIComponent(job.chat)
+        : null;
       const target = t(job.target === 'cloud' ? 'jobs.cloud' : job.target === 'dsh' ? 'jobs.paired' : 'jobs.local');
       const location = job.space ? spaces?.find(s => s.id === job.space)?.name : t('nav.inbox');
       return <article className="job-item" key={job.id}>
@@ -109,10 +118,10 @@ export function Tasks({ compact = false }: { compact?: boolean }) {
           <div className="job-actions">
             {job.result && <a className="btn btn-primary" href={'#/recent/' + job.result}>{t('jobs.view')}</a>}
             {job.status === 'pending' && <button className="btn btn-primary" disabled={busy} onClick={() => void action(job,'resume')}>{t('jobs.resume')}</button>}
-            {job.status === 'claimed' && <a className="btn" target="_blank" rel="noopener noreferrer"
-              href={job.target === 'dsh' ? 'https://www.niuwancheng.cn/dsh/' : 'https://work.niuwancheng.cn/amphion-work/#/work'}>
-              {t('jobs.workspace')} <ArrowUpRight size={15} /></a>}
-            {!job.result && !job.revoked && job.name !== null && <button className="btn" onClick={() => setDialog({job, manualJob:job.id})}>{t('work.manual')}</button>}
+            {(chat || job.status === 'claimed') && <a className="btn" target="_blank" rel="noopener noreferrer"
+              href={chat ?? (job.target === 'dsh' ? 'https://www.niuwancheng.cn/dsh/' : 'https://work.niuwancheng.cn/amphion-work/#/work')}>
+              {t(chat ? 'jobs.chat' : 'jobs.workspace')} <ArrowUpRight size={15} /></a>}
+            {!job.result && job.status !== 'removed' && !job.revoked && job.name !== null && <button className="btn" onClick={() => setDialog({job, manualJob:job.id})}>{t('work.manual')}</button>}
             {job.name !== null && !active(job) && <button className="btn" onClick={() => setDialog({job})}>{t('jobs.new')}</button>}
             {job.name !== null && <a className="text-link" href={source}>{t(job.note ? 'work.sourceNote' : 'work.sourceFile')}</a>}
             {!job.revoked && job.expires > Date.now()/1000 && <button className="text-link" onClick={() => setConfirm(job)}>{t('jobs.revoke')}</button>}

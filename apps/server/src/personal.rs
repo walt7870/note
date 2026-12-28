@@ -326,7 +326,8 @@ pub(crate) fn authorizes(
     source: &str,
 ) -> ApiResult<bool> {
     let session:Option<String>=c.query_row(
-        "SELECT session_id FROM work_jobs WHERE user_id=? AND id=? AND source_id=? AND revoked IS NULL AND expires>?",
+        "SELECT session_id FROM work_jobs j WHERE user_id=? AND id=? AND source_id=? AND revoked IS NULL AND expires>?
+         AND (completed=0 OR EXISTS(SELECT 1 FROM notes WHERE user_id=j.user_id AND client_id='work-'||j.id AND status!='trash'))",
         rusqlite::params![user,id,source,now_ms()/1000],|row|row.get(0)).optional()?;
     match session {
         Some(session) => crate::auth::live_session(c, user, &session),
@@ -369,7 +370,9 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
     st.db
         .run(move |c| {
             crate::db::tx(c, |c| {
-                if !crate::auth::live_session(c, &job.user, &job.session)? || (job.tracked && !authorizes(c,&job.user,&job.id,&job.file)?) {
+                if !crate::auth::live_session(c, &job.user, &job.session)?
+                    || (job.tracked && !authorizes(c, &job.user, &job.id, &job.file)?)
+                {
                     return Err(denied());
                 }
                 let agent = if job.dsh { "DSH" } else { "Work" };
@@ -412,12 +415,30 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
                     ..Default::default()
                 };
                 store.create_note_in(c, &job.user, &input)?;
-                c.execute("UPDATE work_jobs SET instruction=NULL,claim_hash=NULL WHERE id=? AND user_id=?", [&job.id,&job.user])?;
                 Ok(())
             })
         })
         .await?;
     Ok(private(json!({"saved":true})))
+}
+
+#[derive(Deserialize)]
+struct WorkClaim {
+    code: String,
+    device: String,
+    chat: String,
+    cloud: bool,
+}
+
+impl WorkClaim {
+    fn valid_id(id: &str) -> bool {
+        !id.is_empty()
+            && id.len() <= 256
+            && !matches!(id, "." | "..")
+            && !id
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\' | '?' | '#'))
+    }
 }
 
 // Re-read the exact source revision. The database contains no copies of note bodies or bearer tokens.
@@ -426,9 +447,9 @@ fn load_pending(
     st: &St,
     id: &str,
     uid: &str,
-    origin: Option<&str>,
+    claim: Option<(&str, Option<&WorkClaim>)>,
 ) -> ApiResult<Value> {
-    let (job, instruction, revision, expires) = c.query_row(
+    let (job, instruction, revision, expires, target) = c.query_row(
         "SELECT session_id,source_id,note,target,space_id,instruction,revision,expires FROM work_jobs
          WHERE id=? AND user_id=? AND claim_hash IS NOT NULL AND revoked IS NULL AND expires>?
          AND NOT EXISTS(SELECT 1 FROM notes WHERE user_id=? AND client_id='work-'||?)",
@@ -444,24 +465,24 @@ fn load_pending(
                 space: r.get(4)?,
                 tracked: true,
             };
-            Ok((job, r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?, r.get::<_, i64>(7)?))
+            Ok((job, r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?, r.get::<_, i64>(7)?, r.get::<_, String>(3)?))
         },
     ).optional()?.ok_or_else(denied)?;
     if !crate::auth::live_session(c, uid, &job.session)? {
         return Err(denied());
     }
-    if let Some(origin) = origin {
+    if let Some((origin, chat)) = claim {
         let expected = if job.dsh {
             "https://www.niuwancheng.cn"
         } else {
             "https://work.niuwancheng.cn"
         };
-        if origin != expected {
+        if origin != expected || chat.is_some_and(|c| job.dsh || c.cloud != (target == "cloud")) {
             return Err(denied());
         }
         c.execute(
-            "UPDATE work_jobs SET claimed=?,claim_hash=NULL,instruction=NULL WHERE id=?",
-            rusqlite::params![now_ms() / 1000, id],
+            "UPDATE work_jobs SET claimed=?,claim_hash=NULL,instruction=NULL,work_device=?,work_chat=? WHERE id=?",
+            rusqlite::params![now_ms() / 1000, chat.map(|c| &c.device), chat.map(|c| &c.chat), id],
         )?;
     }
     let (name, content, current) = material(c, st, &job)?;
@@ -479,13 +500,26 @@ fn load_pending(
         content,
         instruction,
         expires,
-        origin.is_none(),
+        claim.is_none(),
     )
 }
 
 pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
-    let raw = axum::body::to_bytes(body, 64).await.map_err(|_| denied())?;
-    let hash = crate::auth::sha256_hex(std::str::from_utf8(&raw).map_err(|_| denied())?);
+    let raw = axum::body::to_bytes(body, 2048)
+        .await
+        .map_err(|_| denied())?;
+    let text = std::str::from_utf8(&raw).map_err(|_| denied())?;
+    // DSH 和旧版 Work 直接发送领取码，新版 Work 用 text/plain 携带会话定位信息。
+    let chat = if text.starts_with('{') {
+        let data: WorkClaim = serde_json::from_str(text).map_err(|_| denied())?;
+        if !WorkClaim::valid_id(&data.device) || !WorkClaim::valid_id(&data.chat) {
+            return Err(denied());
+        }
+        Some(data)
+    } else {
+        None
+    };
+    let hash = crate::auth::sha256_hex(chat.as_ref().map_or(text, |c| c.code.as_str()));
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
@@ -504,7 +538,7 @@ pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiR
                     )
                     .optional()?
                     .ok_or_else(denied)?;
-                load_pending(c, &app, &id, &uid, Some(&origin))
+                load_pending(c, &app, &id, &uid, Some((&origin, chat.as_ref())))
             })
         })
         .await?;
@@ -552,11 +586,12 @@ pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Respons
     let items = st.db.run(move |c| {
         let mut query = c.prepare(
             "SELECT j.id,j.source_id,j.note,j.target,j.space_id,j.created,j.expires,j.claimed,j.revoked,
-                COALESCE(n.title,f.name),r.id,j.session_id,j.revision,n.version,j.claim_hash IS NOT NULL
+                COALESCE(n.title,f.name),r.id,j.session_id,j.revision,n.version,j.claim_hash IS NOT NULL,
+                j.work_device,j.work_chat,j.completed
             FROM work_jobs j
             LEFT JOIN notes n ON j.note=1 AND n.id=j.source_id AND n.user_id=j.user_id AND n.status!='trash'
             LEFT JOIN files f ON j.note=0 AND f.id=j.source_id AND f.user_id=j.user_id AND f.status='ready'
-            LEFT JOIN notes r ON r.user_id=j.user_id AND r.client_id='work-'||j.id
+            LEFT JOIN notes r ON r.user_id=j.user_id AND r.client_id='work-'||j.id AND r.status!='trash'
             WHERE j.user_id=? ORDER BY j.created DESC,j.id DESC LIMIT 100")?;
         let mut rows = query.query([&uid])?;
         let mut items = Vec::new();
@@ -568,6 +603,8 @@ pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Respons
             let revoked = r.get::<_, Option<i64>>(8)?.is_some();
             let status = if result.is_some() {
                 "saved"
+            } else if r.get::<_, bool>(17)? {
+                "removed"
             } else if revoked {
                 "revoked"
             } else if expires <= now || !crate::auth::live_session(c, &uid, &r.get::<_, String>(11)?)? {
@@ -586,7 +623,8 @@ pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Respons
             items.push(json!({
                 "id":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"note":r.get::<_,bool>(2)?,
                 "target":r.get::<_,String>(3)?,"space":r.get::<_,Option<String>>(4)?,
-                "created":r.get::<_,i64>(5)?,"expires":expires,"name":name,"status":status,"result":result,"revoked":revoked
+                "created":r.get::<_,i64>(5)?,"expires":expires,"name":name,"status":status,"result":result,"revoked":revoked,
+                "device":r.get::<_, Option<String>>(15)?, "chat":r.get::<_, Option<String>>(16)?
             }));
         }
         Ok(items)
@@ -605,5 +643,7 @@ pub async fn state(
         .db
         .run(move |c| store.find_by_client_id(c, &auth.user.id, &format!("work-{id}")))
         .await?;
-    Ok(private(json!({"note":note.map(|n|n["id"].clone())})))
+    Ok(private(
+        json!({"note":note.filter(|n| n["status"] != "trash").map(|n|n["id"].clone())}),
+    ))
 }

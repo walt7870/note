@@ -41,11 +41,13 @@ const ICONS: Record<ReturnType<typeof fileGroup>, ReactNode> = {
 /** 文件：按文件夹浏览、上传、从链接转存、预览与下载。路由 #/files 或 #/files/<文件夹 id>，?q= 为按名称搜索。 */
 export function FilesPage({ route }: { route: Route }) {
   const view = fileViews.find(value => value === route.query.get('view'));
-  const folderId = view ? null : route.parts[1] ?? null;
+  const routeFolder = view ? null : route.parts[1] ?? null;
   const requested = Number(route.query.get('page'));
   const page = view && Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
   const q = route.query.get('q') ?? '';
   const [data, setData] = useState<FileList | null>(null);
+  const focus = !view && !q ? route.query.get('file') : null;
+  const folderId = focus ? data?.folder ?? null : routeFolder;
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(q);
   const [dialog, setDialog] = useState<
@@ -74,12 +76,13 @@ export function FilesPage({ route }: { route: Route }) {
     const id = ++reqId.current;
     setError(null);
     try {
-      const r = await api.listFiles(view ? { view, q, offset: (page - 1) * 100 } : q ? { q } : { parent_id: folderId });
+      const r = await api.listFiles(view ? { view, q, offset: (page - 1) * 100 }
+        : q ? { q } : focus ? { file: focus } : { parent_id: routeFolder });
       if (id === reqId.current) setData(r);
     } catch (e) {
       if (id === reqId.current) setError(errorMessage(e));
     }
-  }, [folderId, q, view, page]);
+  }, [routeFolder, focus, q, view, page]);
 
   useEffect(() => {
     setData(null);
@@ -101,7 +104,7 @@ export function FilesPage({ route }: { route: Route }) {
   const folderName = data?.path.length ? data.path[data.path.length - 1].name : t('files.all');
   const upload = (files: File[]) => {
     if (!files.length) return;
-    if (!location.ready) return toast({ tone: 'error', text: t('storage.unavailable') });
+    if (!data || !location.ready) return toast({ tone: 'error', text: t('storage.unavailable') });
     const max = data?.usage.max_file_bytes;
     const tooBig = max ? files.filter((f) => f.size > max) : [];
     if (tooBig.length) {
@@ -184,7 +187,7 @@ export function FilesPage({ route }: { route: Route }) {
     !!(view || q) && f.kind === 'file' && {
       label: t('storage.locate'),
       icon: <FolderOpen size={16} />,
-      run: () => navigate(f.parent_id ? '/files/' + f.parent_id : '/files'),
+      run: () => navigate('/files?file=' + encodeURIComponent(f.id)),
     },
     f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: t('files.menu.preview'), icon: <Eye size={16} />, run: () => open(f) },
     f.kind === 'file' && f.status === 'ready' && { label: t('common.download'), icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
@@ -247,17 +250,17 @@ export function FilesPage({ route }: { route: Route }) {
             <ArrowRightLeft size={15} aria-hidden />
             {t('transfer.title')}
           </button>
-          <button className="btn" onClick={() => setDialog({ kind: 'import' })}>
+          <button className="btn" disabled={!data} onClick={() => setDialog({ kind: 'import' })}>
             <Link2 size={15} aria-hidden />
             <span className="hide-xs">{t('files.import')}</span>
             <span className="show-compact">{t('files.importShort')}</span>
           </button>
-          {!view && <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!!q} title={q ? t('files.newFolderNoSearch') : undefined}>
+          {!view && <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!data || !!q} title={q ? t('files.newFolderNoSearch') : undefined}>
             <FolderPlus size={15} aria-hidden />
             <span className="hide-xs">{t('files.newFolder')}</span>
             <span className="show-compact">{t('files.newFolderShort')}</span>
           </button>}
-          <button className="btn btn-primary" disabled={!location.ready} onClick={() => fileInput.current?.click()}>
+          <button className="btn btn-primary" disabled={!data || !location.ready} onClick={() => fileInput.current?.click()}>
             <Upload size={15} aria-hidden />
             {t('files.upload')}
           </button>
@@ -376,7 +379,7 @@ export function FilesPage({ route }: { route: Route }) {
         ) : (
           <ul className="file-list" aria-label={q ? t('files.results') : folderName}>
             {data.items.map((f) => (
-              <FileRow key={f.id} f={f} onOpen={() => open(f)} menu={menuFor(f)} onRetry={() => void retryImport(f)} />
+              <FileRow key={f.id} f={f} focused={focus === f.id} onOpen={() => open(f)} menu={menuFor(f)} onRetry={() => void retryImport(f)} />
             ))}
           </ul>
         )}
@@ -477,7 +480,8 @@ export function FilesPage({ route }: { route: Route }) {
           void run(async () => {
             if (dialog?.kind !== 'delete') return;
             await api.deleteFile(dialog.item.id);
-            await load();
+            if (focus === dialog.item.id) navigate(folderId ? '/files/' + folderId : '/files', true);
+            else await load();
           })
         }
       />
@@ -512,7 +516,11 @@ export function FilesPage({ route }: { route: Route }) {
   );
 }
 
-function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void; menu: (MenuItem | false)[]; onRetry: () => void }) {
+function FileRow({ f, focused, onOpen, menu, onRetry }: { f: FileItem; focused: boolean; onOpen: () => void; menu: (MenuItem | false)[]; onRetry: () => void }) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView({ block: 'center' });
+  }, [focused]);
   const g = fileGroup(f);
   const host = hostOf(f.source_url);
   const label =
@@ -560,7 +568,7 @@ function FileRow({ f, onOpen, menu, onRetry }: { f: FileItem; onOpen: () => void
   const p = f.status === 'importing' ? f.progress : undefined;
   const ratio = p?.total ? Math.min(p.received / p.total, 1) : null;
   return (
-    <li className={`file-row ${f.status === 'failed' ? 'is-failed' : ''}`}>
+    <li ref={row} aria-current={focused || undefined} className={`file-row ${f.status === 'failed' ? 'is-failed' : ''}`}>
       <button className="file-main" onClick={onOpen} aria-label={label} disabled={f.kind === 'file' && f.status !== 'ready'}>
         <span className={`file-ic file-ic-${g}`}>{ICONS[g]}</span>
         <span className="file-text">
