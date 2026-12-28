@@ -1881,6 +1881,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             "/admin/invites/{id}",
             axum::routing::delete(crate::account::admin_revoke_invite),
         )
+        .route("/admin/storage", get(crate::files::admin_storage))
         .route("/admin/users", get(crate::account::admin_list_users))
         .route(
             "/admin/users/{id}",

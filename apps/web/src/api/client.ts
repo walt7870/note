@@ -2,7 +2,7 @@ import { clearToken, getBaseUrl, getToken } from '../lib/settings';
 import type { Theme } from '@note/theme';
 import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
-  Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
+  Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, FileView, StorageOverview, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
   ReqPriority, ReqStatus, Requirement, RequirementSummary, ShareTargets, Team, TeamDetail,
   MyShareItem, PublicOpen, PublicPeek, SharedFile, SharedNote, SharedWithMeItem, ShareInfo, ShareLink, ShareResType,
   VaultAccess, VaultItem, VaultKind, VaultPlain,
@@ -182,6 +182,7 @@ export const api = {
   listInvites: () => get<Invite[]>('/admin/invites'),
   createInvite: (body: { max_uses?: number; expires_in_days?: number; note?: string }) => send<Invite>('POST', '/admin/invites', body),
   revokeInvite: (id: string) => send<unknown>('DELETE', `/admin/invites/${encodeURIComponent(id)}`),
+  storageOverview: () => get<StorageOverview>('/admin/storage'),
   listUsers: () => get<AdminUser[]>('/admin/users'),
   myStorage: () => get<Storage>('/me/storage'),
   patchUser: (id: string, body: { status?: 'active' | 'disabled'; role?: 'admin' | 'member'; email_verified?: boolean; storage_quota_mb?: number | null; files_quota_mb?: number | null }) =>
@@ -224,7 +225,7 @@ export const api = {
   putPrefsTheme: (t: Theme | null) => send<Theme | null>('PUT', '/prefs/theme', t),
   share: (body: SharePayload) => send<Note>('POST', '/share', body),
   // ---- 文件 ----
-  listFiles: (q: { parent_id?: string | null; q?: string }) => get<FileList>('/files', q),
+  listFiles: (q: { parent_id?: string | null; q?: string; view?: FileView; offset?: number }) => get<FileList>('/files', q),
   filesUsage: () => get<FilesUsage>('/files/usage'),
   getFile: (id: string) => get<FileItem>(`/files/${encodeURIComponent(id)}`),
   createFolder: (name: string, parent_id: string | null) => send<FileItem>('POST', '/files/folders', { name, parent_id }),

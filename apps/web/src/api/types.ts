@@ -298,12 +298,26 @@ export interface FileItem {
   path?: { id: string; name: string }[];
 }
 
+export const fileViews = ['recent', 'image', 'video', 'audio', 'document', 'other', 'largest'] as const;
+export type FileView = typeof fileViews[number];
+
+export interface StorageOverview {
+  stores: { backend: 'local' | 's3' | null; bytes: number; count: number }[];
+  default_backend: 'local' | 's3';
+  default_quota: number;
+  max_file_bytes: number;
+  free_bytes: number | null;
+  min_free_bytes: number;
+}
+
 export interface FilesUsage extends Storage {
+  categories?: { category: Exclude<FileView, 'recent' | 'largest'> | 'attachments'; bytes: number; count: number }[];
   max_file_bytes: number;
   backend: 'local' | 's3';
 }
 
 export interface FileList {
+  more?: boolean;
   folder: string | null;
   path: { id: string; name: string }[];
   items: FileItem[];

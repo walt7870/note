@@ -595,6 +595,42 @@ fn usage_json(c: &Connection, st: &St, uid: &str) -> ApiResult<Value> {
     }))
 }
 
+/// 只返回按存储位置汇总的用量，避免向管理端传递文件名、对象键和连接配置。
+pub async fn admin_storage(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
+    authenticate(&st, &headers, "admin").await?;
+    let stores = st
+        .db
+        .run(|c| {
+            let mut stmt = c.prepare(
+                "SELECT backend, COUNT(*), SUM(size) FROM files
+             WHERE kind = 'file' AND status = 'ready' GROUP BY backend ORDER BY backend",
+            )?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(json!({
+                        "backend": row.get::<_, Option<String>>(0)?,
+                        "count": row.get::<_, i64>(1)?,
+                        "bytes": row.get::<_, i64>(2)?,
+                    }))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await?;
+    let files = &st.files.0;
+    Ok(ok_json(
+        200,
+        &json!({
+            "stores": stores,
+            "default_backend": files.cfg.default_backend.as_str(),
+            "default_quota": files.cfg.default_quota,
+            "max_file_bytes": files.cfg.max_file_bytes,
+            "free_bytes": free_bytes(&files.data_dir),
+            "min_free_bytes": files.cfg.min_free_bytes,
+        }),
+    ))
+}
+
 /// 管理员用户列表里的文件空间。
 pub fn files_storage_json(c: &Connection, uid: &str, default: i64) -> ApiResult<Value> {
     let (used, count) = files_used(c, uid)?;
@@ -764,6 +800,18 @@ fn object_key(uid: &str, id: &str) -> String {
 
 // ───────────────────────────── 接口 ─────────────────────────────
 
+// 文件视图和空间统计共用分类规则。需求附件只计入用量，不进入文件视图。
+const FILE_CATEGORY: &str = "CASE
+    WHEN parent_id LIKE 'req:%' THEN 'attachments'
+    WHEN mime LIKE 'image/%' THEN 'image'
+    WHEN mime LIKE 'audio/%' THEN 'audio'
+    WHEN mime LIKE 'video/%' THEN 'video'
+    WHEN mime LIKE 'text/%' OR mime LIKE 'application/vnd.openxmlformats-officedocument.%'
+      OR mime IN ('application/pdf','application/msword','application/vnd.ms-excel',
+         'application/vnd.ms-powerpoint','application/json','application/xml','application/yaml',
+         'application/toml','application/epub+zip') THEN 'document'
+    ELSE 'other' END";
+
 /// `GET /files?parent_id=&path=&q=`：列出某个文件夹（默认根目录），或按名称搜索全部文件。
 pub async fn list_files(
     State(st): State<St>,
@@ -780,6 +828,12 @@ pub async fn list_files(
     let search = q_first(&q, "q")
         .map(|s| js_trim(s).to_string())
         .filter(|s| !s.is_empty());
+    let view = q_first(&q, "view").map(String::from);
+    let offset = q_first(&q, "offset")
+        .map(str::parse::<u32>)
+        .transpose()
+        .map_err(|_| bad_request("offset 无效"))?
+        .unwrap_or_default();
     let st2 = st.clone();
     let v = st
         .db
@@ -789,7 +843,27 @@ pub async fn list_files(
                 (None, Some(p)) => resolve_path(c, &uid, p, false)?,
                 (None, None) => None,
             };
-            let rows: Vec<FileRow> = if let Some(s) = &search {
+            let mut more = false;
+            let rows: Vec<FileRow> = if let Some(view) = view.as_deref() {
+                let order = match view {
+                    "largest" => "size DESC, id DESC",
+                    "recent" | "document" | "image" | "audio" | "video" | "other" => "updated_at DESC, id DESC",
+                    _ => return Err(bad_request("view 无效")),
+                };
+                let all = matches!(view, "largest" | "recent");
+                let mut stmt = c.prepare(&format!(
+                    "SELECT {COLS} FROM files WHERE user_id = ? AND kind = 'file'
+                     AND status = 'ready' AND (parent_id IS NULL OR parent_id NOT LIKE 'req:%')
+                     AND (? OR ({FILE_CATEGORY}) = ?) AND instr(lower(name), lower(?)) > 0
+                     ORDER BY {order} LIMIT 101 OFFSET ?"
+                ))?;
+                let mut rows = stmt
+                    .query_map(params![uid, all, view, search.as_deref().unwrap_or(""), offset], row_of)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                more = rows.len() > 100;
+                rows.truncate(100);
+                rows
+            } else if let Some(s) = &search {
                 let like = format!(
                     "%{}%",
                     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
@@ -808,6 +882,7 @@ pub async fn list_files(
             };
             Ok(json!({
                 "folder": folder,
+                "more": more,
                 "path": breadcrumb(c, &uid, folder.as_deref())?,
                 "items": rows.iter().map(|f| file_json(&st2, f, lang)).collect::<Vec<_>>(),
                 "usage": usage_json(c, &st2, &uid)?,
@@ -821,7 +896,28 @@ pub async fn list_files(
 pub async fn files_usage(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     let uid = authenticate(&st, &headers, "read").await?.user.id;
     let st2 = st.clone();
-    let v = st.db.run(move |c| usage_json(c, &st2, &uid)).await?;
+    let v = st
+        .db
+        .run(move |c| {
+            let mut usage = usage_json(c, &st2, &uid)?;
+            let mut stmt = c.prepare(&format!(
+                "SELECT {FILE_CATEGORY} AS category, COUNT(*), SUM(size)
+             FROM files WHERE user_id = ? AND kind = 'file' AND status = 'ready'
+             GROUP BY category ORDER BY SUM(size) DESC, category"
+            ))?;
+            let categories = stmt
+                .query_map([uid], |row| {
+                    Ok(json!({
+                        "category": row.get::<_, String>(0)?,
+                        "count": row.get::<_, i64>(1)?,
+                        "bytes": row.get::<_, i64>(2)?,
+                    }))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            usage["categories"] = json!(categories);
+            Ok(usage)
+        })
+        .await?;
     Ok(ok_json(200, &v))
 }
 

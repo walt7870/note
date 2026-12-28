@@ -109,10 +109,10 @@ export function ProfileHome() {
             </div>
           </section>
           <section className="profile-storage">
-            <h2>{t('profile.storage')}</h2>
+            <h2><a className="storage-heading" href="#/settings/storage">{t('profile.storage')}<ChevronRight size={16} /></a></h2>
             <div className="profile-group">
               <div>{t('settings.account.imageStorage')}<StorageMeter /></div>
-              <div>{t('profile.fileStorage')}<StorageMeter kind="files" /></div>
+              <a href="#/settings/storage">{t('profile.fileStorage')}<StorageMeter kind="files" /></a>
             </div>
           </section>
         </div>

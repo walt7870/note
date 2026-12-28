@@ -7,6 +7,7 @@ import { api, errorMessage, resolveAssetUrl } from '../api/client';
 import { WorkDialog } from '../components/WorkDialog';
 import { TransferDialog } from '../components/TransferDialog';
 import { ShareDialog } from '../components/ShareDialog';
+import { fileViews } from '../api/types';
 import type { FileItem, FileList, FileText as FileTextData } from '../api/types';
 import { ConfirmDialog, Dialog, PromptDialog } from '../components/Dialog';
 import { FolderBrowser, useFolderListing } from '../components/FolderBrowser';
@@ -38,7 +39,10 @@ const ICONS: Record<ReturnType<typeof fileGroup>, ReactNode> = {
 
 /** 文件：按文件夹浏览、上传、从链接转存、预览与下载。路由 #/files 或 #/files/<文件夹 id>，?q= 为按名称搜索。 */
 export function FilesPage({ route }: { route: Route }) {
-  const folderId = route.parts[1] ?? null;
+  const view = fileViews.find(value => value === route.query.get('view'));
+  const folderId = view ? null : route.parts[1] ?? null;
+  const requested = Number(route.query.get('page'));
+  const page = view && Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
   const q = route.query.get('q') ?? '';
   const [data, setData] = useState<FileList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,12 +72,12 @@ export function FilesPage({ route }: { route: Route }) {
     const id = ++reqId.current;
     setError(null);
     try {
-      const r = await api.listFiles(q ? { q } : { parent_id: folderId });
+      const r = await api.listFiles(view ? { view, q, offset: (page - 1) * 100 } : q ? { q } : { parent_id: folderId });
       if (id === reqId.current) setData(r);
     } catch (e) {
       if (id === reqId.current) setError(errorMessage(e));
     }
-  }, [folderId, q]);
+  }, [folderId, q, view, page]);
 
   useEffect(() => {
     setData(null);
@@ -173,6 +177,11 @@ export function FilesPage({ route }: { route: Route }) {
   const canSend = canShareFiles();
 
   const menuFor = (f: FileItem): (MenuItem | false)[] => [
+    !!(view || q) && f.kind === 'file' && {
+      label: t('storage.locate'),
+      icon: <FolderOpen size={16} />,
+      run: () => navigate(f.parent_id ? '/files/' + f.parent_id : '/files'),
+    },
     f.kind === 'file' && f.status === 'ready' && !!f.preview && { label: t('files.menu.preview'), icon: <Eye size={16} />, run: () => open(f) },
     f.kind === 'file' && f.status === 'ready' && { label: t('common.download'), icon: <Download size={16} />, run: () => openFileUrl(f.download_url!, false) },
     canSend && f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.send'), icon: <Send size={16} />, run: () => void send(f) },
@@ -187,15 +196,24 @@ export function FilesPage({ route }: { route: Route }) {
 
   const submitSearch = (v: string) => {
     const term = v.trim();
+    if (view) return navigate(fileViewPath(1, term), true);
     navigate(term ? `/files?q=${encodeURIComponent(term)}` : folderId ? `/files/${folderId}` : '/files', true);
   };
+
+  function fileViewPath(target: number, term = q) {
+    if (!view) return '/files';
+    const params = new URLSearchParams({ view });
+    if (term) params.set('q', term);
+    if (target > 1) params.set('page', String(target));
+    return '/files?' + params.toString();
+  }
 
   const here = uploads.filter((u) => u.state !== 'done' || u.parentId === (q ? null : folderId));
   const visibleUploads = here.filter((u) => u.state !== 'done');
 
   return (
     <div
-      className="single-page files-page"
+      className={view ? 'single-page files-page files-filtered' : 'single-page files-page'}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return;
         e.preventDefault();
@@ -230,11 +248,11 @@ export function FilesPage({ route }: { route: Route }) {
             <span className="hide-xs">{t('files.import')}</span>
             <span className="show-compact">{t('files.importShort')}</span>
           </button>
-          <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!!q} title={q ? t('files.newFolderNoSearch') : undefined}>
+          {!view && <button className="btn" onClick={() => setDialog({ kind: 'folder' })} disabled={!!q} title={q ? t('files.newFolderNoSearch') : undefined}>
             <FolderPlus size={15} aria-hidden />
             <span className="hide-xs">{t('files.newFolder')}</span>
             <span className="show-compact">{t('files.newFolderShort')}</span>
-          </button>
+          </button>}
           <button className="btn btn-primary" onClick={() => fileInput.current?.click()}>
             <Upload size={15} aria-hidden />
             {t('files.upload')}
@@ -251,9 +269,26 @@ export function FilesPage({ route }: { route: Route }) {
           />
         </PaneHeader>
 
+        <div className="file-tools">
+          <select className="input input-sm" aria-label={t('storage.views')} value={view ?? ''}
+            onChange={e => navigate(e.target.value ? '/files?view=' + e.target.value : '/files')}>
+            <option value="">{t('files.all')}</option>
+            {fileViews.map(item => <option key={item} value={item}>{t(`storage.${item}`)}</option>)}
+          </select>
+          <nav aria-label={t('storage.views')}>
+            <a className={view ? 'chip-tab' : 'chip-tab is-on'} href="#/files" aria-current={!view ? 'page' : undefined}>{t('files.all')}</a>
+            {fileViews.map(item => (
+              <a key={item} className={view === item ? 'chip-tab is-on' : 'chip-tab'}
+                href={href('/files?view=' + item)} aria-current={view === item ? 'page' : undefined}>
+                {t(`storage.${item}`)}
+              </a>
+            ))}
+          </nav>
+          <a className="text-link" href="#/settings/storage">{t('profile.storage')}</a>
+        </div>
         <div className="files-bar">
           <nav className="fcrumbs" aria-label={t('files.crumbs')}>
-            {q ? (
+            {view && !q ? <span className="fcrumb is-on">{t(`storage.${view}`)}</span> : q ? (
               <span className="fcrumb is-on">{t('files.searchCrumb', { q })}</span>
             ) : (
               <>
@@ -287,8 +322,8 @@ export function FilesPage({ route }: { route: Route }) {
             <input
               className="input input-sm"
               type="search"
-              placeholder={t('files.searchPlaceholder')}
-              aria-label={t('files.searchPlaceholder')}
+              placeholder={t(view ? 'storage.search' : 'files.searchPlaceholder')}
+              aria-label={t(view ? 'storage.search' : 'files.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -307,7 +342,11 @@ export function FilesPage({ route }: { route: Route }) {
         ) : !data ? (
           <ListSkeleton rows={6} />
         ) : data.items.length === 0 ? (
-          q ? (
+          view && !q ? (
+            <EmptyState icon={<FolderOpen size={26} />} title={t('storage.empty')}>
+              <a href="#/files" className="btn">{t('files.all')}</a>
+            </EmptyState>
+          ) : q ? (
             <EmptyState icon={<Search size={26} />} title={t('files.noMatch', { q })}>
               <button className="btn" onClick={() => submitSearch('')}>
                 {t('files.clearSearch')}
@@ -337,6 +376,12 @@ export function FilesPage({ route }: { route: Route }) {
           </ul>
         )}
 
+        {data && view && (page > 1 || data.more) && (
+          <div className="file-paging">
+            {page > 1 && <a className="btn" href={href(fileViewPath(page - 1))}>{t('storage.prev')}</a>}
+            {data.more && <a className="btn" href={href(fileViewPath(page + 1))}>{t('storage.next')}</a>}
+          </div>
+        )}
         {data && (
           <div className="files-foot">
             <StorageBar s={data.usage} kind="files" />
@@ -371,7 +416,7 @@ export function FilesPage({ route }: { route: Route }) {
         }
       />
       {dialog?.kind === 'work' && <WorkDialog file={dialog.item} close={() => setDialog(null)} />}
-      {dialog?.kind === 'transfer' && <TransferDialog onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'transfer' && <TransferDialog onStored={load} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'share' && <ShareDialog open type="file" id={dialog.item.id} title={dialog.item.name} onClose={() => setDialog(null)} />}
       <PromptDialog
         open={dialog?.kind === 'rename'}

@@ -21,6 +21,11 @@ export function AdminSection() {
         <span><strong>{t('site.design')}</strong><small>{t('site.description')}</small></span>
         <ChevronRight size={18} />
       </a>
+      <a className="site-design-link" href="#/settings/storage-admin">
+        <span className="hub-symbol"><HardDrive size={21} /></span>
+        <span><strong>{t('storage.admin')}</strong><small>{t('storage.adminHint')}</small></span>
+        <ChevronRight size={18} />
+      </a>
       <RegistrationBlock />
       <InvitesBlock />
       <UsersBlock />
@@ -602,7 +607,7 @@ function UsersBlock() {
 /** 调整某个用户的图片空间（GB，可带一位小数）；「恢复默认」清除单独设置。 */
 type QuotaKind = 'images' | 'files';
 
-function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null; kind: QuotaKind; onClose: () => void; onSaved: (u: AdminUser) => void }) {
+export function QuotaDialog({ user, kind, onClose, onSaved }: { user: AdminUser | null; kind: QuotaKind; onClose: () => void; onSaved: (u: AdminUser) => void }) {
   const [gb, setGb] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

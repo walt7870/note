@@ -530,7 +530,9 @@ Rust 版与上面的行为完全兼容（同一数据库、同一密码哈希格
 | 方法与路径 | scope | 说明 |
 |---|---|---|
 | `GET /files?parent_id=` / `?path=资料/合同` / `?q=` | read | 列出文件夹内容（文件夹在前，按名称排序），或按名称搜索全部。返回 `{folder, path:[{id,name}], items, usage}`；路径不存在时 404 |
-| `GET /files/usage` | read | 用量 `FilesUsage` |
+| `GET /files?view=&offset=&q=` | read | 跨文件夹浏览本人已就绪文件，排除需求附件。view 支持 recent（最近更新）、largest（大文件优先）、image、video、audio、document、other。可按名称过滤，offset 从 0 起，每页 100 条，more 表示有下一页 |
+| `GET /files/usage` | read | 用量 `FilesUsage`，另含已就绪文件的 categories（category、count、bytes），需求附件单列 attachments |
+| `GET /admin/storage` | admin | 已保存文件按后端统计数量与大小，返回默认存储、配额、文件上限、服务器数据盘可用空间和预留值 |
 | `POST /files/folders {name, parent_id?}` | write | 新建文件夹，201 |
 | `POST /files/upload?name=&parent_id=` 或 `&folder=路径` | write | 请求体就是文件内容（不是 multipart），必须带 Content-Length（否则 411）。`folder` 路径不存在时逐级创建。201 返回 FileItem |
 | `POST /files/import {url, parent_id? \| folder?, name?}` | write | 服务器后台从链接下载，立即返回 202 和 `status: importing` 的记录；之后轮询 `GET /files/:id` 看 `progress`，完成变 `ready`，失败变 `failed` 并带 `error` |

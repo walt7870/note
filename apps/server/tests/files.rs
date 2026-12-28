@@ -35,6 +35,58 @@ async fn raw_get(
 }
 
 #[tokio::test]
+async fn storage_views_respect_ownership_and_attachment_boundaries() {
+    let env = TestEnv::new(Opts::default()).await;
+    let folder = env.post("/files/folders", json!({"name":"docs"})).await;
+    let parent = folder.data["id"].as_str().unwrap();
+    let item = upload(
+        &env,
+        &format!("name=note.md&parent_id={parent}"),
+        b"note".to_vec(),
+    )
+    .await;
+    assert_eq!(item.status, 201);
+    let req = env.post("/requirements", json!({"title":"internal"})).await;
+    let id = req.data["id"].as_str().unwrap();
+    assert_eq!(
+        upload(
+            &env,
+            &format!("name=private.md&req_id={id}"),
+            b"private".to_vec()
+        )
+        .await
+        .status,
+        201
+    );
+    for view in ["recent", "document", "largest"] {
+        let data = env.get(&format!("/files?view={view}")).await.data;
+        assert_eq!(data["items"].as_array().unwrap().len(), 1);
+        assert_eq!(data["items"][0]["id"], item.data["id"]);
+    }
+    let usage = env.get("/files/usage").await.data;
+    assert_eq!(usage["categories"][0]["category"], "attachments");
+    assert_eq!(usage["categories"][1]["bytes"], 4);
+    let user = env.create_user("other@example.test", "member");
+    let reader = env.token_for(&user, &["read"]);
+    let other = env
+        .req_as(Some(&reader), "GET", "/files?view=recent", None)
+        .await;
+    assert_eq!(other.data["items"], json!([]));
+    assert_eq!(
+        env.req_as(Some(&reader), "GET", "/admin/storage", None)
+            .await
+            .status,
+        403
+    );
+    let admin = env.token(&["read", "admin"]);
+    let stats = env
+        .req_as(Some(&admin), "GET", "/admin/storage", None)
+        .await;
+    assert_eq!(stats.data["stores"][0]["bytes"], 11);
+    assert!(!stats.text.contains("private.md"));
+}
+
+#[tokio::test]
 async fn upload_list_download() {
     let env = TestEnv::new(Opts::default()).await;
     let r = upload(

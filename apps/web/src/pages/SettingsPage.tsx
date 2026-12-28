@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  AlertCircle, Archive, ChevronLeft, Trash2, Check, Copy, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, TriangleAlert, UserRound, X,
+  AlertCircle, Archive, HardDrive, ChevronLeft, Trash2, Check, Copy, FileDown, FileUp, Info, KeyRound, Monitor, Moon, Palette, RotateCcw, ShieldCheck, Smartphone, Sun, TriangleAlert, UserRound, X,
 } from 'lucide-react';
 import {
   checkContrast, contrastWarnings, parseTheme, PRESET_ORDER, resolveTheme, serializeTheme, themeVars,
@@ -12,6 +12,7 @@ import { PaneHeader } from '../components/Split';
 import { CopyButton, Row, Segmented } from './settings/parts';
 import { ProfileHome, RecoverySection } from './settings/ProfileHome';
 import { AccountSection } from './settings/AccountSection';
+import { PersonalStorage, AdminStorage } from './settings/StorageSection';
 import { AdminSection } from './settings/AdminSection';
 import { TokensSection } from './settings/TokensSection';
 import { useToast } from '../components/Toast';
@@ -98,9 +99,11 @@ function tidy(th: Theme): Theme {
 }
 const same = (a: Theme | null, b: Theme | null) => JSON.stringify(a && tidy(a)) === JSON.stringify(b && tidy(b));
 
-type Tab = 'archived' | 'trash' | 'account' | 'appearance' | 'site-theme' | 'tokens' | 'admin' | 'clients' | 'about';
+type Tab = 'storage' | 'storage-admin' | 'archived' | 'trash' | 'account' | 'appearance' | 'site-theme' | 'tokens' | 'admin' | 'clients' | 'about';
 const TABS: { key: Tab; label: string; icon: ReactNode; admin?: boolean }[] = [
   { key: 'account', label: t('settings.tab.account'), icon: <UserRound size={16} aria-hidden /> },
+  { key: 'storage', label: t('profile.storage'), icon: <HardDrive size={16} aria-hidden /> },
+  { key: 'storage-admin', label: t('storage.admin'), icon: <HardDrive size={16} aria-hidden />, admin: true },
   { key: 'appearance', label: t('settings.tab.appearance'), icon: <Palette size={16} aria-hidden /> },
   { key: 'tokens', label: t('settings.tab.tokens'), icon: <KeyRound size={16} aria-hidden /> },
   { key: 'admin', label: t('settings.tab.admin'), icon: <ShieldCheck size={16} aria-hidden />, admin: true },
@@ -140,6 +143,8 @@ export function SettingsPage({ route, onLogout }: { route: Route; onLogout: () =
             {tab === 'account' && <AccountSection onLogout={onLogout} />}
             {(tab === 'appearance' || tab === 'site-theme') && <AppearanceSection key={tab} siteEditor={tab === 'site-theme'} />}
             {tab === 'tokens' && <TokensSection />}
+            {tab === 'storage' && <PersonalStorage />}
+            {tab === 'storage-admin' && admin && <AdminStorage />}
             {tab === 'admin' && admin && <AdminSection />}
             {tab === 'clients' && (
               <Suspense

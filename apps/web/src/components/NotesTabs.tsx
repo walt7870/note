@@ -17,6 +17,7 @@ export function NotesTabs({ view }: { view: NotesView }) {
   const count = inbox?.count ? (inbox.more || inbox.count > 99 ? '99+' : String(inbox.count)) : '';
   return (
     <nav className="notes-tabs" aria-label={t('recent.filter')}>
+      <a className="chip-tab" href={href('/files')}>{t('nav.files')}</a>
       {tabs.map((tab) => (
         <a key={tab.id} className={`chip-tab ${view === tab.id ? 'is-on' : ''}`} href={href(tab.to)} aria-current={view === tab.id ? 'page' : undefined}>
           {t(tab.label)}

@@ -270,6 +270,8 @@ pub static MESSAGES: &[(&str, &str)] = &[
     ("project 必填", "project is required."),
     ("source.app 必填", "source.app is required."),
     ("name 必填", "name is required."),
+    ("view 无效", "Invalid file view."),
+    ("offset 无效", "Invalid offset."),
     ("name 不能为空", "name can't be empty."),
     ("space_id 对应的知识库不存在", "No space matches space_id."),
     ("parent_id 对应的节点不存在", "No node matches parent_id."),

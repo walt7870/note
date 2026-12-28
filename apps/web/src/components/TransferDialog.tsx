@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Laptop, Send, Smartphone } from 'lucide-react';
+import { FolderBrowser, useFolderListing } from './FolderBrowser';
+import { uploadFile } from '../lib/files';
+import { errorMessage } from '../api/client';
 import { PaneHeader } from './Split';
 import { Dialog } from './Dialog';
 import { fmtBytes, t } from '../i18n';
@@ -60,6 +63,48 @@ function readHistory(key: string): RecordItem[] {
   } catch { return []; }
 }
 
+function SaveReceived({ file, onSaved, saving, setSaving }: {
+  file: File;
+  onSaved: (name: string, folder: string | null) => void;
+  saving: boolean;
+  setSaving: (value: boolean) => void;
+}) {
+  const [choose, setChoose] = useState(false);
+  const [folder, setFolder] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(0);
+  const listing = useFolderListing(folder, choose);
+  async function store() {
+    if (saving || !listing.ready) return;
+    setSaving(true);
+    setSent(0);
+    setError('');
+    try {
+      const item = await uploadFile(file, file.name, folder, setSent);
+      onSaved(item.name, folder);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  if (!choose) return <button className="btn" disabled={saving} onClick={() => setChoose(true)}>{t('storage.save')}</button>;
+  return <section className="store-received">
+    <strong>{t('storage.destination')}</strong>
+    <fieldset disabled={saving}>
+      <FolderBrowser at={folder} onAt={setFolder} listing={listing} />
+    </fieldset>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {saving && <progress value={sent} max={file.size || 1} aria-label={t('transfer.saving')} />}
+    <div className="file-paging">
+      <button className="btn" disabled={saving} onClick={() => setChoose(false)}>{t('common.cancel')}</button>
+      <button className="btn btn-primary" disabled={saving || !listing.ready} onClick={() => void store()}>
+        {t(saving ? 'transfer.saving' : 'storage.confirm')}
+      </button>
+    </div>
+  </section>;
+}
+
 export function DevicesPage() {
   return <div className="single-page">
     <div className="page-wrap hub device-center">
@@ -69,7 +114,7 @@ export function DevicesPage() {
   </div>;
 }
 
-export function TransferDialog({ onClose, page = false }: { onClose?: () => void; page?: boolean }) {
+export function TransferDialog({ onClose, onStored, page = false }: { onClose?: () => void; onStored?: () => void; page?: boolean }) {
   const key = 'note.transfer.' + getBaseUrl() + '.' + getUser()?.id;
   const historyKey = key + '.history';
   const [history, setHistory] = useState(() => readHistory(historyKey));
@@ -78,6 +123,7 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
   const [progress, setProgress] = useState<Progress>();
   const [result, setResult] = useState<Result>();
   const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<string>();
   const [resume, setResume] = useState(0);
   const [textMode, setTextMode] = useState(false);
   const [message, setMessage] = useState('');
@@ -104,6 +150,7 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
       if (next) latest = next;
       setProgress(next);
     }, outcome => {
+      setSavedAt(undefined);
       setResult(outcome);
       if (latest && !outcome.error && ['relay','direct'].includes(latest.phase)) {
         const entry = {
@@ -117,7 +164,8 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
       latest = undefined;
     });
     session.current = transfer;
-    void transfer.start();
+    // Only register a window that survived the mount/cleanup cycle.
+    queueMicrotask(() => void transfer.start());
     const leave = () => transfer.close();
     const restore = (e: PageTransitionEvent) => { if (e.persisted) setResume(n => n + 1); };
     window.addEventListener('pageshow', restore);
@@ -150,10 +198,11 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
         ) : (
           <>
             {result && <div role="status" className={result.error ? 'field-error' : ''}>{result.text}</div>}
+            {savedAt && <a className="text-link" href={savedAt} onClick={onClose}>{t('storage.locate')}</a>}
             {file ? (
               <>
                 <strong>{file.name} · {fmtBytes(file.size)}</strong>
-                {received && <>
+                {received && !saving && <>
                   <textarea readOnly className="input" value={received} onFocus={e => e.target.select()} />
                   <button className="btn" onClick={async () => {
                     try {
@@ -165,6 +214,11 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
                     <a className="btn" href={received.trim()} target="_blank" rel="noopener noreferrer">{t('transfer.open')}</a>}
                   <button className="btn" onClick={() => setResult(undefined)}>{t('common.back')}</button>
                 </>}
+                <SaveReceived file={file} saving={saving} setSaving={setSaving} onSaved={(name, folder) => {
+                  setResult({ text: t('storage.saved', { name }) });
+                  onStored?.();
+                  setSavedAt(folder ? '#/files/' + folder : '#/files');
+                }} />
                 <button className="btn btn-primary" disabled={saving} onClick={async () => {
                   setSaving(true);
                   try {
@@ -173,7 +227,7 @@ export function TransferDialog({ onClose, page = false }: { onClose?: () => void
                   } catch {
                     setResult({ text: t('transfer.saveFailed'), download: file, error: true });
                   } finally { setSaving(false); }
-                }}>{saving ? t('transfer.saving') : t('common.save')}</button>
+                }}>{saving ? t('transfer.saving') : t('storage.localSave')}</button>
               </>
             ) : (
               <>
