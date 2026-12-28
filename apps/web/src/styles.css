@@ -752,6 +752,9 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .work-form { display: grid; gap: 14px; padding: 6px 0 16px; overflow-wrap: anywhere; }
 .work-form .input { width: 100%; margin-top: 6px; }
 .work-form textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
+.meeting-recorder { min-height: 64px; margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-l); }
+.meeting-recorder:hover { border-color: var(--focus); }
+.meeting-recorder > :nth-child(2) { flex: 1; font-weight: 500; }
 .meeting-body { line-height: 1.7; min-width: 0; overflow-x: auto; }
 .meeting-body :is(h1,h2,h3) { font-size: var(--fs-l); margin: 12px 0 4px; }
 .meeting-body img { max-width: 100%; }

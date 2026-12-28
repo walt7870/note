@@ -25,7 +25,7 @@ interface Props {
 export function WorkDialog({ file, note = false, close }: Props) {
   const { spaces } = useData();
   const [agent, setAgent] = useState('Work');
-  const personal = buildUrl('') === 'https://www.niuwancheng.cn/note/api/v1';
+  const personal = ['https://www.niuwancheng.cn/note/api/v1', 'https://note.niuwancheng.cn/note/api/v1'].includes(buildUrl(''));
   const desk = agent === 'Work' ? 'https://work.niuwancheng.cn/amphion-work/' : 'https://www.niuwancheng.cn/dsh/';
   const [space, setSpace] = useState('');
   const [task, setTask] = useState(t('work.default'));
@@ -39,8 +39,10 @@ export function WorkDialog({ file, note = false, close }: Props) {
   useEffect(() => {
     if (!handoff) return;
     const controller = new AbortController();
-    const timer = window.setInterval(async () => {
-      if (document.hidden) return;
+    let checking = false;
+    const check = async () => {
+      if (checking || document.hidden) return;
+      checking = true;
       try {
         const { data } = await request<{ note: string | null }>('/work/state/' + handoff.job, { signal: controller.signal });
         if (controller.signal.aborted) return;
@@ -53,11 +55,19 @@ export function WorkDialog({ file, note = false, close }: Props) {
           setError(t('work.expired'));
         }
       } catch { /* Retry on the next tick after reconnecting. */ }
-    }, 5000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+      finally { checking = false; }
+    };
+    const timer = window.setInterval(check, 5000);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [handoff, close]);
 
   async function prepare() {
+    setCopied(false);
     setBusy(true);
     setError('');
     try {
@@ -127,6 +137,7 @@ export function WorkDialog({ file, note = false, close }: Props) {
               setError('');
             } catch { setError(t('work.copyFail')); }
           }}><Copy size={16} />{t(copied ? 'work.copied' : 'work.copy')}</button>
+          <button className="btn" disabled={busy} onClick={() => { setError(''); setHandoff(undefined); }}>{t('work.revise')}</button>
           <details>
             <summary>{t('work.preview')}</summary>
             <textarea className="input" readOnly rows={6} value={prompt} onFocus={e => e.target.select()} />

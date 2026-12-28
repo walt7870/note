@@ -858,6 +858,8 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
   'transfer.open': 'Open link',
   'transfer.sendText': 'Send',
   'transfer.device': 'Device name',
+  'work.revise': 'Edit or regenerate task',
+  'meeting.record': 'Record in Memo AI',
   'meeting.title': 'Archive meetings',
   'meeting.info': 'Connect Memo AI to preview summaries, notes and action items. Audio stays in Memo AI.',
   'meeting.confirm': 'Enter this code in Memo AI, approve read access and return here.',

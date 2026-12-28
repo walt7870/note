@@ -11,7 +11,7 @@ import { flush, setOnSynced, startOutbox, useOutbox } from './lib/outbox';
 import { href, navigate, useRoute, type Route } from './lib/router';
 import { startPath } from './lib/startPage';
 import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
-import { clearPersonalTheme, refreshPrefs, startTheme } from './lib/theme';
+import { clearPersonalTheme, refreshPrefs, refreshSiteTheme, startTheme } from './lib/theme';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { HomePage } from './pages/HomePage';
 import { InboxPage } from './pages/InboxPage';
@@ -103,6 +103,7 @@ export function App() {
         <LoginPage
           expired={expired}
           onLogin={() => {
+            void refreshSiteTheme();
             setExpired(false);
             setAuthed(true);
             if (route.path === '/' || route.path === '/login') navigate(startPath(isPhone()), true);

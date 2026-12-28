@@ -178,6 +178,7 @@ function AppearanceSection({ siteEditor }: { siteEditor: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   // 个人模板从服务端到达或被清除时，如果没有未保存的修改，同步到草稿
+  const lastSite = useRef(site);
   const lastPersonal = useRef(personal);
   useEffect(() => {
     if (!admin && !same(lastPersonal.current, personal)) {
@@ -186,11 +187,13 @@ function AppearanceSection({ siteEditor }: { siteEditor: boolean }) {
     }
   }, [admin, personal, site?.base]);
   useEffect(() => {
-    if (admin) setDraft(site ?? blank('crisp'));
-    if (site) {
-      setSiteName(site.name);
-      setSiteId(site.id);
-    }
+    if (!admin || same(lastSite.current, site)) return;
+    const previous = lastSite.current;
+    lastSite.current = site;
+    setDraft(d => same(d, previous ?? blank('crisp')) ? site ?? blank('crisp') : d);
+    setSiteName(name => name === (previous?.name ?? t('settings.appearance.siteNameDefault'))
+      ? site?.name ?? t('settings.appearance.siteNameDefault') : name);
+    setSiteId(id => id === (previous?.id ?? 'site') ? site?.id ?? 'site' : id);
   }, [admin, site]);
 
   const resolved = useMemo(() => {
@@ -294,6 +297,7 @@ function AppearanceSection({ siteEditor }: { siteEditor: boolean }) {
     setError(null);
     try {
       const saved = await api.putSiteTheme(v.value);
+      setDraft(saved);
       setSiteTheme(saved);
       toast({ text: t('settings.appearance.siteSaved', { name: saved.name }) });
     } catch (e) {
@@ -307,6 +311,9 @@ function AppearanceSection({ siteEditor }: { siteEditor: boolean }) {
     setError(null);
     try {
       await api.deleteSiteTheme();
+      setDraft(blank('crisp'));
+      setSiteName(t('settings.appearance.siteNameDefault'));
+      setSiteId('site');
       setSiteTheme(null);
       setConfirmReset(null);
       toast({ text: t('settings.appearance.siteReset') });

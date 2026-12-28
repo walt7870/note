@@ -843,6 +843,8 @@ const zh = {
   'transfer.open': '打开链接',
   'transfer.sendText': '发送',
   'transfer.device': '设备名称',
+  'work.revise': '修改任务或重新生成',
+  'meeting.record': '前往会声纪要录音',
   'meeting.title': '会议归档',
   'meeting.info': '连接会声纪要后，选择会议并预览摘要、笔记和待办。录音留在会声纪要。',
   'meeting.confirm': '在会声纪要中输入核对码，确认只读授权后返回此页。',

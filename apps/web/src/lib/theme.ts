@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { buildCss, resolveTheme, type ResolvedTheme, type Theme } from '@note/theme';
 import { api } from '../api/client';
-import { getToken } from './settings';
+import { getBaseUrl, getToken } from './settings';
 
 export type ColorModePref = 'system' | 'light' | 'dark';
 
@@ -114,13 +114,29 @@ export function startTheme() {
     emit();
   });
   void refreshSiteTheme();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refreshSiteTheme();
+  });
+  window.addEventListener('online', () => void refreshSiteTheme());
+  window.addEventListener('storage', event => {
+    if (event.key === KEY_LAYERS && event.newValue) {
+      const { site } = readLayers();
+      if (JSON.stringify(site) !== JSON.stringify(state.site)) void refreshSiteTheme();
+    }
+  });
 }
 
 /** 拉站点模板（公开接口）。任何失败都静默保留缓存，不打扰用户。 */
-export async function refreshSiteTheme(baseUrl?: string) {
+let siteRequest = 0;
+export async function refreshSiteTheme(baseUrl = getBaseUrl()) {
+  const requestId = ++siteRequest;
   try {
     const r = await api.siteTheme(baseUrl);
-    set({ site: r.site ?? null, siteLoaded: true });
+    if (requestId !== siteRequest) return;
+    const site = r.site ?? null;
+    if (!state.siteLoaded || JSON.stringify(site) !== JSON.stringify(state.site)) {
+      set({ site, siteLoaded: true });
+    }
   } catch {
     /* 服务端未实现主题接口（404）、断网等：沿用缓存 */
   }
@@ -138,6 +154,7 @@ export async function refreshPrefs() {
 }
 
 export function setSiteTheme(t: Theme | null) {
+  siteRequest++;
   set({ site: t, siteLoaded: true });
 }
 

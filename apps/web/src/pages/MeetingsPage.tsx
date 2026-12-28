@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, CalendarDays, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ChevronRight, Mic } from 'lucide-react';
 import { api, errorMessage, request } from '../api/client';
 import { PaneHeader } from '../components/Split';
 import { t } from '../i18n';
@@ -133,6 +133,11 @@ export function MeetingsPage() {
   return <div className="single-page">
     <div className="page-wrap hub">
       <PaneHeader title={t('meeting.title')}><a href="#/apps" className="btn">{t('home.apps')}</a></PaneHeader>
+      {!detail && !manual && !grant && <a className="meeting-recorder hub-row" href={base + '#dashboard'} target="_blank" rel="noopener noreferrer">
+        <span className="hub-symbol"><Mic size={20} /></span>
+        <span>{t('meeting.record')}</span>
+        <ArrowUpRight size={16} />
+      </a>}
       <section className="work-form">
         {detail || manual ? <>
           {detail ? <>

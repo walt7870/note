@@ -4,10 +4,30 @@
   const work = location.origin === 'https://work.niuwancheng.cn';
   if (!work && location.origin !== new URL(base).origin) return;
   const root = work ? '/amphion-work/' : '/dsh/';
-  if (location.pathname !== root + 'from-note') return;
-  const code = location.hash.slice(1);
-  history.replaceState(null, '', root + (work ? '#/work' : '#/'));
-  if (!/^[\w-]{43}$/.test(code)) return;
+  const start = location.pathname === root + 'from-note';
+  if (!start && location.pathname !== root) return;
+  const key = 'note.pending.' + root;
+  const fragment = location.hash.slice(1);
+  const valid = code => typeof code === 'string' && /^[\w-]{43}$/.test(code);
+  let pending;
+  if (start) {
+    history.replaceState(null, '', root + (work ? '#/work' : '#/'));
+    if (!valid(fragment)) return;
+    pending = { code: fragment, expires: Date.now() + 1800000 };
+    try {
+      sessionStorage.setItem(key, JSON.stringify(pending));
+      // The cookie only signals that this browser may be returning from sign-in.
+      document.cookie = 'note_pending=1; Path=' + root + '; Max-Age=1800; Secure; SameSite=Lax';
+    } catch { /* Direct handoff still works when storage is disabled. */ }
+  } else {
+    try { pending = JSON.parse(sessionStorage.getItem(key)); } catch { return; }
+  }
+  if (!pending || !valid(pending.code)) return;
+  const forget = () => {
+    try { sessionStorage.removeItem(key); } catch { /* Storage disabled. */ }
+  };
+  if (!(pending.expires > Date.now())) return forget();
+  const { code } = pending;
   const zh = navigator.language.toLowerCase().startsWith('zh');
   const label = (cn, en) => zh ? cn : en;
 
@@ -40,10 +60,24 @@
     close.style.cssText = 'border:0;color:inherit;background:none;font-size:20px;width:38px;height:40px;cursor:pointer';
     close.textContent = '×';
     close.ariaLabel = label('关闭', 'Close');
-    close.onclick = () => host.remove();
+    function dismiss() {
+      observer.disconnect();
+      clearTimeout(expiry);
+      forget();
+      host.remove();
+    }
+    close.onclick = dismiss;
     box.append(status, insert, close);
     panel.append(box);
-    document.body.append(host);
+    const sync = () => {
+      const field = document.querySelector('textarea#composer');
+      if (field && !host.isConnected) document.body.append(host);
+      if (!field && host.isConnected) host.remove();
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    const expiry = setTimeout(dismiss, pending.expires - Date.now());
+    sync();
 
     let draft;
     insert.onclick = async () => {
@@ -63,6 +97,7 @@
           const response = await fetch(base + '/work/claim', { method: 'POST', body: code, credentials: 'omit', redirect: 'error' });
           if (!response.ok) throw new Error();
           draft = prompt(await response.json());
+          forget();
         }
         if (!host.isConnected) return;
         if (route !== location.href || !composer.isConnected || composer.value || composer.disabled || composer.readOnly) {
@@ -72,7 +107,7 @@
         composer.value = draft;
         composer.dispatchEvent(new Event('input', { bubbles: true }));
         composer.focus();
-        host.remove();
+        dismiss();
       } catch {
         status.textContent = label('领取失败，请重试或回 Note 复制任务。', 'Retry or copy the task from Note.');
       } finally {
