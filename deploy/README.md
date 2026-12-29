@@ -18,7 +18,8 @@
 | `note.systemd.env` | 随 release 发布，固定 `HOST=127.0.0.1`、`PORT=18940`、`NOTE_DATA_DIR=/var/lib/note`、`WEB_DIST`，覆盖 `note.env` 里的同名项 |
 | `note.env.example` | 服务器 `/etc/note/note.env` 的模板（BASE_PATH、公开地址、发信、CORS、分类服务密钥） |
 | `set-password.sh` | 本机终端执行：创建或重置管理员（邮箱 + 密码，密码只经标准输入传到远端）；第一个管理员认领单人版的全部数据 |
-| `backup.sh` | 每日备份，随 release 上传到 `/opt/note/current/deploy/backup.sh` |
+| `restore-drill.py` | 封存离线备份集并演练恢复，见「备份恢复与离线演练」 |
+| `backup.sh` | 每日数据库备份，随服务版本交付 |
 | `note-backup.cron` | 放到服务器 `/etc/cron.d/note-backup` |
 | `openresty-location.conf` | 放到服务器 `/etc/note/openresty-location.conf` |
 | `openresty-sso.conf.example` | 统一账号登录（可选）：独立子域名的 server 块示例 |
@@ -266,12 +267,49 @@ $NOTE_SSH 'chown -R note:note /var/lib/note/downloads'
 - 忘记管理员密码：本机终端运行 `deploy/set-password.sh <邮箱>`。
 - 状态与日志：`systemctl status note`、`journalctl -u note -n 100 --no-pager`；调试时在 `note.env` 设 `NOTE_LOG=debug` 后重启。
 - 改 `note.env` 后：`systemctl restart note`。
-- 备份恢复：`gunzip -c /var/lib/note/backups/note-<时间>.db.gz > /tmp/note.db`，`systemctl stop note`，替换 `/var/lib/note/note.db`（同时删掉旧的 `note.db-wal`、`note.db-shm`），`chown note:note /var/lib/note/note.db`，`systemctl start note`。
-- 附件：`/var/lib/note/attachments/` 按内容哈希存放、只增不改，建议另行 `rsync -a` 到其他机器；数据库备份不含附件。每张图除原图外还有去定位的显示文件（原图带定位时）、缩略图和预览图，也都按内容哈希存放在这里。
-- 文件（网页「文件」页）：默认存在 `/var/lib/note/files/`，上传与转存中的临时文件在 `/var/lib/note/files-tmp/`（启动时清理）。数据库备份不含文件本身，文件多时建议另行 `rsync -a` 这个目录，或改用 S3 兼容存储：按 `note.env.example`「文件」一节填好配置，`set -a; . /etc/note/note.env; runuser -u note -- /opt/note/current/bin/note-server files check-s3` 检查通过后再 `systemctl restart note`。改大单个文件上限 `NOTE_FILES_MAX_MB` 时，同步改 `openresty-location.conf` 里 `files/upload` 的 `client_max_body_size`。
+- 备份恢复见下方「备份恢复与离线演练」。调整单文件上限时，保持上传接口与反向代理请求体上限一致。
 - 图片处理：上传后由 `note-server media-process` 子进程处理，处理中的临时文件在 `/var/lib/note/tmp/media-*`（启动时清理）。升级前上传的图片在启动后由后台补处理，日志里有「补处理图片：完成 N 张」。
 - 分类服务（默认不启用）：在 `/var/lib/note/classifier.json` 写配置（格式见 `docs/API.md`，`chown note:note`），密钥写进 `/etc/note/note.env`，然后 `systemctl restart note`。
 - 内存：服务常驻约 10–20 MB；图片处理子进程同一时间一个，最多约 260 MB。单元设了 `MemoryMax=640M`。
+
+## 备份恢复与离线演练
+
+`backup.sh` 以服务用户运行 `note-server backup`，通过 SQLite 的 `VACUUM INTO` 拍摄一致快照，再用 gzip 压缩和自检。默认清理超过 14 天的同类数据库备份。它只覆盖数据库。部署前的数据库快照同样只有数据库。直接复制运行中的主库可能漏掉 WAL 中的提交。
+
+### 准备一个恢复点
+
+用独立的离线目录保存同一恢复点的材料。写入期间若会删除或移动文件，应在快照窗口暂停相关写入，或保留对象版本和磁盘快照，直到清单校验通过。数据库中的引用决定需要保留哪些对象。删除旧对象版本前，确认所有仍保留的恢复点都能读到对应版本。
+
+| 材料 | 备份集内的相对布局与恢复方式 |
+|---|---|
+| 数据库 | 将选中的每日压缩包复制为 `note.db.gz`。恢复前先解压至新的数据目录，沿用服务用户及私有权限。 |
+| 图片附件 | 同步完整 `attachments/`，含显示图、原图、缩略图和预览图，保留摘要前两位子目录及摘要文件名。 |
+| 本地文件 | 按原结构保存 `files/<object_key>`。恢复时连同目录复制回数据目录。临时上传目录可重建。 |
+| 对象存储及私有节点 | 分别导出每个后端的对象内容至 `objects/<backend>/<object_key>`。默认对象后端名为 `s3`，私有节点用配置中的标识。导出时剥离桶和配置前缀。实际恢复时按原后端映射将对象写回相应桶和前缀，保持对象键不变。仅有数据库记录无法恢复内容。 |
+| 服务配置 | 准备 `config/note.env` 及实际使用的节点配置、分类配置、服务单元及覆盖项、网关配置和外部秘密文件的受保护副本。保留原相对布局和还原映射。恢复时核实引用路径、属主与权限。演练只校验配置文件完整性，配置内容不会被执行。 |
+| 业务签名密钥 | 在独立保管的密钥目录中准备 `signing-secret`。若通过 `NOTE_SIGNING_SECRET` 覆盖，需保存当时实际生效的值并按原优先级还原，否则旧签名链接失效。 |
+| 密钥箱与分享加密密钥 | 在同一独立密钥目录保存 `vault-key`，来源为 `NOTE_VAULT_KEY_FILE` 指定的文件或数据目录的默认文件。首次启动前恢复原文件，权限 600。服务启动时会核对库中已有的密钥校验值。 |
+| 程序及发布资源 | 保留匹配的程序、网页、下载目录和独立发布签名材料。发布资源另行还原，应用数据演练不校验客户端安装包。 |
+
+数据库、配置和密钥均含敏感信息。备份集和密钥分开加密保管，限制读取权限。配置中若内嵌密钥，按密钥材料保护。使用离线副本中的普通文件，展开符号链接后再封存。将配置文件清单与实际部署逐项对照，封存工具只能检测封存时已提供的额外配置。
+
+### 封存和演练
+
+准备带 SQLite FTS5 的 Python 3.9+ 和可在演练机器运行的目标版本 `note-server`。以下变量分别指向离线备份集、独立密钥目录和目标程序。两步都会使用全新的临时目录，预留足够空间容纳解压的数据库、图片与全部文件内容。
+
+```bash
+python3 deploy/restore-drill.py seal "$NOTE_BUNDLE" --keys "$NOTE_KEYS"
+python3 deploy/restore-drill.py check "$NOTE_BUNDLE" --keys "$NOTE_KEYS" --bin "$NOTE_BIN"
+```
+
+1. 在备份制成时运行一次 `seal`。程序检查数据库与全部已完成文件、图片及派生图的内容，写入私有 `manifest.json`，拒绝覆盖已有清单。清单包含数据库版本、笔记数（排除文件夹，含回收站）、附件数、已完成文件数，以及数据库、配置和密钥的摘要。把清单和该次备份一同保管，另存可信副本。
+2. 在隔离机器上运行 `check`。程序只读备份集，拒绝缺件、摘要或数量不符、外键异常和过旧的目标程序。支持具备文件表的 v6 及以上快照。使用目标二进制初始化独立空库，取得预期迁移版本，再启动恢复副本。启动前后执行 `quick_check`、外键和记录数检查。
+3. 服务只监听系统分配的回环地址。演练副本禁用积压的外链抓取、图片补处理和对象清理，清除旧令牌，将各位置的文件映射到独立的本地副本。通过实际 HTTP 接口抽验附件及各后端文件的 SHA-256，默认各取最多 3 条，可用 `--samples` 调整。全量内容校验与下载抽验分别执行。演练范围不含线上桶连通性、外部授权、发信和网关。
+4. 成功退出码为 0。失败时保留备份集，报告失败环节并返回非零。程序退出时停止自己的服务并清除本次临时目录。合成数据回归可运行 `python3 deploy/test-restore-drill.py "$NOTE_BIN"`。
+
+### 实际恢复顺序
+
+先保留故障现场及回退副本，再停止写入和服务。在全新目录还原数据库、附件、本地文件和密钥，单独恢复对象存储及节点配置，核实旧对象版本与数据库引用匹配。禁止混入旧库的 WAL 或 SHM。使用恢复点原始数据库，演练中的本地映射只用于验证。按原布局还原配置和程序，确认属主、访问权限及密钥引用，再启动服务并复核健康状态、笔记数、下载及分享链接。验证通过后开放写入。
 
 ## 加固说明
 
