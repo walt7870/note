@@ -7,7 +7,7 @@
 # 步骤：
 #   1. 若 apps/web 有 package.json，本地构建 Web（NOTE_SKIP_WEB_BUILD=1 时沿用现有 dist）；
 #   2. 本地交叉编译 cargo zigbuild --release --target x86_64-unknown-linux-musl，检查产物是 x86-64 静态 ELF；
-#   3. 打包 bin/note-server、web/dist、deploy/{backup.sh,note.service,note.systemd.env,README.md}；
+#   3. 打包 bin/note-server、web/dist、deploy/{backup.sh,restore-drill.py,note.service,note.systemd.env,README.md}；
 #   4. 上传到 /opt/note/releases/<时间戳>；
 #   5. 远端：首次迁移（建 note 用户、停旧 docker 容器、数据目录改属主）、安装/更新 systemd 单元；
 #   6. 切换前：检查发信密码文件 note 用户能否读到（读不到时新版拒绝启动）；用当前版本做一次在线备份
@@ -105,6 +105,7 @@ else
   log "没有 apps/web/dist，本次只发布接口"
 fi
 install -m 755 "$ROOT/deploy/backup.sh" "$STAGE/deploy/backup.sh"
+install -m 755 "$ROOT/deploy/restore-drill.py" "$STAGE/deploy/restore-drill.py"
 install -m 644 "$ROOT/deploy/note.service" "$ROOT/deploy/note.systemd.env" "$ROOT/deploy/README.md" "$STAGE/deploy/"
 
 # ---------- 4. 上传 ----------
