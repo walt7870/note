@@ -9,6 +9,8 @@
 //! - 空间：每人默认 5 GB（管理员可调），单个文件默认最多 1 GB。上传与转存开始前先按声明大小预占空间，
 //!   并发请求不会一起超额；传输过程中按实际字节再检查一次。
 
+pub mod locations;
+
 use axum::body::Body;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -821,11 +823,7 @@ where
         let _ = tokio::fs::remove_file(&tmp).await;
         return Err(e);
     }
-    let sha256: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let sha256 = crate::objstore::hex(&hasher.finalize());
     Ok(Received {
         tmp,
         size,
@@ -1957,6 +1955,8 @@ pub fn start_cleanup(st: &St) {
 /// 启动时：上次没跑完的转存标为失败，清理临时目录。
 pub fn recover(st: &St) {
     let r = st.db.get().and_then(|c| {
+            // 上次未提交的目标对象现在可以清理。
+            c.execute("UPDATE file_deletions SET retry_at=0 WHERE retry_at=?", [i64::MAX])?;
             Ok(c.execute(
                 "UPDATE files SET status = 'failed', error = ?, updated_at = ? WHERE status = 'importing'",
                 params![RESTART_INTERRUPTED, now_iso()],

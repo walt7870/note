@@ -929,3 +929,191 @@ async fn named_storage_is_explicit_and_never_falls_back() {
         .unwrap();
     assert_eq!(queued, 1);
 }
+
+#[tokio::test]
+async fn relocate_keeps_links_and_counts_one_copy_per_request() {
+    let Some(mut cfg) = s3_config(true) else {
+        return;
+    };
+    let mut archive = cfg.s3.clone().unwrap();
+    archive.prefix.push_str("archive/");
+    cfg.nodes.insert(
+        "archive".into(),
+        note_server::objstore::StorageNode {
+            name: "Archive".into(),
+            users: vec!["*".into()],
+            config: archive,
+        },
+    );
+    let env = TestEnv::new(Opts {
+        files: Some(cfg),
+        ..Default::default()
+    })
+    .await;
+    let original = upload(&env, "name=file.bin", b"original".to_vec())
+        .await
+        .data;
+    let id = original["id"].as_str().unwrap();
+    let link = original["download_url"].as_str().unwrap();
+    let endpoint = format!("/files/{id}/relocate");
+    let share = env
+        .post(
+            &format!("/shares/file/{id}/links"),
+            json!({"expires_in_hours":2}),
+        )
+        .await;
+    assert_eq!(share.status, 201);
+    let session = env.login("owner@example.com", PASSWORD).await;
+    let login = session.data["token"].as_str();
+    let task = env
+        .req_as(
+            login,
+            "POST",
+            &format!("/files/{id}/work"),
+            Some(json!({"task":"read"})),
+        )
+        .await;
+    assert_eq!(task.status, 200);
+    let move_request = json!({"node":"archive","copy":false,"request_id":"first"});
+    let other = env.create_user("other@example.test", "member");
+    let token = env.token_for(&other, &["read", "write"]);
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &endpoint, Some(move_request.clone()))
+            .await
+            .status,
+        404
+    );
+    let moved = env.post(&endpoint, move_request.clone()).await;
+    assert_eq!(moved.status, 200, "{}", moved.text);
+    assert_eq!(moved.data["id"], id);
+    assert_eq!(moved.data["node"], "archive");
+    assert_eq!(env.post(&endpoint, move_request).await.data["id"], id);
+    assert_eq!(
+        raw_get(&env, link, None, &[]).await.text().await.unwrap(),
+        "original"
+    );
+    let opened = env
+        .public_post("/public/share/open", json!({"token":share.data["token"]}))
+        .await;
+    assert_eq!(opened.status, 200);
+    for url in [
+        &opened.data["content"]["download_url"],
+        &task.data["download"],
+    ] {
+        assert_eq!(
+            raw_get(&env, url.as_str().unwrap(), None, &[])
+                .await
+                .text()
+                .await
+                .unwrap(),
+            "original"
+        );
+    }
+    let nodes = env.get("/files/nodes").await.data;
+    assert_eq!(nodes["items"][0]["used_bytes"], 0);
+    assert_eq!(nodes["items"][1]["used_bytes"], 8);
+    assert_eq!(nodes["items"][1]["status"], "online");
+    assert!(nodes["items"][1]["free_bytes"].is_null());
+    let copy = json!({"node":"s3","copy":true,"request_id":"second"});
+    let (one, two) = tokio::join!(env.post(&endpoint, copy.clone()), env.post(&endpoint, copy));
+    assert_eq!(one.status, 200);
+    assert_eq!(one.data["id"], two.data["id"]);
+    assert_ne!(one.data["id"], id);
+    assert_eq!(env.get("/files/usage").await.data["used_bytes"], 16);
+    assert_eq!(
+        env.post(
+            &endpoint,
+            json!({"node":"s3","copy":false,"request_id":"third"})
+        )
+        .await
+        .data["id"],
+        id
+    );
+    assert_eq!(
+        raw_get(&env, link, None, &[]).await.text().await.unwrap(),
+        "original"
+    );
+    assert_eq!(env.get("/files/usage").await.data["used_bytes"], 16);
+}
+
+#[tokio::test]
+async fn relocation_rejects_corrupt_target_and_can_retry_after_outage() {
+    use axum::{Router, routing::put};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let mode = Arc::new(AtomicUsize::new(0));
+    let fault = mode.clone();
+    let service = Router::new().route(
+        "/{*path}",
+        put(|| async {})
+            .delete(|| async {})
+            .get(move || async move {
+                match fault.load(Ordering::SeqCst) {
+                    0 => "wrong",
+                    1 => "sh",
+                    _ => "right",
+                }
+            }),
+    );
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let mut vars = std::collections::HashMap::new();
+    vars.insert("NOTE_FILES_NODES".into(), "test".into());
+    for (key, value) in [
+        ("ENDPOINT", format!("http://{address}")),
+        ("BUCKET", "test".into()),
+        ("USERS", "*".into()),
+        ("ACCESS_KEY_ID", note_server::ulid::ulid()),
+        ("SECRET_ACCESS_KEY", note_server::ulid::ulid()),
+    ] {
+        vars.insert(format!("NOTE_NODE_TEST_{key}"), value);
+    }
+    let mut cfg =
+        note_server::objstore::FilesConfig::from_env(&note_server::config::EnvSource::Map(vars))
+            .unwrap();
+    cfg.min_free_bytes = 0;
+    cfg.default_quota = 5;
+    let env = TestEnv::new(Opts {
+        files: Some(cfg),
+        ..Default::default()
+    })
+    .await;
+    let file = upload(&env, "name=test.txt", b"right".to_vec()).await.data;
+    let id = file["id"].as_str().unwrap();
+    let path = format!("/files/{id}/relocate");
+    let body = json!({"node":"test","copy":false,"request_id":"retry"});
+    let task = tokio::spawn(async move { axum::serve(socket, service).await.unwrap() });
+    assert_eq!(
+        env.post(
+            &path,
+            json!({"node":"test","copy":true,"request_id":"copy"})
+        )
+        .await
+        .status,
+        413
+    );
+    for m in [0, 1] {
+        mode.store(m, Ordering::SeqCst);
+        let rejected = env.post(&path, body.clone()).await;
+        assert_eq!(rejected.data["error"]["code"], "verification_failed");
+        assert_eq!(env.get(&format!("/files/{id}")).await.data["node"], "local");
+        assert_eq!(
+            raw_get(&env, file["download_url"].as_str().unwrap(), None, &[])
+                .await
+                .text()
+                .await
+                .unwrap(),
+            "right"
+        );
+        assert_eq!(env.get("/files/usage").await.data["used_bytes"], 5);
+    }
+    mode.store(2, Ordering::SeqCst);
+    assert_eq!(env.post(&path, body).await.data["node"], "test");
+    task.abort();
+    let back = json!({"node":"local","copy":false,"request_id":"back"});
+    assert_eq!(env.post(&path, back).await.status, 502);
+    assert_eq!(env.get(&format!("/files/{id}")).await.data["node"], "test");
+    assert_eq!(env.get("/files/usage").await.data["used_bytes"], 5);
+}

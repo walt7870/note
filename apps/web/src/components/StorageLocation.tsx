@@ -40,5 +40,5 @@ export function useStorageLocation(usage?: FilesUsage) {
       </select>
     </label>
   ) : null;
-  return { node, picker, ready: !!usage && !unavailable };
+  return { node, picker, destinations, ready: !!usage && !unavailable };
 }

@@ -29,6 +29,10 @@ struct Settings {
     pipelined: bool,
     #[serde(default)]
     no_rtc: bool,
+    #[serde(default)]
+    restart: bool,
+    #[serde(default)]
+    device: Option<String>,
 }
 
 struct Device {
@@ -40,6 +44,8 @@ struct Device {
     messages: Vec<Value>,
     queued: usize,
     holding: bool,
+    // 轮询响应丢失时，按相同请求号重放最后一次收件确认。
+    receipt: Option<(u64, Value)>,
     // 接收端同意后才允许中转，额度按实际剩余字节数计算。
     incoming: Option<Incoming>,
 }
@@ -66,7 +72,9 @@ enum Action {
         settings: Settings,
     },
     Leave,
-    Poll,
+    Poll {
+        sequence: Option<u64>,
+    },
     Ready,
     Send {
         to: String,
@@ -240,7 +248,13 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
         remove(&mut devices, &key);
     }
     if let Action::Join { settings } = cmd.action {
-        if settings.label.len() > 100 || !(1..=1024).contains(&settings.limit) {
+        if settings
+            .device
+            .as_ref()
+            .is_some_and(|s| s.len() != 36 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+            || settings.label.len() > 100
+            || !(1..=1024).contains(&settings.limit)
+        {
             return Err(bad_request("无效设置"));
         }
         if devices.len() >= 128
@@ -263,6 +277,7 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 messages: Vec::new(),
                 queued: 0,
                 holding: false,
+                receipt: None,
                 incoming: None,
             },
         );
@@ -299,8 +314,9 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
         Action::Send { to, job, message } => {
             forward(&mut devices, &id, &to, &job, message, raw.len())?
         }
-        Action::Poll => {
-            if me.messages.is_empty() {
+        Action::Poll { sequence } => {
+            let replay = me.receipt.take().filter(|(seq, _)| Some(*seq) == sequence);
+            if replay.is_none() && me.messages.is_empty() {
                 let wake = me.wake.clone();
                 drop(devices);
                 let _ = tokio::time::timeout(Duration::from_secs(6), wake.notified()).await;
@@ -318,7 +334,17 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 .filter(|d| d.uid == uid && d.session == auth.token.id)
                 .ok_or_else(gone)?;
             me.queued = 0;
-            let messages = std::mem::take(&mut me.messages);
+            let mut messages = std::mem::take(&mut me.messages);
+            if let Some((_, receipt)) = replay {
+                messages.insert(0, receipt);
+            }
+            if let Some(seq) = sequence {
+                me.receipt = messages
+                    .iter()
+                    .rev()
+                    .find(|event| event["message"]["kind"] == "received")
+                    .map(|event| (seq, event.clone()));
+            }
             drop(devices);
             return Ok(ok_json(200, &json!({"peers":peers,"messages":messages})));
         }

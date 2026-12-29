@@ -46,12 +46,13 @@ function readSettings(key: string): Settings {
   const label = (phone ? t('transfer.phone') : t('transfer.computer')) + ' · ' + randomId().slice(0, 4);
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '{}');
-    if (saved.label && Number.isInteger(saved.limit) && saved.limit >= 1 && saved.limit <= 1024) return saved;
+    if (saved.label && Number.isInteger(saved.limit) && saved.limit >= 1 && saved.limit <= 1024) return { ...saved, device: saved.device || randomId() };
   } catch { /* ignore invalid settings */ }
-  return { label, limit: 128, strict: false };
+  return { label, limit: 128, strict: false, device: randomId() };
 }
 
 interface RecordItem {
+  device?: string;
   peer: string;
   sent: boolean;
   bytes: number;
@@ -175,6 +176,7 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
   const [message, setMessage] = useState('');
   const [received, setReceived] = useState('');
   const [limit, setLimit] = useState(String(settings.limit));
+  const [last, setLast] = useState<{ device: string; file: File; text: boolean }>();
   const [picked, setPicked] = useState<File>();
   const [localBytes, setLocalBytes] = useState<number>();
   const selected = useRef<Peer | null>(null);
@@ -200,12 +202,15 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
       setSavedAt(undefined);
       setResult(outcome);
       if (latest?.sending && !outcome.error) {
+        if (latest.peer.settings.device && outcome.sent) {
+          setLast({ device: latest.peer.settings.device, file: outcome.sent, text: !!latest.textMode });
+        }
         if (latest.textMode) setMessage('');
         else setPicked(undefined);
       }
       if (latest && !outcome.error && ['relay','direct'].includes(latest.phase)) {
         const entry = {
-          peer: latest.peer.settings.label, sent: latest.sending, bytes: latest.size,
+          device: latest.peer.settings.device, peer: latest.peer.settings.label, sent: latest.sending, bytes: latest.size,
           when: Date.now(), direct: latest.phase === 'direct',
         };
         const rows = [entry, ...readHistory(historyKey)].slice(0, 20);
@@ -219,9 +224,22 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
     queueMicrotask(() => void transfer.start());
     const leave = () => transfer.close();
     const restore = (e: PageTransitionEvent) => { if (e.persisted) setResume(n => n + 1); };
+    let frozenAt = 0;
+    const freeze = () => { frozenAt = Date.now(); };
+    const reconnect = (event: Event) => {
+      if (event.type !== 'resume' && document.hidden) return;
+      if (transfer.stale || (frozenAt && Date.now() - frozenAt > 15000)) setResume(n => n + 1);
+      frozenAt = 0;
+    };
+    document.addEventListener('freeze', freeze);
+    document.addEventListener('visibilitychange', reconnect);
+    document.addEventListener('resume', reconnect);
     window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', leave);
     return () => {
+      document.removeEventListener('freeze', freeze);
+      document.removeEventListener('visibilitychange', reconnect);
+      document.removeEventListener('resume', reconnect);
       window.removeEventListener('pageshow', restore);
       window.removeEventListener('pagehide', leave);
       transfer.close();
@@ -240,6 +258,12 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
     selected.current = null;
     if (target && peers?.some(peer => peer.id === target.id && !peer.busy)) session.current?.send(target, file);
   };
+  const frequency = (peer: Peer) => history.filter(row => row.device
+    ? row.device === peer.settings.device : row.peer === peer.settings.label).length;
+  const ordered = [...(peers ?? [])].sort((a, b) =>
+    Number(!!a.busy) - Number(!!b.busy) || frequency(b) - frequency(a) || a.settings.label.localeCompare(b.settings.label));
+  const matches = last && ordered.filter(peer => peer.settings.device === last.device);
+  const repeat = matches?.length === 1 ? matches[0] : undefined;
   const content = (
       <div className="transfer">
         {progress ? (
@@ -273,8 +297,10 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
                     setLocalBytes(0);
                     await save(file, setLocalBytes);
                     setResult({ text: t(Capacitor.getPlatform() === 'android' ? 'common.saved' : 'transfer.localStarted') });
-                  } catch {
-                    setResult({ text: t('transfer.saveFailed'), download: file, error: true });
+                  } catch (e) {
+                    const reason = e instanceof Error ? e.message : '';
+                    const full = /no_space|ENOSPC|quota/i.test(reason);
+                    setResult({ text: t(full ? 'transfer.noSpace' : 'transfer.saveFailed'), download: file, error: true });
                   } finally { setSaving(false); setLocalBytes(undefined); }
                 }}>{localBytes !== undefined ? t('transfer.saving') : t('storage.localSave')}</button>
                 {localBytes !== undefined && <div role="status">
@@ -320,7 +346,18 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
                     </div>
                   </div> : <div className="transfer-devices">
                   <strong>{t(textMode || picked ? 'transfer.choose' : 'transfer.ready')}</strong>
-                  {peers.map(peer => (
+                  {last && repeat && !repeat.busy && !picked && !message && valid && (
+                    <button className="btn transfer-peer" onClick={() => {
+                      setResult(undefined);
+                      session.current?.send(repeat, last.file, last.text);
+                    }}>
+                      <Send size={16} />
+                      <span>{t('transfer.again', { peer: repeat.settings.label })}
+                        <small>{last.text ? t('transfer.textTab') : last.file.name} · {fmtBytes(last.file.size)}</small>
+                      </span>
+                    </button>
+                  )}
+                  {ordered.map(peer => (
                     <button key={peer.id} className="btn transfer-peer" disabled={peer.busy || !valid || (textMode && !message.trim())}
                       onClick={() => {
                         setResult(undefined);
@@ -382,6 +419,7 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
         {!!history.length && <button className="text-link" onClick={() => {
           localStorage.removeItem(historyKey);
           setHistory([]);
+          setLast(undefined);
         }}>{t('devices.clear')}</button>}
       </div>
       {!history.length && <p className="hint">{t('devices.empty')}</p>}

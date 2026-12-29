@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { api, errorMessage, request } from '../../api/client';
 import type { AdminUser } from '../../api/types';
-import { useStorageLocation } from '../../components/StorageLocation';
+import { locationName, useStorageLocation } from '../../components/StorageLocation';
 import { ListState } from '../../components/Split';
 import { fmtBytes, t } from '../../i18n';
 import { displayName, isAdmin } from '../../lib/settings';
@@ -56,6 +56,7 @@ function useStorage<T>(load: () => Promise<T>) {
 export function PersonalStorage() {
   const { data, error, refresh } = useStorage(api.filesUsage);
   const location = useStorageLocation(data);
+  const nodes = useStorage(api.storageNodes);
   if (!data) return <ListState loading={!error} error={error} onRetry={refresh} />;
   return <section className="storage-view">
     <div className="hub-heading">
@@ -64,6 +65,23 @@ export function PersonalStorage() {
     </div>
     <StorageBar kind="files" s={data} />
     {location.picker}
+    <div className="hub-heading">
+      <h2>{t('storage.nodes')}</h2>
+      <button className="icon-btn" onClick={() => { refresh(); nodes.refresh(); }} aria-label={t('recent.refresh')}><RefreshCw size={16} /></button>
+    </div>
+    {!nodes.data ? <ListState loading={!nodes.error} error={nodes.error} onRetry={nodes.refresh} /> :
+      <div className="storage-rows">
+        {nodes.data.items.map(node => (
+          <div key={node.id} className="storage-row">
+            <span>{locationName(node.id, data.destinations?.find(d => d.id === node.id)?.name)}
+              <small>{t('storage.capacity', { used: fmtBytes(node.used_bytes),
+                free: node.free_bytes === null ? t('storage.unspecified') : fmtBytes(node.free_bytes) })}</small>
+              {node.status !== 'online' && <small>{t(`storage.hint.${node.status}`)}</small>}
+            </span>
+            <span className={node.status === 'online' ? 'chip chip-accent' : 'chip'}>{t(`storage.state.${node.status}`)}</span>
+          </div>
+        ))}
+      </div>}
     <p className="hint">{t('storage.available', {
       free: fmtBytes(Math.max(0, data.quota_bytes - data.used_bytes)), max: fmtBytes(data.max_file_bytes),
     })}</p>

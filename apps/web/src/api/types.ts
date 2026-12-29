@@ -312,6 +312,13 @@ export interface StorageOverview {
   min_free_bytes: number;
 }
 
+export interface NodeStatus {
+  id: string;
+  status: 'online' | 'offline' | 'unconfirmed' | 'full' | 'error';
+  used_bytes: number;
+  free_bytes: number | null;
+}
+
 export interface FilesUsage extends Storage {
   destinations?: { id: string; name?: string }[];
   categories?: { category: Exclude<FileView, 'recent' | 'largest'> | 'attachments'; bytes: number; count: number }[];

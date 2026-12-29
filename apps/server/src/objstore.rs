@@ -278,7 +278,7 @@ fn s3_config_from(env: &EnvSource) -> Result<Option<S3Config>, String> {
 
 // ───────────────────────────── SigV4 ─────────────────────────────
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -665,6 +665,16 @@ impl S3Store {
         {
             tracing::warn!("取消分片上传失败（{key}）：{e}");
         }
+    }
+
+    /// 只探测桶，避免写入探测文件或列出用户对象。
+    pub async fn probe(&self) -> Result<reqwest::StatusCode, String> {
+        let mut bucket = self.clone();
+        bucket.cfg.prefix.clear();
+        let response = bucket
+            .send(reqwest::Method::HEAD, "", vec![], vec![], None)
+            .await?;
+        Ok(response.status())
     }
 
     pub async fn get(&self, key: &str) -> Result<reqwest::Response, String> {

@@ -484,6 +484,11 @@ pub static MESSAGES: &[(&str, &str)] = &[
     ),
     ("第 {n} 行：{message}", "Line {n}: {@message}"),
     // ---------- 文件 ----------
+    ("无法读写存储位置，请检查节点后重试", "Cannot access storage. Check the connection and retry."),
+    ("文件校验失败，原文件已保留", "Verification failed. Your original file was kept."),
+    ("文件位置已变化，请刷新后重试", "The file moved. Refresh and try again."),
+    ("请选择其他存储位置", "Choose another storage location."),
+    ("文件空间不足", "Insufficient file storage."),
     ("文件不存在", "File not found."),
     ("文件夹不存在", "Folder not found."),
     ("目标不是文件夹", "The target isn't a folder."),
