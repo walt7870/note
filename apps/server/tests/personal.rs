@@ -1,7 +1,28 @@
 //! Note 与个人 Work 的一次性领取和结果去重。
 mod common;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
+
+async fn claim_code(env: &TestEnv, body: String, dsh: bool) -> Res {
+    env.req_with(
+        "POST",
+        "/work/claim",
+        ReqOpts {
+            token: Some(None),
+            body: Some(body.into_bytes()),
+            headers: vec![("origin", {
+                let work = "https://work.niuwancheng.cn";
+                if dsh {
+                    work.replace("work.", "www.")
+                } else {
+                    work.into()
+                }
+            })],
+            ..Default::default()
+        },
+    )
+    .await
+}
 
 #[tokio::test]
 async fn work_claim_and_result_lifecycle() {
@@ -17,18 +38,7 @@ async fn work_claim_and_result_lifecycle() {
         .req_as(Some(token), "POST", &path, Some(task.clone()))
         .await
         .data;
-    let claim = |body: String| {
-        env.req_with(
-            "POST",
-            "/work/claim",
-            ReqOpts {
-                token: Some(None),
-                body: Some(body.into_bytes()),
-                headers: vec![("origin", "https://work.niuwancheng.cn".into())],
-                ..Default::default()
-            },
-        )
-    };
+    let claim = |body: String| claim_code(&env, body, false);
     let chat = |id: &str, cloud: bool| {
         json!({"code":handoff["code"],"device":"desktop","chat":id,"cloud":cloud}).to_string()
     };
@@ -121,4 +131,380 @@ async fn work_claim_and_result_lifecycle() {
         claim(legacy["code"].as_str().unwrap().into()).await.status,
         200
     );
+}
+
+async fn create(env: &TestEnv, token: &str, sources: &Value) -> Value {
+    let r = env
+        .req_as(
+            Some(token),
+            "POST",
+            "/work/jobs",
+            Some(json!({"target":"work","task":"read","sources":sources})),
+        )
+        .await;
+    assert_eq!(r.status, 200);
+    r.data
+}
+
+async fn receive(env: &TestEnv, pending: &Value) -> Value {
+    let request = json!({"code":pending["code"],"device":"pc","protocol":1,"cloud":false});
+    let mut preview = request.clone();
+    preview["preview"] = json!(true);
+    let info = claim_code(env, preview.to_string(), false).await;
+    assert_eq!(info.status, 200);
+    assert!(info.data.get("token").is_none());
+    assert!(info.data["sources"][0].get("content").is_none());
+    let r = claim_code(env, request.to_string(), false).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        claim_code(env, request.to_string(), false).await.status,
+        403
+    );
+    assert!(r.data.get("receipt").is_none());
+    r.data
+}
+
+async fn fixture(env: &TestEnv) -> (String, Value) {
+    let session = env.login("owner@example.com", PASSWORD).await;
+    let token = session.data["token"].as_str().unwrap().to_owned();
+    let note = env
+        .post("/notes", json!({"kind":"memo","body_md":"original"}))
+        .await;
+    let file = env
+        .req_with(
+            "POST",
+            "/files/upload?name=task.txt",
+            ReqOpts {
+                body: Some(b"sample".to_vec()),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(file.status, 201);
+    (
+        token,
+        json!([{"kind":"note","id":note.data["id"]},{"kind":"file","id":file.data["id"]}]),
+    )
+}
+
+fn event(seq: i64, turn: i64, state: &str) -> Value {
+    json!({"seq":seq,"turn":turn,"state":state,"chat":"thread"})
+}
+async fn report(env: &TestEnv, grant: &Value, body: Value) -> Res {
+    let path = format!("/work/jobs/{}/events", grant["job"].as_str().unwrap());
+    env.req_as(grant["token"].as_str(), "POST", &path, Some(body))
+        .await
+}
+async fn item(env: &TestEnv, token: &str, id: &str) -> Value {
+    let list = env.req_as(Some(token), "GET", "/work/jobs", None).await;
+    list.data["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn multi_source_turns_replay_stop_and_atomic_result() {
+    let env = TestEnv::new(Opts::default()).await;
+    let (token, sources) = fixture(&env).await;
+    let pending = create(&env, &token, &sources).await;
+    assert_eq!(
+        claim_code(&env, pending["code"].as_str().unwrap().into(), false)
+            .await
+            .status,
+        400
+    );
+    let grant = receive(&env, &pending).await;
+    let id = grant["job"].as_str().unwrap();
+    let stop = format!("/work/jobs/{id}/stop");
+    let link = grant["sources"][1]["download"].as_str().unwrap();
+    assert_eq!(grant["sources"][0]["content"], "original");
+    assert_eq!(env.req_as(None, "GET", link, None).await.text, "sample");
+    let sent = event(1, 1, "sent");
+    let ack = report(&env, &grant, sent.clone()).await;
+    assert_eq!(ack.status, 200);
+    assert_eq!(
+        report(&env, &grant, event(1, 1, "running")).await.status,
+        409
+    );
+    assert_eq!(
+        report(&env, &grant, event(3, 1, "running")).await.status,
+        409
+    );
+    assert_eq!(report(&env, &grant, event(2, 2, "sent")).await.status, 409);
+    let mut wrong = event(2, 1, "running");
+    wrong["chat"] = json!("other");
+    assert_eq!(report(&env, &grant, wrong).await.status, 409);
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &stop, Some(json!({"turn":1})))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(report(&env, &grant, sent.clone()).await.data, ack.data);
+    assert_eq!(
+        report(&env, &grant, event(2, 1, "running")).await.data["stop"],
+        true
+    );
+    assert_eq!(report(&env, &grant, sent).await.status, 409);
+    let mut end = event(3, 1, "completed");
+    end["result"] = json!("first result");
+    env.st.db.get().unwrap().execute_batch("CREATE TRIGGER fail_turn BEFORE UPDATE ON work_job_turns BEGIN SELECT RAISE(ABORT,'fail'); END;").unwrap();
+    assert!(report(&env, &grant, end.clone()).await.status >= 400);
+    let row = item(&env, &token, id).await;
+    assert_eq!(row["turns"][0]["state"], "running");
+    assert!(row["result"].is_null());
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail_turn;")
+        .unwrap();
+    let (a, b) = tokio::join!(report(&env, &grant, end.clone()), report(&env, &grant, end));
+    assert_eq!((a.status, b.status), (200, 200));
+    assert_eq!(a.data, b.data);
+    assert_eq!(a.data["stop"], false);
+    assert_eq!(
+        report(&env, &grant, event(4, 2, "sent")).await.data["stop"],
+        false
+    );
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &stop, Some(json!({"turn":1})))
+            .await
+            .status,
+        409
+    );
+    for (seq, state) in [
+        (5, "running"),
+        (6, "approval"),
+        (7, "running"),
+        (8, "question"),
+    ] {
+        assert_eq!(report(&env, &grant, event(seq, 2, state)).await.status, 200);
+    }
+    let mut later = event(9, 2, "completed");
+    later["result"] = json!("second result");
+    assert_eq!(report(&env, &grant, later).await.status, 200);
+    let row = item(&env, &token, id).await;
+    assert_eq!(row["turns"][1]["result"], "second result");
+    assert!(row["turns"][1]["resultNoteId"].is_null());
+    assert_eq!(row["turns"][0]["resultNoteId"], row["result"]);
+    assert_eq!(row["sources"].as_array().unwrap().len(), 2);
+    let saved = env
+        .get(&format!("/notes/{}", row["result"].as_str().unwrap()))
+        .await;
+    assert_eq!(saved.data["body_md"], "first result");
+    assert!(!row.to_string().contains(grant["token"].as_str().unwrap()));
+}
+
+#[tokio::test]
+async fn sliding_grant_and_hard_deadline() {
+    let env = TestEnv::new(Opts::default()).await;
+    let (token, sources) = fixture(&env).await;
+    let pending = create(&env, &token, &sources).await;
+    let id = pending["job"].as_str().unwrap();
+    let row = item(&env, &token, id).await;
+    assert_eq!(
+        row["expires"].as_i64().unwrap() - row["created"].as_i64().unwrap(),
+        1800
+    );
+    let grant = receive(&env, &pending).await;
+    let claimed: i64 = env
+        .st
+        .db
+        .get()
+        .unwrap()
+        .query_row("SELECT claimed FROM work_jobs WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(grant["expires"], claimed + 43200);
+    env.st.db.get().unwrap().execute("UPDATE work_jobs SET created=created-1860,claimed=claimed-1860,expires=expires-1860 WHERE id=?",[id]).unwrap();
+    assert_eq!(item(&env, &token, id).await["disconnected"], true);
+    let ack = report(&env, &grant, event(1, 1, "sent")).await;
+    assert!(ack.data["expires"].as_i64().unwrap() >= claimed + 43200);
+    assert_eq!(item(&env, &token, id).await["disconnected"], false);
+    let stop = format!("/work/jobs/{id}/stop");
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &stop, None).await.status,
+        200
+    );
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute(
+            "UPDATE work_jobs SET claimed=?-604800+300 WHERE id=?",
+            rusqlite::params![claimed, id],
+        )
+        .unwrap();
+    let mut done = event(2, 1, "completed");
+    done["result"] = json!("done");
+    let ack = report(&env, &grant, done).await;
+    assert_eq!(ack.data["expires"], claimed + 300);
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute(
+            "UPDATE work_jobs SET claimed=claimed-300,expires=expires-300 WHERE id=?",
+            [id],
+        )
+        .unwrap();
+    assert_eq!(report(&env, &grant, event(3, 2, "sent")).await.status, 403);
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &stop, None).await.status,
+        403
+    );
+    assert_ne!(
+        env.req_as(
+            None,
+            "GET",
+            grant["sources"][1]["download"].as_str().unwrap(),
+            None
+        )
+        .await
+        .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn grant_isolation_revocation_logout_and_missing_material() {
+    let env = TestEnv::new(Opts::default()).await;
+    let (token, sources) = fixture(&env).await;
+    let start = || async { receive(&env, &create(&env, &token, &sources).await).await };
+    let grant = start().await;
+    let other = start().await;
+    assert_ne!(grant["token"], other["token"]);
+    let mut swapped = grant.clone();
+    swapped["token"] = other["token"].clone();
+    assert_eq!(
+        report(&env, &swapped, event(1, 1, "sent")).await.status,
+        403
+    );
+    env.create_user("other@example.com", "member");
+    let other_session = env.login("other@example.com", PASSWORD).await;
+    let path = format!("/work/jobs/{}/stop", grant["job"].as_str().unwrap());
+    assert_eq!(report(&env, &grant, event(1, 1, "sent")).await.status, 200);
+    assert_eq!(
+        env.req_as(other_session.data["token"].as_str(), "POST", &path, None)
+            .await
+            .status,
+        403
+    );
+    let revoke = format!("/work/jobs/{}/revoke", grant["job"].as_str().unwrap());
+    assert_eq!(
+        env.req_as(Some(&token), "POST", &revoke, None).await.status,
+        200
+    );
+    assert_eq!(
+        report(&env, &grant, event(2, 1, "running")).await.status,
+        403
+    );
+    assert_eq!(report(&env, &other, event(1, 1, "sent")).await.status, 200);
+    assert_eq!(
+        env.req_as(Some(&token), "POST", "/auth/logout", None)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        report(&env, &other, event(2, 1, "running")).await.status,
+        403
+    );
+    let session = env.login("owner@example.com", PASSWORD).await;
+    let token = session.data["token"].as_str().unwrap();
+    let third = receive(&env, &create(&env, token, &sources).await).await;
+    let link = third["sources"][1]["download"].as_str().unwrap();
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute(
+            "UPDATE notes SET status='trash' WHERE id=?",
+            [sources[0]["id"].as_str().unwrap()],
+        )
+        .unwrap();
+    assert_ne!(env.req_as(None, "GET", link, None).await.status, 200);
+    assert_eq!(report(&env, &third, event(1, 1, "sent")).await.status, 403);
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute(
+            "UPDATE notes SET status='inbox' WHERE id=?",
+            [sources[0]["id"].as_str().unwrap()],
+        )
+        .unwrap();
+    assert_eq!(report(&env, &third, event(1, 1, "sent")).await.status, 403);
+    let fourth = receive(&env, &create(&env, token, &sources).await).await;
+    env.st
+        .db
+        .get()
+        .unwrap()
+        .execute(
+            "DELETE FROM files WHERE id=?",
+            [sources[1]["id"].as_str().unwrap()],
+        )
+        .unwrap();
+    assert_eq!(report(&env, &fourth, event(1, 1, "sent")).await.status, 403);
+}
+
+#[tokio::test]
+async fn limits_and_legacy_dsh() {
+    let env = TestEnv::new(Opts::default()).await;
+    let (token, sources) = fixture(&env).await;
+    let mut ids = vec![];
+    for _ in 0..2 {
+        let note = env
+            .post("/notes", json!({"kind":"memo","body_md":"a".repeat(65537)}))
+            .await;
+        ids.push(json!({"kind":"note","id":note.data["id"]}));
+    }
+    let r = env
+        .req_as(
+            Some(&token),
+            "POST",
+            "/work/jobs",
+            Some(json!({"sources":ids,"task":"read"})),
+        )
+        .await;
+    assert_eq!(r.status, 400);
+    assert!(r.text.contains("128 KB"));
+    for bad in [
+        vec![],
+        vec![sources[0].clone(); 2],
+        vec![sources[0].clone(); 21],
+    ] {
+        assert_eq!(
+            env.req_as(
+                Some(&token),
+                "POST",
+                "/work/jobs",
+                Some(json!({"sources":bad,"task":"read"}))
+            )
+            .await
+            .status,
+            400
+        );
+    }
+    let path = format!("/files/{}/work", sources[1]["id"].as_str().unwrap());
+    let pending = env
+        .req_as(
+            Some(&token),
+            "POST",
+            &path,
+            Some(json!({"target":"dsh","task":"read"})),
+        )
+        .await
+        .data;
+    let dsh = claim_code(&env, pending["code"].as_str().unwrap().into(), true).await;
+    assert_eq!(dsh.status, 200);
+    assert_eq!(dsh.data["expires"], pending["expires"]);
+    assert_eq!(dsh.data["receipt"], pending["receipt"]);
+    assert!(dsh.data.get("token").is_none());
 }

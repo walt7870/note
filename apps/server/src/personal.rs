@@ -19,6 +19,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+pub mod events;
+const WINDOW: i64 = 12 * 3600;
+const LIMIT: i64 = 7 * 86400;
+const TOO_LARGE: &str = "笔记正文合计超过 128 KB，请减少资料";
+
 fn denied() -> ApiError {
     ApiError::new(403, "forbidden", "请先登录")
 }
@@ -163,17 +168,11 @@ fn delivery(
     pending: bool,
 ) -> ApiResult<Value> {
     let secret = &st.config.signing_secret;
-    let file_sig = crate::attachments::sign_until(
-        secret,
-        &job.user,
-        &format!("work-file:{}:{}", job.id, job.file),
-        exp,
-    );
     let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(job).map_err(ApiError::internal)?);
     let sig = crate::attachments::sign_until(secret, "work-result", &payload, exp);
     let mut response = json!({
         "job":job.id, "name":name, "expires":exp,
-        "download":if job.note {None}else{Some(format!("{}/files/{}/download?job={}&exp={exp}&sig={file_sig}",st.api_prefix,job.file,job.id))},
+        "download":if job.note {None}else{Some(download(st,job,exp))},
         "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":task,
     });
     if pending {
@@ -185,6 +184,19 @@ fn delivery(
         ));
     }
     Ok(response)
+}
+
+fn download(st: &St, job: &Job, exp: i64) -> String {
+    let sig = crate::attachments::sign_until(
+        &st.config.signing_secret,
+        &job.user,
+        &format!("work-file:{}:{}", job.id, job.file),
+        exp,
+    );
+    format!(
+        "{}/files/{}/download?job={}&exp={exp}&sig={sig}",
+        st.api_prefix, job.file, job.id
+    )
 }
 
 fn material(
@@ -200,7 +212,7 @@ fn material(
     }
     let row = st.store.must_get_note(c, &job.user, &job.file)?;
     let body = row["body_md"].as_str().unwrap_or("");
-    if row["status"] == "trash" || body.trim().is_empty() || body.len() > 128 * 1024 {
+    if row["status"] == "trash" || body.trim().is_empty() {
         return Err(bad_request("无效数据"));
     }
     Ok((
@@ -237,11 +249,35 @@ pub async fn capabilities(State(st): State<St>, headers: HeaderMap) -> ApiResult
     Ok(private(json!({"cloud":cloud_enabled(&st).await})))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    kind: String,
+    id: String,
+}
+
+pub async fn create_job(
+    State(st): State<St>,
+    headers: HeaderMap,
+    body: Body,
+) -> ApiResult<Response> {
+    create(st, headers, body, None).await
+}
+
 pub async fn handoff(
     State(st): State<St>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Body,
+) -> ApiResult<Response> {
+    create(st, headers, body, Some(id)).await
+}
+
+async fn create(
+    st: St,
+    headers: HeaderMap,
+    body: Body,
+    legacy: Option<String>,
 ) -> ApiResult<Response> {
     let auth = session(&st, &headers).await?;
     let input = read_json(body).await?;
@@ -257,11 +293,35 @@ pub async fn handoff(
             "云端工作区暂不可用",
         ));
     }
-    let job = Job {
+    let legacy_delivery = legacy.is_some();
+    let sources = if let Some(id) = legacy {
+        let note = input.get("note").and_then(Value::as_bool).unwrap_or(false);
+        vec![Source {
+            kind: if note { "note" } else { "file" }.into(),
+            id,
+        }]
+    } else {
+        if task.as_deref().is_none_or(|t| t.trim().is_empty()) || target == "dsh" {
+            return Err(bad_request("无效数据"));
+        }
+        serde_json::from_value(input.get("sources").cloned().unwrap_or_default())
+            .map_err(|_| bad_request("无效数据"))?
+    };
+    let mut unique = std::collections::HashSet::new();
+    if !(1..=20).contains(&sources.len())
+        || sources.iter().any(|s| {
+            !matches!(s.kind.as_str(), "file" | "note")
+                || !WorkClaim::valid_id(&s.id)
+                || !unique.insert((&s.kind, &s.id))
+        })
+    {
+        return Err(bad_request("请选择 1 至 20 份不同的资料"));
+    }
+    let mut job = Job {
         user: auth.user.id,
         session: auth.token.id,
-        file: id,
-        note: input.get("note").and_then(Value::as_bool).unwrap_or(false),
+        file: sources[0].id.clone(),
+        note: sources[0].kind == "note",
         dsh: target == "dsh",
         tracked: true,
         space: opt_str(&input, "space_id", 100)?,
@@ -272,7 +332,22 @@ pub async fn handoff(
         .db
         .run(move |c| {
             crate::db::tx(c, |c| {
-                let (name, content, revision) = material(c, &app, &job)?;
+                let mut materials = Vec::new();
+                let mut bytes = 0;
+                for source in &sources {
+                    job.file.clone_from(&source.id);
+                    job.note = source.kind == "note";
+                    let entry = material(c, &app, &job)?;
+                    bytes += entry.1.as_ref().map_or(0, String::len);
+                    if bytes > 128 * 1024 {
+                        return Err(bad_request(TOO_LARGE));
+                    }
+                    materials.push(entry);
+                }
+                // Mirror the first source for protocol 0 and pre-migration clients.
+                job.file.clone_from(&sources[0].id);
+                job.note = sources[0].kind == "note";
+                let (name, content, revision) = materials[0].clone();
                 if let Some(space) = &job.space {
                     app.store.get_space(c, &job.user, space)?;
                 }
@@ -291,7 +366,11 @@ pub async fn handoff(
                 if count >= 16 && task.is_some() {
                     return Err(ApiError::new(429, "rate_limited", "请求过于频繁"));
                 }
-                let data = delivery(&app, &job, name, content, task.clone(), exp, task.is_some())?;
+                let data = if legacy_delivery {
+                    delivery(&app, &job, name, content, task.clone(), exp, task.is_some())?
+                } else {
+                    pending_info(&app, &job, task.as_deref(), exp)
+                };
                 let hash = data["code"].as_str().map(crate::auth::sha256_hex);
                 c.execute(
                     "INSERT INTO work_jobs (id,user_id,session_id,source_id,note,revision,
@@ -312,11 +391,21 @@ pub async fn handoff(
                         exp
                     ],
                 )?;
+                for (position, source) in sources.iter().enumerate() {
+                    c.execute("INSERT INTO work_job_sources(job_id,position,kind,source_id,revision) VALUES(?,?,?,?,?)",
+                        rusqlite::params![job.id, position as i64, source.kind, source.id, materials[position].2])?;
+                }
                 Ok(data)
             })
         })
         .await?;
     Ok(private(response))
+}
+
+fn pending_info(st: &St, job: &Job, task: Option<&str>, expires: i64) -> Value {
+    let code =
+        crate::attachments::sign_until(&st.config.signing_secret, "work-claim", &job.id, expires);
+    json!({"job":job.id,"code":code,"expires":expires,"task":task})
 }
 
 pub(crate) fn authorizes(
@@ -326,7 +415,11 @@ pub(crate) fn authorizes(
     source: &str,
 ) -> ApiResult<bool> {
     let session:Option<String>=c.query_row(
-        "SELECT session_id FROM work_jobs j WHERE user_id=? AND id=? AND source_id=? AND revoked IS NULL AND expires>?
+        "SELECT session_id FROM work_jobs j WHERE user_id=? AND id=? AND EXISTS(SELECT 1 FROM work_job_sources WHERE job_id=j.id AND source_id=?)
+         AND revoked IS NULL AND expires>?
+         AND NOT EXISTS(SELECT 1 FROM work_job_sources s WHERE s.job_id=j.id AND
+            ((kind='file' AND NOT EXISTS(SELECT 1 FROM files f WHERE f.id=s.source_id AND f.user_id=j.user_id AND f.kind='file' AND f.status='ready'))
+             OR (kind='note' AND NOT EXISTS(SELECT 1 FROM notes n WHERE n.id=s.source_id AND n.user_id=j.user_id AND n.status!='trash'))))
          AND (completed=0 OR EXISTS(SELECT 1 FROM notes WHERE user_id=j.user_id AND client_id='work-'||j.id AND status!='trash'))",
         rusqlite::params![user,id,source,now_ms()/1000],|row|row.get(0)).optional()?;
     match session {
@@ -372,6 +465,15 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
             crate::db::tx(c, |c| {
                 if !crate::auth::live_session(c, &job.user, &job.session)?
                     || (job.tracked && !authorizes(c, &job.user, &job.id, &job.file)?)
+                {
+                    return Err(denied());
+                }
+                if job.tracked
+                    && c.query_row(
+                        "SELECT token_hash IS NOT NULL FROM work_jobs WHERE id=?",
+                        [&job.id],
+                        |r| r.get::<_, bool>(0),
+                    )?
                 {
                     return Err(denied());
                 }
@@ -423,10 +525,15 @@ pub async fn result(State(st): State<St>, headers: HeaderMap, body: Body) -> Api
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorkClaim {
+    #[serde(default)]
+    protocol: u8,
+    #[serde(default)]
+    preview: bool,
     code: String,
     device: String,
-    chat: String,
+    chat: Option<String>,
     cloud: bool,
 }
 
@@ -449,11 +556,13 @@ fn load_pending(
     uid: &str,
     claim: Option<(&str, Option<&WorkClaim>)>,
 ) -> ApiResult<Value> {
-    let (job, instruction, revision, expires, target) = c.query_row(
-        "SELECT session_id,source_id,note,target,space_id,instruction,revision,expires FROM work_jobs
-         WHERE id=? AND user_id=? AND claim_hash IS NOT NULL AND revoked IS NULL AND expires>?
+    let now = now_ms() / 1000;
+    let (mut job, instruction, expires, target) = c.query_row(
+        "SELECT j.session_id,s.source_id,s.kind='note',j.target,j.space_id,j.instruction,s.revision,j.expires
+         FROM work_jobs j JOIN work_job_sources s ON j.id=s.job_id AND s.position=0
+         WHERE j.id=? AND user_id=? AND claim_hash IS NOT NULL AND revoked IS NULL AND expires>?
          AND NOT EXISTS(SELECT 1 FROM notes WHERE user_id=? AND client_id='work-'||?)",
-        rusqlite::params![id, uid, now_ms() / 1000, uid, id],
+        rusqlite::params![id, uid, now, uid, id],
         |r| {
             let job = Job {
                 id: id.to_owned(),
@@ -465,7 +574,7 @@ fn load_pending(
                 space: r.get(4)?,
                 tracked: true,
             };
-            Ok((job, r.get::<_, Option<String>>(5)?, r.get::<_, Option<i64>>(6)?, r.get::<_, i64>(7)?, r.get::<_, String>(3)?))
+            Ok((job, r.get::<_, Option<String>>(5)?, r.get::<_, i64>(7)?, r.get::<_, String>(3)?))
         },
     ).optional()?.ok_or_else(denied)?;
     if !crate::auth::live_session(c, uid, &job.session)? {
@@ -480,24 +589,76 @@ fn load_pending(
         if origin != expected || chat.is_some_and(|c| job.dsh || c.cloud != (target == "cloud")) {
             return Err(denied());
         }
-        c.execute(
-            "UPDATE work_jobs SET claimed=?,claim_hash=NULL,instruction=NULL,work_device=?,work_chat=? WHERE id=?",
-            rusqlite::params![now_ms() / 1000, chat.map(|c| &c.device), chat.map(|c| &c.chat), id],
-        )?;
     }
-    let (name, content, current) = material(c, st, &job)?;
-    if current != revision {
-        return Err(ApiError::new(
-            409,
-            "source_changed",
-            "原资料已修改，请重新生成任务",
-        ));
+    let chat = claim.and_then(|(_, c)| c);
+    let formal = chat.is_some_and(|c| c.protocol == 1);
+    let preview = chat.is_some_and(|c| c.preview);
+    let mut query = c.prepare(
+        "SELECT kind,source_id,revision FROM work_job_sources WHERE job_id=? ORDER BY position",
+    )?;
+    let mut rows = query.query([id])?;
+    let mut sources = Vec::new();
+    let mut bytes = 0;
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(0)?;
+        job.note = kind == "note";
+        job.file = row.get(1)?;
+        let (name, content, revision) = material(c, st, &job)?;
+        if revision != row.get::<_, Option<i64>>(2)? {
+            return Err(ApiError::new(
+                409,
+                "source_changed",
+                "原资料已修改，请重新生成任务",
+            ));
+        }
+        bytes += content.as_ref().map_or(0, String::len);
+        if bytes > 128 * 1024 {
+            return Err(bad_request(TOO_LARGE));
+        }
+        let mut source = json!({"kind":kind,"name":name});
+        if !preview {
+            source["id"] = json!(job.file);
+            if job.note {
+                source["content"] = json!(content);
+            } else if formal {
+                source["download"] = json!(download(st, &job, now + LIMIT));
+            }
+        }
+        sources.push(source);
     }
+    if sources.is_empty() {
+        return Err(denied());
+    }
+    if preview {
+        return Ok(json!({"sources":sources,"task":instruction}));
+    }
+    if formal {
+        let mut random = [0u8; 32];
+        getrandom::fill(&mut random).map_err(ApiError::internal)?;
+        let token = URL_SAFE_NO_PAD.encode(random);
+        let expires = now + WINDOW;
+        c.execute("UPDATE work_jobs SET claimed=?,expires=?,claim_hash=NULL,instruction=NULL,work_device=?,token_hash=? WHERE id=?",
+            rusqlite::params![now,expires,chat.map(|v|&v.device),crate::auth::sha256_hex(&token),id])?;
+        return Ok(
+            json!({"job":id,"token":token,"expires":expires,"sources":sources,"task":instruction}),
+        );
+    }
+    if sources.len() > 1 {
+        if claim.is_some() {
+            return Err(bad_request("多份资料需要使用新版客户端"));
+        }
+        return Ok(pending_info(st, &job, instruction.as_deref(), expires));
+    }
+    if claim.is_some() {
+        c.execute("UPDATE work_jobs SET claimed=?,claim_hash=NULL,instruction=NULL,work_device=?,work_chat=? WHERE id=?",
+            rusqlite::params![now,chat.map(|v|&v.device),chat.and_then(|v|v.chat.as_ref()),id])?;
+    }
+    let mut source = sources.remove(0);
     delivery(
         st,
         &job,
-        name,
-        content,
+        source["name"].as_str().unwrap_or_default().to_owned(),
+        source["content"].take().as_str().map(String::from),
         instruction,
         expires,
         claim.is_none(),
@@ -512,7 +673,12 @@ pub async fn claim(State(st): State<St>, headers: HeaderMap, body: Body) -> ApiR
     // DSH 和旧版 Work 直接发送领取码，新版 Work 用 text/plain 携带会话定位信息。
     let chat = if text.starts_with('{') {
         let data: WorkClaim = serde_json::from_str(text).map_err(|_| denied())?;
-        if !WorkClaim::valid_id(&data.device) || !WorkClaim::valid_id(&data.chat) {
+        let valid = match data.protocol {
+            0 => !data.preview && data.chat.as_deref().is_some_and(WorkClaim::valid_id),
+            1 => data.chat.is_none(),
+            _ => false,
+        };
+        if !WorkClaim::valid_id(&data.device) || !valid {
             return Err(denied());
         }
         Some(data)
@@ -568,7 +734,7 @@ pub async fn revoke(
     st.db
         .run(move |c| {
             let changed = c.execute(
-                "UPDATE work_jobs SET revoked=COALESCE(revoked,?),claim_hash=NULL,instruction=NULL
+                "UPDATE work_jobs SET revoked=COALESCE(revoked,?),token_hash=NULL,claim_hash=NULL,instruction=NULL
              WHERE id=? AND user_id=?",
                 rusqlite::params![now_ms() / 1000, id, uid],
             )?;
@@ -583,53 +749,91 @@ pub async fn revoke(
 
 pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     let uid = session(&st, &headers).await?.user.id;
-    let items = st.db.run(move |c| {
-        let mut query = c.prepare(
-            "SELECT j.id,j.source_id,j.note,j.target,j.space_id,j.created,j.expires,j.claimed,j.revoked,
-                COALESCE(n.title,f.name),r.id,j.session_id,j.revision,n.version,j.claim_hash IS NOT NULL,
-                j.work_device,j.work_chat,j.completed
-            FROM work_jobs j
-            LEFT JOIN notes n ON j.note=1 AND n.id=j.source_id AND n.user_id=j.user_id AND n.status!='trash'
-            LEFT JOIN files f ON j.note=0 AND f.id=j.source_id AND f.user_id=j.user_id AND f.status='ready'
+    let items = st.db.run(move |c| list_jobs(c, &uid)).await?;
+    Ok(private(json!({"items":items})))
+}
+
+fn list_jobs(c: &rusqlite::Connection, uid: &str) -> ApiResult<Vec<Value>> {
+    let mut query = c.prepare(
+            "SELECT j.id,s.source_id,s.kind='note',j.target,j.space_id,j.created,j.expires,j.claimed,j.revoked,
+                COALESCE(n.title,f.name),r.id,j.session_id,s.revision,n.version,j.claim_hash IS NOT NULL,
+                j.work_device,j.work_chat,j.completed,j.token_hash IS NOT NULL,j.stop_requested
+            FROM work_jobs j JOIN work_job_sources s ON s.job_id=j.id AND s.position=0
+            LEFT JOIN notes n ON s.kind='note' AND n.id=s.source_id AND n.user_id=j.user_id AND n.status!='trash'
+            LEFT JOIN files f ON s.kind='file' AND f.id=s.source_id AND f.user_id=j.user_id AND f.status='ready'
             LEFT JOIN notes r ON r.user_id=j.user_id AND r.client_id='work-'||j.id AND r.status!='trash'
             WHERE j.user_id=? ORDER BY j.created DESC,j.id DESC LIMIT 100")?;
-        let mut rows = query.query([&uid])?;
-        let mut items = Vec::new();
-        let now = now_ms() / 1000;
-        while let Some(r) = rows.next()? {
-            let result: Option<String> = r.get(10)?;
-            let name: Option<String> = r.get(9)?;
-            let expires: i64 = r.get(6)?;
-            let revoked = r.get::<_, Option<i64>>(8)?.is_some();
-            let status = if result.is_some() {
-                "saved"
-            } else if r.get::<_, bool>(17)? {
-                "removed"
-            } else if revoked {
-                "revoked"
-            } else if expires <= now || !crate::auth::live_session(c, &uid, &r.get::<_, String>(11)?)? {
-                "expired"
-            } else if name.is_none() {
-                "missing"
-            } else if r.get::<_, Option<i64>>(7)?.is_some() {
-                "claimed"
-            } else if r.get::<_, Option<i64>>(12)? != r.get::<_, Option<i64>>(13)? {
-                "changed"
-            } else if r.get::<_, bool>(14)? {
-                "pending"
-            } else {
-                "generated"
-            };
-            items.push(json!({
-                "id":r.get::<_,String>(0)?,"source":r.get::<_,String>(1)?,"note":r.get::<_,bool>(2)?,
+    let mut rows = query.query([&uid])?;
+    let mut items = Vec::new();
+    let now = now_ms() / 1000;
+    while let Some(r) = rows.next()? {
+        let result: Option<String> = r.get(10)?;
+        let name: Option<String> = r.get(9)?;
+        let expires: i64 = r.get(6)?;
+        let revoked = r.get::<_, Option<i64>>(8)?.is_some();
+        let id: String = r.get(0)?;
+        let formal: bool = r.get(18)?;
+        let mut changed = false;
+        let mut sources = vec![];
+        let mut source_query=c.prepare_cached("SELECT s.kind,s.source_id,COALESCE(n.title,f.name),s.revision IS NOT n.version
+                FROM work_job_sources s
+                LEFT JOIN notes n ON s.kind='note' AND n.id=s.source_id AND n.user_id=? AND n.status!='trash'
+                LEFT JOIN files f ON s.kind='file' AND f.id=s.source_id AND f.user_id=? AND f.status='ready'
+                WHERE job_id=? ORDER BY position")?;
+        let mut source_rows = source_query.query([uid, uid, &id])?;
+        while let Some(row) = source_rows.next()? {
+            changed |= row.get::<_, bool>(3)?;
+            sources.push(json!({"kind":row.get::<_,String>(0)?,"id":row.get::<_,String>(1)?,"name":row.get::<_,Option<String>>(2)?}));
+        }
+        let mut turns = vec![];
+        let mut turn_query=c.prepare_cached("SELECT turn,state,result,result_note_id,updated FROM work_job_turns WHERE job_id=? ORDER BY turn")?;
+        let mut turn_rows = turn_query.query([&id])?;
+        while let Some(row) = turn_rows.next()? {
+            let turn: i64 = row.get(0)?;
+            let removed = turn == 1 && r.get::<_, bool>(17)? && result.is_none();
+            turns.push(json!({"turn":turn,"state":row.get::<_,String>(1)?,
+                    "result":if removed {None}else{row.get::<_,Option<String>>(2)?},
+                    "resultNoteId":if removed {None}else{row.get::<_,Option<String>>(3)?},"updated":row.get::<_,i64>(4)?}));
+        }
+        let expired =
+            expires <= now || !crate::auth::live_session(c, &uid, &r.get::<_, String>(11)?)?;
+        let missing = sources.iter().any(|s| s["name"].is_null());
+        let claimed: Option<i64> = r.get(7)?;
+        let status = if !formal && result.is_some() && !revoked {
+            "saved"
+        } else if r.get::<_, bool>(17)? && result.is_none() {
+            "removed"
+        } else if revoked {
+            "revoked"
+        } else if expired {
+            "expired"
+        } else if missing {
+            "missing"
+        } else if claimed.is_some() {
+            "claimed"
+        } else if changed {
+            "changed"
+        } else if r.get::<_, bool>(14)? {
+            "pending"
+        } else {
+            "generated"
+        };
+        let latest = turns.last();
+        let active = formal
+            && status == "claimed"
+            && !latest.is_some_and(|v| events::terminal(v["state"].as_str().unwrap_or_default()));
+        let last = latest.and_then(|v| v["updated"].as_i64()).or(claimed);
+        let disconnected = active && last.is_some_and(|v| now - v >= 180);
+        items.push(json!({
+                "id":id,"sources":sources,"turns":turns,"disconnected":disconnected,
+                "canStop":active && latest.is_some(),"stopRequested":r.get::<_,bool>(19)?,
+                "source":r.get::<_,String>(1)?,"note":r.get::<_,bool>(2)?,
                 "target":r.get::<_,String>(3)?,"space":r.get::<_,Option<String>>(4)?,
                 "created":r.get::<_,i64>(5)?,"expires":expires,"name":name,"status":status,"result":result,"revoked":revoked,
                 "device":r.get::<_, Option<String>>(15)?, "chat":r.get::<_, Option<String>>(16)?
             }));
-        }
-        Ok(items)
-    }).await?;
-    Ok(private(json!({"items":items})))
+    }
+    Ok(items)
 }
 
 pub async fn state(
@@ -639,11 +843,23 @@ pub async fn state(
 ) -> ApiResult<Response> {
     let auth = session(&st, &headers).await?;
     let store = st.store.clone();
-    let note = st
+    let (note, expires) = st
         .db
-        .run(move |c| store.find_by_client_id(c, &auth.user.id, &format!("work-{id}")))
+        .run(move |c| {
+            let expires: Option<i64> = c
+                .query_row(
+                    "SELECT expires FROM work_jobs WHERE id=? AND user_id=? AND revoked IS NULL",
+                    [&id, &auth.user.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok((
+                store.find_by_client_id(c, &auth.user.id, &format!("work-{id}"))?,
+                expires,
+            ))
+        })
         .await?;
     Ok(private(
-        json!({"note":note.filter(|n| n["status"] != "trash").map(|n|n["id"].clone())}),
+        json!({"expires":expires,"note":note.filter(|n| n["status"] != "trash").map(|n|n["id"].clone())}),
     ))
 }

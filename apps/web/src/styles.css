@@ -756,8 +756,15 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .job-list > .pane-head .pane-title { font-size: var(--fs-xl); }
 .job-list > .segmented { margin: 4px 0 14px; }
 .job-item { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.job-detail { margin: 8px 0; overflow-wrap: anywhere; }
+.job-detail summary { color: var(--accent-ink); cursor: pointer; padding: 6px 0; }
+.job-detail > a { display: block; text-align: left; }
+.job-detail section { padding: 10px 12px; border-left: 2px solid var(--line); }
+.job-detail small { margin-left: 10px; color: var(--text-3); }
+.job-detail p { margin: 6px 0; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
 .job-item .hub-row { border-bottom: none; }
 .job-item .hub-note > .chip { flex: none; }
+.job-item .hub-note small { white-space: normal; text-wrap: pretty; line-height: 1.5; }
 .job-actions, .device-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .device-caption { justify-content: space-between; }
 .device-panel { padding: 10px 16px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-l); }

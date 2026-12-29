@@ -14,7 +14,7 @@ export interface Handoff {
   download: string | null;
   content: string | null;
   code: string;
-  receipt: string;
+  receipt?: string;
   expires: number;
 }
 interface Props {
@@ -36,9 +36,9 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
       .catch(() => { if (!controller.signal.aborted) setCloud(null); });
     return () => controller.abort();
   }, [initial?.manualJob]);
-  const agent = target === 'dsh' ? 'DSH' : 'Work';
+  const agent = target === 'dsh' ? 'DSH' : 'New Work';
   const personal = ['https://www.niuwancheng.cn/note/api/v1', 'https://note.niuwancheng.cn/note/api/v1'].includes(buildUrl(''));
-  const desk = agent === 'Work' ? 'https://work.niuwancheng.cn/amphion-work/' : 'https://www.niuwancheng.cn/dsh/';
+  const desk = target !== 'dsh' ? 'https://work.niuwancheng.cn/amphion-work/' : 'https://www.niuwancheng.cn/dsh/';
   const [space, setSpace] = useState(initial?.space ?? '');
   const [task, setTask] = useState(initial?.handoff?.task ?? t('work.default'));
   const [handoff, setHandoff] = useState<Handoff | undefined>(initial?.handoff);
@@ -56,13 +56,13 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
       if (checking || document.hidden) return;
       checking = true;
       try {
-        const { data } = await request<{ note: string | null }>('/work/state/' + handoff.job, { signal: controller.signal });
+        const { data } = await request<{ note: string | null; expires?: number | null }>('/work/state/' + handoff.job, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (data.note) {
           bumpNotes();
           close();
           navigate('/recent/' + data.note);
-        } else if (Date.now() >= handoff.expires * 1000) {
+        } else if (data.expires === null || Date.now() >= (data.expires ?? handoff.expires) * 1000) {
           window.clearInterval(timer);
           setError(t('work.expired'));
         }
@@ -83,9 +83,10 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
     setBusy(true);
     setError('');
     try {
-      const response = await request<Handoff>('/files/' + encodeURIComponent(file.id) + '/work', {
-        method: 'POST', body: { space_id: space || null, note, task: task.trim(), target },
-      });
+      const common = { space_id: space || null, task: task.trim(), target };
+      const response = target === 'dsh'
+        ? await request<Handoff>('/files/' + encodeURIComponent(file.id) + '/work', { method: 'POST', body: { ...common, note } })
+        : await request<Handoff>('/work/jobs', { method: 'POST', body: { ...common, sources: [{ kind: note ? 'note' : 'file', id: file.id }] } });
       setHandoff(response.data);
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
@@ -107,7 +108,7 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
     finally { setBusy(false); }
   }
 
-  const prompt = handoff ? [
+  const prompt = handoff?.receipt ? [
     task.trim(), handoff.download ? t('work.download') : t('work.content'),
     handoff.download ? resolveAssetUrl(handoff.download) : handoff.content,
     t('work.sendBack'), 'POST ' + buildUrl('/work/result'),
@@ -140,6 +141,7 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
             <textarea className="input" rows={3} maxLength={4000} value={task} onChange={e => setTask(e.target.value)} />
           </label>
           <p className="hint">{t(note ? 'work.noteExpiry' : 'work.expiry')}</p>
+          {target !== 'dsh' && <p className="hint">{t('work.tracking')}</p>}
           <button className="btn btn-primary" onClick={prepare} disabled={busy || !task.trim() || (target === 'cloud' && !cloud)}>{t('work.generate')}</button>
         </> : <>
           <p>{t(target === 'cloud' ? 'work.cloudHint' : 'work.hint', { time: new Date(handoff.expires * 1000).toLocaleTimeString() })}</p>
@@ -147,13 +149,13 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
             target="_blank" rel="noopener noreferrer">
             {t('work.open', { agent })} <ArrowUpRight size={16} />
           </a>
-          <button className="btn" onClick={async () => {
+          {prompt && <button className="btn" onClick={async () => {
             try {
               await navigator.clipboard.writeText(prompt);
               setCopied(true);
               setError('');
             } catch { setError(t('work.copyFail')); }
-          }}><Copy size={16} />{t(copied ? 'work.copied' : 'work.copy')}</button>
+          }}><Copy size={16} />{t(copied ? 'work.copied' : 'work.copy')}</button>}
           <button className="btn" disabled={busy} onClick={async () => {
             setBusy(true);
             try {
@@ -163,10 +165,10 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
             } catch (e) { setError(errorMessage(e)); }
             finally { setBusy(false); }
           }}>{t('work.revise')}</button>
-          <details>
+          {prompt && <details>
             <summary>{t('work.preview')}</summary>
             <textarea className="input" readOnly rows={6} value={prompt} onFocus={e => e.target.select()} />
-          </details>
+          </details>}
         </>}
         <details open={initial?.manualJob ? true : undefined}>
           <summary>{t('work.manual')}</summary>

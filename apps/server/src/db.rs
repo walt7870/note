@@ -452,6 +452,60 @@ const MIGRATIONS: &[&str] = &[
       );
       CREATE INDEX file_operations_result ON file_operations(result_id);
     "#,
+    r#"
+      ALTER TABLE work_jobs ADD COLUMN token_hash TEXT;
+      ALTER TABLE work_jobs ADD COLUMN event_seq INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE work_jobs ADD COLUMN event_hash TEXT;
+      ALTER TABLE work_jobs ADD COLUMN event_stop INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE work_jobs ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE work_job_sources (
+        job_id TEXT NOT NULL REFERENCES work_jobs(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('file','note')),
+        source_id TEXT NOT NULL,
+        revision INTEGER,
+        PRIMARY KEY(job_id,position),
+        UNIQUE(job_id,kind,source_id)
+      );
+      CREATE INDEX work_source_lookup ON work_job_sources(kind,source_id);
+      INSERT INTO work_job_sources(job_id,position,kind,source_id,revision)
+        SELECT id,0,CASE WHEN note THEN 'note' ELSE 'file' END,source_id,revision FROM work_jobs;
+      CREATE TABLE work_job_turns (
+        job_id TEXT NOT NULL REFERENCES work_jobs(id) ON DELETE CASCADE,
+        turn INTEGER NOT NULL,
+        state TEXT NOT NULL,
+        result TEXT,
+        result_note_id TEXT,
+        updated INTEGER NOT NULL,
+        PRIMARY KEY(job_id,turn)
+      );
+      INSERT INTO work_job_turns(job_id,turn,state,result_note_id,updated)
+        SELECT j.id,1,'completed',n.id,COALESCE(j.claimed,j.created)
+        FROM work_jobs j JOIN notes n ON n.user_id=j.user_id AND n.client_id='work-'||j.id
+        WHERE j.completed=1 AND n.status!='trash';
+      -- Removing a source or result invalidates the grant even if the item is later restored.
+      CREATE TRIGGER work_note_trashed AFTER UPDATE OF status ON notes
+      WHEN NEW.status='trash' AND OLD.status!='trash'
+      BEGIN
+        UPDATE work_jobs SET revoked=unixepoch(),claim_hash=NULL,instruction=NULL,token_hash=NULL
+        WHERE user_id=OLD.user_id AND revoked IS NULL AND
+          (id IN (SELECT job_id FROM work_job_sources WHERE kind='note' AND source_id=OLD.id)
+           OR (OLD.client_id='work-'||id AND token_hash IS NOT NULL));
+      END;
+      CREATE TRIGGER work_note_deleted AFTER DELETE ON notes
+      BEGIN
+        UPDATE work_jobs SET revoked=unixepoch(),claim_hash=NULL,instruction=NULL,token_hash=NULL
+        WHERE user_id=OLD.user_id AND revoked IS NULL AND
+          (id IN (SELECT job_id FROM work_job_sources WHERE kind='note' AND source_id=OLD.id)
+           OR (OLD.client_id='work-'||id AND token_hash IS NOT NULL));
+      END;
+      CREATE TRIGGER work_file_deleted AFTER DELETE ON files
+      BEGIN
+        UPDATE work_jobs SET revoked=unixepoch(),claim_hash=NULL,instruction=NULL,token_hash=NULL
+        WHERE user_id=OLD.user_id AND revoked IS NULL AND id IN
+          (SELECT job_id FROM work_job_sources WHERE kind='file' AND source_id=OLD.id);
+      END;
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，
@@ -684,6 +738,27 @@ pub fn tx<T>(conn: &mut Connection, f: impl FnOnce(&Connection) -> ApiResult<T>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_work_sources_migrate_once() {
+        let mut c = rusqlite::Connection::open_in_memory().unwrap();
+        let step = MIGRATIONS.iter().position(|sql| sql.contains("CREATE TABLE work_job_sources")).unwrap();
+        migrate_to(&mut c, step as i64).unwrap();
+        c.execute_batch("
+            INSERT INTO users (id,email,password_hash,created_at) VALUES ('u','a@example.test','h','t');
+            INSERT INTO work_jobs (id,user_id,session_id,source_id,note,revision,target,created,expires,claim_hash)
+            VALUES ('a','u','s','original',1,42,'work',1,1801,'pending'),
+                   ('b','u','s','file',0,NULL,'dsh',1,1801,NULL);
+        ").unwrap();
+        migrate(&mut c).unwrap();
+        migrate(&mut c).unwrap();
+        let rows: i64 = c.query_row("SELECT COUNT(*) FROM work_job_sources WHERE position=0 AND
+            ((job_id='a' AND kind='note' AND revision=42 AND source_id='original')
+             OR (job_id='b' AND kind='file' AND revision IS NULL AND source_id='file'))", [], |r|r.get(0)).unwrap();
+        assert_eq!(rows, 2);
+        let legacy: bool = c.query_row("SELECT claim_hash='pending' AND token_hash IS NULL AND expires=1801 FROM work_jobs WHERE id='a'", [], |r|r.get(0)).unwrap();
+        assert!(legacy);
+    }
 
     #[test]
     fn fts5_and_migrations() {

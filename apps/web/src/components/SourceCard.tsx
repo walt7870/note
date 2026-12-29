@@ -16,7 +16,7 @@ const ENRICH_TEXT: Record<Source['enrich_status'], string> = {
 const LEGACY_LINE = /^-\s+.*?\s*<!--\s*(\d+)\s*-->\s*$/;
 
 function handoffSource(source: Source) {
-  if (source.app !== 'agent' || !['Work', 'DSH'].includes(source.device || '') || !source.raw_payload) return;
+  if (source.app !== 'agent' || !['New Work', 'Work', 'DSH'].includes(source.device || '') || !source.raw_payload) return;
   try {
     const data = JSON.parse(source.raw_payload);
     if (['note', 'file'].includes(data.kind) && typeof data.id === 'string') return data;
