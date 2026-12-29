@@ -2,7 +2,7 @@ import { clearToken, getBaseUrl, getToken } from '../lib/settings';
 import type { Theme } from '@note/theme';
 import type {
   AdminUser, ApiTokenInfo, AuthConfig, Invite, LoginResult, SiteSettings, TokenScope, User,
-  Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, FileView, StorageOverview, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
+  Attachment, GalleryImage, Storage, FileItem, FileList, FileText, FilesUsage, NodeStatus, FileView, StorageOverview, ClassifySuggestion, NewNote, Note, NoteList, NoteSummary, SharePayload, Space, TagCount, TreeNode,
   ReqPriority, ReqStatus, Requirement, RequirementSummary, ShareTargets, Team, TeamDetail,
   MyShareItem, PublicOpen, PublicPeek, SharedFile, SharedNote, SharedWithMeItem, ShareInfo, ShareLink, ShareResType,
   VaultAccess, VaultItem, VaultKind, VaultPlain,
@@ -226,6 +226,9 @@ export const api = {
   share: (body: SharePayload) => send<Note>('POST', '/share', body),
   // ---- 文件 ----
   listFiles: (q: { file?: string; parent_id?: string | null; q?: string; view?: FileView; offset?: number }) => get<FileList>('/files', q),
+  storageNodes: () => get<{ items: NodeStatus[] }>('/files/nodes'),
+  relocate: (id: string, body: { node: string; copy: boolean; request_id: string }) =>
+    send<FileItem>('POST', '/files/' + encodeURIComponent(id) + '/relocate', body),
   filesUsage: () => get<FilesUsage>('/files/usage'),
   getFile: (id: string) => get<FileItem>(`/files/${encodeURIComponent(id)}`),
   createFolder: (name: string, parent_id: string | null) => send<FileItem>('POST', '/files/folders', { name, parent_id }),

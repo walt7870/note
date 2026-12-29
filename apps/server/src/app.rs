@@ -1928,6 +1928,8 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/me/meetings", post(crate::meetings::call))
         .route("/work/result", post(crate::personal::result))
         .route("/files/transfer", post(crate::transfer::transfer))
+        .route("/files/nodes", get(crate::files::locations::nodes))
+        .route("/files/{id}/relocate", post(crate::files::locations::relocate))
         .route("/files/usage", get(crate::files::files_usage))
         .route("/files/folders", post(crate::files::create_folder))
         .route("/files/upload", post(crate::files::upload_file))

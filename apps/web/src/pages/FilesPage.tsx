@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api, errorMessage, resolveAssetUrl } from '../api/client';
 import { WorkDialog } from '../components/WorkDialog';
+import { RelocateDialog } from '../components/RelocateDialog';
 import { locationName, useStorageLocation } from '../components/StorageLocation';
 import { TransferDialog } from '../components/TransferDialog';
 import { ShareDialog } from '../components/ShareDialog';
@@ -51,6 +52,7 @@ export function FilesPage({ route }: { route: Route }) {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(q);
   const [dialog, setDialog] = useState<
+    | { kind: 'relocate'; item: FileItem }
     | { kind: 'work'; item: FileItem }
     | { kind: 'transfer' }
     | { kind: 'folder' }
@@ -197,6 +199,10 @@ export function FilesPage({ route }: { route: Route }) {
     f.kind === 'file' && f.status === 'ready' && { label: t('files.menu.share'), icon: <Share2 size={16} />, run: () => setDialog({ kind: 'share', item: f }) },
     f.kind === 'file' && f.status === 'failed' && !!f.source_url && { label: t('files.menu.reimport'), icon: <RefreshCw size={16} />, run: () => void retryImport(f) },
     f.status !== 'importing' && { label: t('files.menu.rename'), icon: <Pencil size={16} />, run: () => setDialog({ kind: 'rename', item: f }) },
+    f.kind === 'file' && f.status === 'ready' && location.destinations.length > 1 &&
+      location.destinations.some(d => d.id === f.node) && {
+        label: t('storage.relocate'), icon: <ArrowRightLeft size={16} />, run: () => setDialog({ kind: 'relocate', item: f }),
+      },
     f.status !== 'importing' && { label: t('files.menu.move'), icon: <ArrowRightLeft size={16} />, run: () => setDialog({ kind: 'move', item: f }) },
     { label: f.status === 'importing' ? t('files.menu.cancelImport') : t('common.delete'), icon: <Trash2 size={16} />, danger: true, run: () => setDialog({ kind: 'delete', item: f }) },
   ];
@@ -485,6 +491,12 @@ export function FilesPage({ route }: { route: Route }) {
           })
         }
       />
+      {dialog?.kind === 'relocate' && <RelocateDialog file={dialog.item} destinations={location.destinations}
+        close={closeDialog} onDone={(item, copy) => {
+          setDialog(null);
+          toast({ text: t(copy ? 'storage.copied' : 'storage.moved', { name: item.name }) });
+          void load();
+        }} />}
       <MoveDialog
         item={dialog?.kind === 'move' ? dialog.item : null}
         onClose={() => setDialog(null)}

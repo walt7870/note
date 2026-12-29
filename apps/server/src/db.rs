@@ -440,6 +440,18 @@ const MIGRATIONS: &[&str] = &[
         WHERE id=substr(NEW.client_id, 6) AND user_id=NEW.user_id;
       END;
     "#,
+    r#"
+      CREATE TABLE file_operations (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        target TEXT NOT NULL,
+        copy INTEGER NOT NULL,
+        result_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+        PRIMARY KEY(user_id, request_id)
+      );
+      CREATE INDEX file_operations_result ON file_operations(result_id);
+    "#,
 ];
 
 /// 需要在 `foreign_keys = OFF` 下执行的迁移（下标同 MIGRATIONS）：重建被外键引用的表时，

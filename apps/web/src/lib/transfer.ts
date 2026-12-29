@@ -2,8 +2,8 @@ import { request } from '../api/client';
 import { t } from '../i18n';
 import { getToken } from './settings';
 
-export interface Settings { label: string; strict: boolean; limit: number }
-export interface Peer { id: string; busy?: boolean; settings: Settings & { pipelined?: boolean; no_rtc?: boolean } }
+export interface Settings { device?: string; label: string; strict: boolean; limit: number }
+export interface Peer { id: string; busy?: boolean; settings: Settings & { pipelined?: boolean; restart?: boolean; no_rtc?: boolean } }
 type Message =
   | { kind: 'offer'; name: string; size: number }
   | { kind: 'sdp'; sdp: string }
@@ -34,7 +34,7 @@ interface Job extends Progress {
   timer?: number;
   fallback?: number;
 }
-export interface Result { text: string; download?: File; error?: boolean }
+export interface Result { text: string; download?: File; sent?: File; error?: boolean }
 const MiB = 1024 * 1024;
 const CHUNK = 384 * 1024;
 const WINDOW = 4;
@@ -63,6 +63,12 @@ export class Transfer {
   private pipelined = false;
   private holding = false;
   private receipt?: Promise<unknown>;
+  private sequence = 0;
+  private lastPoll = Date.now();
+
+  get stale() {
+    return Date.now() - this.lastPoll > 15000;
+  }
 
   constructor(
     private settings: Settings,
@@ -84,11 +90,17 @@ export class Transfer {
     while (!this.controller.signal.aborted) {
       try {
         const joined = await this.post<{pipelined?: boolean}>('join', {
-          settings: { ...this.settings, pipelined: true, no_rtc: typeof RTCPeerConnection === 'undefined' },
+          settings: { ...this.settings, pipelined: true, restart: true, no_rtc: typeof RTCPeerConnection === 'undefined' },
         });
         this.pipelined = !!joined.pipelined;
         while (!this.controller.signal.aborted) {
-          const batch = await this.post<Batch>('poll');
+          const sequence = ++this.sequence;
+          const batch = await this.post<Batch>('poll', { sequence }).catch(e => {
+            const job = this.current;
+            if (!job?.sending || !job.confirming) throw e;
+            return this.post<Batch>('poll', { sequence });
+          });
+          this.lastPoll = Date.now();
           if (this.controller.signal.aborted) return;
           this.devices = batch.peers;
           this.peers(batch.peers);
@@ -115,6 +127,8 @@ export class Transfer {
   }
 
   close() {
+    if (this.controller.signal.aborted) return;
+    if (this.current) this.result({ text: t('transfer.failed'), error: true });
     this.controller.abort();
     this.reset();
     void this.post('leave').catch(() => {});
@@ -157,7 +171,7 @@ export class Transfer {
   }
 
   send(peer: Peer, file: File, textMode = false) {
-    if (this.current) return;
+    if (this.current || this.holding || this.controller.signal.aborted) return;
     const limit = Math.min(this.settings.limit, peer.settings.limit);
     if (file.size > limit * MiB) {
       this.result({ text: t('transfer.tooBig', { limit }), error: true });
@@ -233,10 +247,17 @@ export class Transfer {
       }
       if (message.kind === 'received' && job.cursor === job.size && job.confirming) {
         this.reset();
-        this.result({ text: t('transfer.sent') });
+        this.result({ text: t('transfer.sent'), sent: job.file });
       }
     } else if (message.kind === 'chunk' || message.kind === 'end') {
-      if (this.strict(job) || job.phase === 'direct') return this.fail();
+      if (this.strict(job)) return this.fail();
+      if (job.phase === 'direct') {
+        if (!job.peer.settings.restart) return this.fail();
+        // 直连中断后，中转从文件开头重发，丢弃已收到的直连片段。
+        job.parts = [];
+        job.buffers = [];
+        job.bytes = 0;
+      }
       if (job.phase !== 'relay') job.started = Date.now();
       job.phase = 'relay';
       job.pc?.close();
@@ -274,15 +295,15 @@ export class Transfer {
         job.started = Date.now();
         this.update(job);
         channel.onmessage = ({ data }) => {
-          if (this.current !== job || typeof data !== 'string') return;
+          if (this.current !== job || job.phase !== 'direct' || typeof data !== 'string') return;
           const bytes = Number(data);
           if (Number.isSafeInteger(bytes) && bytes > job.bytes && bytes <= job.cursor) {
             job.bytes = bytes;
             this.update(job);
           }
         };
-        channel.onclose = () => { if (this.current === job && !job.confirming) this.fail(); };
-        void this.stream(job, channel).catch(() => { if (job === this.current) this.fail(); });
+        channel.onclose = () => this.fallback(job);
+        void this.stream(job, channel).catch(() => this.fallback(job));
       };
       await pc.setLocalDescription(await pc.createOffer());
     } else {
@@ -329,7 +350,7 @@ export class Transfer {
       const block = await file.slice(job.cursor, job.cursor + MiB).arrayBuffer();
       if (!block.byteLength) throw new Error('Empty file slice');
       for (let pos = 0; pos < block.byteLength; pos += 32768) {
-        if (this.current !== job) return;
+        if (this.current !== job || job.phase !== 'direct') return;
         if (channel.bufferedAmount > 2 * MiB && channel.readyState === 'open') {
           await new Promise<void>(resolve => {
             const resume = () => {
@@ -341,7 +362,7 @@ export class Transfer {
             channel.addEventListener('close', resume);
           });
         }
-        if (this.current !== job) return;
+        if (this.current !== job || job.phase !== 'direct') return;
         const part = new Uint8Array(block, pos, Math.min(32768, block.byteLength - pos));
         channel.send(part);
         job.cursor += part.byteLength;
@@ -357,7 +378,12 @@ export class Transfer {
   }
 
   private fallback(job: Job) {
-    if (this.current !== job || job.phase !== 'connecting') return;
+    if (this.current !== job || job.confirming || !job.sending) return;
+    if (job.phase === 'direct') {
+      if (!job.peer.settings.restart) return this.fail();
+      job.bytes = 0;
+      job.cursor = 0;
+    } else if (job.phase !== 'connecting') return;
     if (this.strict(job)) return this.fail(t('transfer.noLan'));
     job.phase = 'relay';
     job.started = Date.now();
@@ -407,7 +433,13 @@ export class Transfer {
     const download = new File([...job.parts, ...job.buffers], job.name, { type: 'application/octet-stream' });
     job.confirming = true;
     // 文件已完整到达。回执等待期间的断线或取消不能丢掉本地下载。
-    this.receipt = this.postTo(job, { kind: 'received' }).catch(() => {});
+    const secret = this.secret;
+    const acknowledge = () => this.postTo(job, { kind: 'received' });
+    this.receipt = acknowledge().catch(() => {
+      if (secret === this.secret && !this.controller.signal.aborted) return acknowledge();
+    }).catch(() => {
+      if (secret === this.secret) void this.post('leave').catch(() => {});
+    });
     this.holding = true;
     this.reset();
     this.result({ text: job.phase === 'direct' ? t('transfer.gotLan') : t('transfer.gotRelay'), download });
