@@ -114,8 +114,10 @@ def exercise(root):
     archive.write_bytes(before)
     print("缺件、内容损坏和临时目录保护检查通过")
 
-    # Exercise the migration from the schema preceding file_operations.
-    old = root / "old.db"
+    # Rebuild the old schemas in an isolated copy, including a saved legacy result.
+    legacy = root / "legacy"
+    legacy.mkdir()
+    old = legacy / "note.db"
     old.write_bytes(gzip.decompress(before))
     with closing(sqlite3.connect(old)) as db:
         db.execute("UPDATE notes SET user_id='missing'")
@@ -123,10 +125,30 @@ def exercise(root):
         archive.write_bytes(gzip.compress(old.read_bytes()))
         assert "外键" in run(check, False)
         db.execute("UPDATE notes SET user_id='U'")
-        # This fixture models the v13 -> v14 transition only. Later schemas
-        # need their own down-migration fixture rather than a forged version.
-        if db.execute("SELECT version FROM schema_version").fetchone()[0] != 14:
-            return
+        version = db.execute("SELECT version FROM schema_version").fetchone()[0]
+        assert version == 15, "update the old backup fixture for the new schema"
+        db.executescript("""
+            DROP TRIGGER work_note_trashed;
+            DROP TRIGGER work_note_deleted;
+            DROP TRIGGER work_file_deleted;
+            DROP TABLE work_job_turns;
+            DROP TABLE work_job_sources;
+            ALTER TABLE work_jobs DROP COLUMN token_hash;
+            ALTER TABLE work_jobs DROP COLUMN event_seq;
+            ALTER TABLE work_jobs DROP COLUMN event_hash;
+            ALTER TABLE work_jobs DROP COLUMN event_stop;
+            ALTER TABLE work_jobs DROP COLUMN stop_requested;
+            UPDATE schema_version SET version=14;
+            INSERT INTO work_jobs(id,user_id,session_id,source_id,note,target,created,expires,claimed)
+                VALUES('job','U','session','local',0,'work',1,1801,2);
+            INSERT INTO notes(id,user_id,kind,created_at,updated_at,client_id)
+                VALUES('R','U','memo','t','t','work-job');
+        """)
+        db.commit()
+        archive.write_bytes(gzip.compress(old.read_bytes()))
+        (bundle / "manifest.json").unlink()
+        run(seal)
+        print(run(check).strip())
         db.execute("DROP TABLE file_operations")
         db.execute("UPDATE schema_version SET version=13")
         db.commit()
@@ -134,6 +156,16 @@ def exercise(root):
     (bundle / "manifest.json").unlink()
     run(seal)
     print(run(check).strip())
+    migrated = root / "migrated.db"
+    subprocess.run([binary, "backup", migrated], env=dict(env, NOTE_DATA_DIR=str(legacy)),
+                   check=True, stdout=subprocess.DEVNULL)
+    with closing(sqlite3.connect(migrated)) as db:
+        assert db.execute("SELECT job_id,position,kind,source_id FROM work_job_sources").fetchall() == [
+            ("job", 0, "file", "local")]
+        assert db.execute("SELECT job_id,turn,state,result_note_id FROM work_job_turns").fetchall() == [
+            ("job", 1, "completed", "R")]
+        assert db.execute("SELECT token_hash FROM work_jobs").fetchall() == [(None,)]
+    print("旧任务资料、首轮结果关联和凭据检查通过")
 
 
 if __name__ == "__main__":
