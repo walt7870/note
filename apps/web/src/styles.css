@@ -800,7 +800,21 @@ span.storage-warn.storage-danger { color: var(--danger); }
 .transfer-pick small, .transfer-peer small { display: block; color: var(--text-3); font-weight: 400; margin-top: 4px; }
 .transfer-discover { gap: 18px; justify-content: center; flex-wrap: wrap; padding: 10px 0; }
 .transfer-discover > div { flex: 1 1 140px; max-width: 340px; }
-.transfer-discover span { color: var(--accent-ink); font-size: var(--fs-s); }
+.transfer-discover .text-link { display: inline-flex; gap: 6px; align-items: center; }
+.transfer-pair-actions { display: none; }
+.transfer-scanner { display: grid; gap: 14px; text-align: center; }
+.transfer-scanner video { width: min(100%, 36vh, 320px); aspect-ratio: 1; object-fit: cover; background: #151719; border-radius: var(--r-l); justify-self: center; }
+.transfer-scanner .transfer-actions { justify-content: center; flex-wrap: wrap; }
+.transfer-paired { display: flex; gap: 8px; align-items: center; color: var(--accent-ink); background: var(--accent-soft); padding: 6px 12px; border-radius: var(--r-m); }
+.transfer-paired strong { flex: 1; min-width: 0; }
+.transfer-paired button { min-height: 36px; }
+@media (max-width: 699px), (pointer: coarse) {
+  .transfer-pair-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .transfer-pair-actions .btn { min-height: 44px; white-space: normal; padding-inline: 6px; }
+  .transfer-discover[data-open=false], .transfer-discover .text-link { display: none; }
+  .transfer-discover { text-align: center; gap: 6px; padding: 0; }
+  .transfer-discover > div { flex-basis: 100%; }
+}
 .transfer-discover .hint { margin: 6px 0; }
 .transfer-devices, .transfer-progress { display: grid; gap: 12px; }
 .transfer-devices .transfer-peer { height: auto; padding: 12px 16px; }

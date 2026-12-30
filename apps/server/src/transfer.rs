@@ -44,6 +44,8 @@ struct Device {
     messages: Vec<Value>,
     queued: usize,
     holding: bool,
+    pair_code: String,
+    paired: Option<String>,
     // 轮询响应丢失时，按相同请求号重放最后一次收件确认。
     receipt: Option<(u64, Value)>,
     // 接收端同意后才允许中转，额度按实际剩余字节数计算。
@@ -76,6 +78,15 @@ enum Action {
         sequence: Option<u64>,
     },
     Ready,
+    Configure {
+        settings: Settings,
+    },
+    Pair {
+        code: String,
+    },
+    Unpair {
+        to: String,
+    },
     Send {
         to: String,
         job: String,
@@ -110,6 +121,48 @@ fn gone() -> ApiError {
     ApiError::new(409, "transfer_unavailable", "设备已断开或正在忙")
 }
 
+fn pair_code() -> ApiResult<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
+fn pair(devices: &mut HashMap<String, Device>, id: &str, code: &str) -> ApiResult<()> {
+    let me = &devices[id];
+    let (to, other) = devices
+        .iter()
+        .find(|(key, d)| {
+            *key != id
+                && d.uid == me.uid
+                && d.pair_code == code
+                && d.last.elapsed() <= Duration::from_secs(15)
+        })
+        .ok_or_else(gone)?;
+    // 同一把锁内检查两个方向，避免扫码抢占已发出的传输邀请。
+    if [me, other]
+        .iter()
+        .any(|d| d.paired.is_some() || d.holding || d.incoming.is_some())
+        || devices.values().any(|d| {
+            d.incoming
+                .as_ref()
+                .is_some_and(|r| r.from == id || r.from == *to)
+        })
+    {
+        return Err(gone());
+    }
+    let to = to.clone();
+    let codes = [pair_code()?, pair_code()?];
+    for ((key, peer), fresh) in [(id, to.as_str()), (to.as_str(), id)]
+        .into_iter()
+        .zip(codes)
+    {
+        let d = devices.get_mut(key).unwrap();
+        d.paired = Some(peer.to_owned());
+        d.pair_code = fresh;
+    }
+    Ok(())
+}
+
 fn forward(
     devices: &mut HashMap<String, Device>,
     id: &str,
@@ -121,7 +174,12 @@ fn forward(
     let sender = devices.get(id).ok_or_else(gone)?;
     let target = devices
         .get(to)
-        .filter(|d| d.uid == sender.uid && id != to)
+        .filter(|d| {
+            d.uid == sender.uid
+                && id != to
+                && sender.paired.as_deref().is_none_or(|peer| peer == to)
+                && d.paired.as_deref().is_none_or(|peer| peer == id)
+        })
         .ok_or_else(gone)?;
     // 新版最多同时在途四个分块，每块编码后约 512 KiB，另留控制消息空间。
     let pipelined = sender.settings.pipelined && target.settings.pipelined;
@@ -216,6 +274,9 @@ fn remove(devices: &mut HashMap<String, Device>, id: &str) {
     if let Some(old) = devices.remove(id) {
         old.wake.notify_one();
         for d in devices.values_mut().filter(|d| d.uid == old.uid) {
+            if d.paired.as_deref() == Some(id) {
+                d.paired = None;
+            }
             if d.incoming.as_ref().is_some_and(|r| r.from == id) {
                 d.incoming = None;
             }
@@ -247,7 +308,7 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
     for key in stale {
         remove(&mut devices, &key);
     }
-    if let Action::Join { settings } = cmd.action {
+    if let Action::Join { settings } | Action::Configure { settings } = &cmd.action {
         if settings
             .device
             .as_ref()
@@ -257,6 +318,8 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
         {
             return Err(bad_request("无效设置"));
         }
+    }
+    if let Action::Join { settings } = cmd.action {
         if devices.len() >= 128
             || devices.contains_key(&id)
             || devices.values().filter(|d| d.uid == uid).count() >= 12
@@ -277,6 +340,8 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 messages: Vec::new(),
                 queued: 0,
                 holding: false,
+                pair_code: pair_code()?,
+                paired: None,
                 receipt: None,
                 incoming: None,
             },
@@ -304,15 +369,27 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
         .ok_or_else(gone)?;
     me.last = Instant::now();
     match cmd.action {
-        Action::Ready => {
-            me.holding = false;
-            for d in devices.values().filter(|d| d.uid == uid) {
-                d.wake.notify_one();
-            }
+        Action::Ready => me.holding = false,
+        Action::Configure { settings } => {
+            me.settings.label = settings.label;
+            me.settings.limit = settings.limit;
+            me.settings.strict = settings.strict;
         }
-        Action::Leave => remove(&mut devices, &id),
+        Action::Pair { code } => pair(&mut devices, &id, &code)?,
+        Action::Unpair { to } => {
+            if me.paired.as_ref() != Some(&to) {
+                return Err(gone());
+            }
+            me.paired = None;
+            devices.get_mut(&to).unwrap().paired = None;
+        }
+        Action::Leave => {
+            remove(&mut devices, &id);
+            return Ok(ok_json(200, &json!({})));
+        }
         Action::Send { to, job, message } => {
-            forward(&mut devices, &id, &to, &job, message, raw.len())?
+            forward(&mut devices, &id, &to, &job, message, raw.len())?;
+            return Ok(ok_json(200, &json!({})));
         }
         Action::Poll { sequence } => {
             let replay = me.receipt.take().filter(|(seq, _)| Some(*seq) == sequence);
@@ -322,10 +399,15 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                 let _ = tokio::time::timeout(Duration::from_secs(6), wake.notified()).await;
                 devices = st.devices.0.lock().await;
             }
+            let paired = devices.get(&id).ok_or_else(gone)?.paired.clone();
             let peers: Vec<_> = devices
                 .iter()
                 .filter(|(key, d)| {
-                    **key != id && d.uid == uid && d.last.elapsed() <= Duration::from_secs(15)
+                    **key != id
+                        && d.uid == uid
+                        && d.last.elapsed() <= Duration::from_secs(15)
+                        && paired.as_ref().is_none_or(|to| to == *key)
+                        && d.paired.as_ref().is_none_or(|to| to == &id)
                 })
                 .map(|(key, d)| json!({"id":key,"settings":d.settings,"busy":d.holding}))
                 .collect();
@@ -345,10 +427,17 @@ pub async fn transfer(State(st): State<St>, req: Request) -> ApiResult<Response>
                     .find(|event| event["message"]["kind"] == "received")
                     .map(|event| (seq, event.clone()));
             }
+            let code = me.pair_code.clone();
             drop(devices);
-            return Ok(ok_json(200, &json!({"peers":peers,"messages":messages})));
+            return Ok(ok_json(
+                200,
+                &json!({"peers":peers,"messages":messages,"paired":paired,"pairCode":code}),
+            ));
         }
         Action::Join { .. } => unreachable!(),
+    }
+    for d in devices.values().filter(|d| d.uid == uid) {
+        d.wake.notify_one();
     }
     Ok(ok_json(200, &json!({})))
 }

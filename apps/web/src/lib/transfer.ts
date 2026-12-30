@@ -10,7 +10,8 @@ type Message =
   | { kind: 'chunk'; data: string; offset?: number }
   | { kind: 'seen' | 'accept' | 'ack' | 'end' | 'received' | 'cancel' };
 interface Envelope { from: string; job: string; message: Message }
-interface Batch { peers: Peer[]; messages: Envelope[] }
+export interface Discovery { peers: Peer[]; pairCode?: string; paired?: string | null }
+interface Batch extends Discovery { messages: Envelope[] }
 export interface Progress {
   peer: Peer;
   name: string;
@@ -65,6 +66,7 @@ export class Transfer {
   private receipt?: Promise<unknown>;
   private sequence = 0;
   private lastPoll = Date.now();
+  private configuring = Promise.resolve();
 
   get stale() {
     return Date.now() - this.lastPoll > 15000;
@@ -72,7 +74,7 @@ export class Transfer {
 
   constructor(
     private settings: Settings,
-    private peers: (peers: Peer[] | null) => void,
+    private discover: (state: Discovery | null) => void,
     private progress: (progress?: Progress) => void,
     private result: (result: Result) => void,
   ) {}
@@ -103,19 +105,38 @@ export class Transfer {
           this.lastPoll = Date.now();
           if (this.controller.signal.aborted) return;
           this.devices = batch.peers;
-          this.peers(batch.peers);
+          this.discover({ peers: batch.peers, pairCode: batch.pairCode, paired: batch.paired });
           for (const event of batch.messages) await this.handle(event);
           if (this.current && !this.devices.some(p => p.id === this.current?.peer.id)) this.fail();
         }
       } catch {
         if (this.controller.signal.aborted) return;
         if (this.current) this.fail();
-        this.peers(null);
+        this.discover(null);
         await this.post('leave').catch(() => {});
         this.secret = randomId();
         await new Promise(resolve => setTimeout(resolve, 2500));
       }
     }
+  }
+
+  configure(settings: Settings) {
+    if (this.settings === settings) return this.configuring;
+    this.settings = settings;
+    // 顺序提交连续修改，避免慢请求覆盖最后一次设置。
+    this.configuring = this.configuring.then(async () => {
+      if (this.settings === settings) await this.post('configure', { settings });
+    });
+    return this.configuring;
+  }
+
+  async pair(code: string) {
+    if (this.current || this.holding) throw new Error('Busy');
+    await this.post('pair', { code });
+  }
+
+  async unpair(to: string) {
+    await this.post('unpair', { to });
   }
 
   ready() {

@@ -35,9 +35,9 @@ export function LoginPage({ expired, onLogin }: { expired: boolean; onLogin: () 
 
   // 从另一台设备扫码进入时，把快传路径交给现有的登录回跳校验。
   let ssoUrl = config?.sso_url;
-  if (ssoUrl && location.hash === '#/devices') {
+  if (ssoUrl && /^#\/devices(?:\?pair=[0-9a-f]{32})?$/.test(location.hash)) {
     const login = new URL(ssoUrl, location.href);
-    login.searchParams.set('next', new URL('./', location.href).pathname + '#/devices');
+    login.searchParams.set('next', new URL('./', location.href).pathname + location.hash);
     ssoUrl = login.href;
   }
 

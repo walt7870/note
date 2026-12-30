@@ -2,7 +2,9 @@ import { useStorageLocation } from './StorageLocation';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { QrCode } from './QrCode';
-import { FileUp, Laptop, Send, Smartphone, X } from 'lucide-react';
+import { FileUp, Laptop, Link2, QrCode as QrIcon, ScanLine, Send, Smartphone, X } from 'lucide-react';
+import { TransferScanner } from './TransferScanner';
+import { navigate, useRoute } from '../lib/router';
 import { FolderBrowser, useFolderListing } from './FolderBrowser';
 import { uploadFile } from '../lib/files';
 import { errorMessage } from '../api/client';
@@ -10,7 +12,7 @@ import { PaneHeader } from './Split';
 import { Dialog } from './Dialog';
 import { fmtBytes, t } from '../i18n';
 import { getBaseUrl, getUser } from '../lib/settings';
-import { base64, randomId, Transfer, type Peer, type Progress, type Result, type Settings } from '../lib/transfer';
+import { base64, randomId, Transfer, type Discovery, type Peer, type Progress, type Result, type Settings } from '../lib/transfer';
 
 const documents = registerPlugin<{
   create(options: { name: string }): Promise<void>;
@@ -167,7 +169,16 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
   const historyKey = key + '.history';
   const [history, setHistory] = useState(() => readHistory(historyKey));
   const [settings, setSettings] = useState(() => readSettings(key));
-  const [peers, setPeers] = useState<Peer[] | null>(null);
+  const [discovery, setDiscovery] = useState<Discovery | null>(null);
+  const peers = discovery?.peers;
+  const paired = discovery?.paired;
+  const route = useRoute();
+  const linkCode = page ? route.query.get('pair') : null;
+  const [scanning, setScanning] = useState(false);
+  const [showCode, setShowCode] = useState(false);
+  const [pairError, setPairError] = useState('');
+  const [pairing, setPairing] = useState(false);
+  const pairUrl = new URL('../../#/devices?pair=', getBaseUrl() + '/').href;
   const [progress, setProgress] = useState<Progress>();
   const [result, setResult] = useState<Result>();
   const [saving, setSaving] = useState(false);
@@ -193,11 +204,23 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
     return () => { active = false; };
   }, [file]);
   useEffect(() => {
-    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { /* Session only. */ }
-    setPeers(null);
+    setDiscovery(null);
+    setPairing(false);
+    selected.current = null;
     let latest: Progress | undefined;
-    const transfer = new Transfer(settings, setPeers, next => {
-      if (next) latest = next;
+    const transfer = new Transfer(settings, state => {
+      setDiscovery(state);
+      if (state?.paired || !state) {
+        setPairing(false);
+        setScanning(false);
+        setShowCode(false);
+        setPairError('');
+      }
+    }, next => {
+      if (next) {
+        latest = next;
+        setScanning(false);
+      }
       setProgress(next);
     }, outcome => {
       setSavedAt(undefined);
@@ -245,10 +268,40 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
       window.removeEventListener('pagehide', leave);
       transfer.close();
     };
-  }, [settings, key, resume]);
+  }, [key, resume]);
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { /* Session only. */ }
+    const transfer = session.current;
+    // 旧服务不支持原地更新时，沿用重新注册窗口的方式。
+    void transfer?.configure(settings).catch(() => {
+      if (session.current === transfer) setResume(n => n + 1);
+    });
+  }, [settings, key]);
   useEffect(() => {
     if (!file) session.current?.ready();
   }, [file]);
+
+  function pair(code: string) {
+    const transfer = session.current;
+    selected.current = null;
+    setScanning(false);
+    if (!transfer || !/^[0-9a-f]{32}$/.test(code)) {
+      setPairError(t('transfer.noCode'));
+      return;
+    }
+    setPairing(true);
+    setPairError('');
+    void transfer.pair(code).catch(() => {
+      if (session.current !== transfer) return;
+      setPairing(false);
+      setPairError(t('transfer.pairFailed'));
+    });
+  }
+  useEffect(() => {
+    if (linkCode === null || !discovery || progress || file) return;
+    navigate('/devices', true);
+    if (!paired && discovery.pairCode) pair(linkCode);
+  }, [linkCode, discovery, progress, file, paired]);
 
   const valid = Number.isInteger(+limit) && +limit >= 1 && +limit <= 1024;
   const selectFile = (file: File) => {
@@ -269,6 +322,9 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
       <div className="transfer">
         {progress ? (
           <TransferProgress progress={progress} strict={settings.strict} accept={() => session.current?.accept()} cancel={() => session.current?.cancel()} />
+        ) : scanning ? (
+          <TransferScanner onClose={() => setScanning(false)}
+            onScan={text => pair(text.startsWith(pairUrl) ? text.slice(pairUrl.length) : '')} />
         ) : (
           <>
             {result && <div role="status" className={result.error ? 'field-error' : ''}>{result.text}</div>}
@@ -314,9 +370,32 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
               <>
                 <div className="device-caption">
                   <strong>{t('transfer.this')} · {settings.label}</strong>
-                  {page ? <span className="chip chip-accent">{peers ? t('devices.online', { count: peers.length }) : t('transfer.discover')}</span>
+                  {page ? !paired && <span className="chip chip-accent">{peers ? t('devices.online', { count: peers.length }) : t('transfer.discover')}</span>
                     : <a href="#/devices" onClick={onClose} className="text-link">{t('devices.title')}</a>}
                 </div>
+                {pairError && <div className="field-error" role="alert">{pairError}</div>}
+                {paired ? <div className="transfer-paired" role="status">
+                  <Link2 size={18} />
+                  <strong>{peers?.length ? t('transfer.paired', { peer: peers[0].settings.label }) : t('transfer.unreachable')}</strong>
+                  <button className="text-link" onClick={() => void session.current?.unpair(paired)
+                    .catch(() => setPairError(t('transfer.failed')))}>{t('transfer.unpair')}</button>
+                </div> : pairing ? <div role="status">{t('transfer.pairing')}</div> :
+                  discovery?.pairCode && <div className="transfer-pair-actions">
+                    <button className="btn btn-primary" onClick={() => { setPairError(''); setScanning(true); }}>
+                      <ScanLine size={18} />{t('transfer.scan')}
+                    </button>
+                    <button className="btn" aria-expanded={showCode} onClick={() => setShowCode(!showCode)}>
+                      <QrIcon size={17} />{t('transfer.myCode')}
+                    </button>
+                  </div>}
+                {discovery?.pairCode && !paired && !pairing && <div className="transfer-discover" data-open={showCode}>
+                  <QrCode size={164} text={pairUrl + discovery.pairCode} label={t('transfer.myCode')} />
+                  <div><strong>{t('transfer.scanTitle')}</strong><p className="hint">{t('transfer.qrHint')}</p>
+                    <button className="text-link" onClick={() => { setPairError(''); setScanning(true); }}>
+                      <ScanLine size={16} />{t('transfer.scan')}
+                    </button>
+                  </div>
+                </div>}
                 <div className="transfer-tabs">
                   <button className="chip-tab" aria-pressed={!textMode} onClick={() => setTextMode(false)}>{t('transfer.file')}</button>
                   <button className="chip-tab" aria-pressed={textMode} onClick={() => setTextMode(true)}>{t('transfer.textTab')}</button>
@@ -340,13 +419,8 @@ export function TransferDialog({ onClose, onStored, page = false }: { onClose?: 
                   if (file) selectFile(file);
                 }} />
                 {!peers ? <div role="status" className="hint">{t('transfer.connectingHint')}</div> :
-                  peers.length === 0 ? <div className="transfer-discover" role="status">
-                    <QrCode size={128} text={new URL('../../#/devices', getBaseUrl() + '/').href} label={t('transfer.scan')} />
-                    <div><strong>{t('transfer.scan')}</strong><p className="hint">{t('transfer.qrHint')}</p>
-                      <span>{t('transfer.discover')}…</span>
-                    </div>
-                  </div> : <div className="transfer-devices">
-                  <strong>{t(textMode || picked ? 'transfer.choose' : 'transfer.ready')}</strong>
+                  pairing || !peers.length ? !paired && !pairing && <p className="hint" role="status">{t('transfer.discover')}…</p> : <div className="transfer-devices">
+                  {!paired && <strong>{t(textMode || picked ? 'transfer.choose' : 'transfer.ready')}</strong>}
                   {last && repeat && !repeat.busy && !picked && !message && valid && (
                     <button className="btn transfer-peer" onClick={() => {
                       setResult(undefined);

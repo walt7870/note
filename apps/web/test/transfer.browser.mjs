@@ -84,15 +84,31 @@ try {
   assert.deepEqual([metrics.offers, metrics.accepts, metrics.lost, metrics.chunks], [1, 1, 1, 0]);
   console.log('PASS 1 MiB minus one byte, duplicate clicks, lost receipt poll');
 
-  const third = await device('B');
-  await peer(a, 'B').waitFor();
+  const third = await device('Third');
+  await peer(a, 'Third').waitFor();
   await a.getByText('再次发送给 Z').waitFor();
   assert.match(await a.locator('.transfer-peer').nth(1).innerText(), /Z/);
+  // 真实生成和解码二维码。相机权限被拒绝时从图片配对，多设备只保留目标。
+  await exact(b, '我的配对码').click();
+  const qr = await b.locator('.transfer-discover .qr').screenshot();
+  await a.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  await a.getByRole('button', { name: '扫一扫', exact: true }).click();
+  await a.getByText(/相机暂不可用/).waitFor();
+  await a.locator('.transfer-scanner input').setInputFiles({ name: 'qr.png', mimeType: 'image/png', buffer: qr });
+  await exact(a, '已配对 · Z').waitFor();
+  await exact(b, '已配对 · A').waitFor();
+  await peer(a, 'Third').waitFor({ state: 'hidden' });
+  assert.equal(metrics.offers, 1);
+  console.log('PASS QR image pairing, correct peer, no automatic offer');
   await a.evaluate(() => { window.dropChannel = true; });
   await a.getByText('再次发送给 Z').click();
   await exact(b, '接收').click();
   await download(b, data, true);
   assert.equal(metrics.chunks, 3);
+  await exact(a, '解除配对').click();
+  await peer(a, 'Third').waitFor();
   console.log('PASS frequent device first, resend, direct interrupted then relay');
   await third.close();
 
