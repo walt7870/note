@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub mod events;
+pub mod messages;
 const WINDOW: i64 = 12 * 3600;
 const LIMIT: i64 = 7 * 86400;
 const TOO_LARGE: &str = "笔记正文合计超过 128 KB，请减少资料";

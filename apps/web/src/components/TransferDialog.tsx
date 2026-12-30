@@ -67,13 +67,14 @@ function readHistory(key: string): RecordItem[] {
   } catch { return []; }
 }
 
-function SaveReceived({ file, onSaved, saving, setSaving }: {
+export function SaveReceived({ file, onSaved, saving, setSaving, open = false }: {
+  open?: boolean;
   file: File;
   onSaved: (name: string, folder: string | null) => void;
   saving: boolean;
   setSaving: (value: boolean) => void;
 }) {
-  const [choose, setChoose] = useState(false);
+  const [choose, setChoose] = useState(open);
   const [folder, setFolder] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(0);

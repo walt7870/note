@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { House, LayoutGrid, ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, NotebookText, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
+import { House, MessageCircle, LayoutGrid, ArrowUpCircle, BookOpen, CloudOff, Hash, Inbox, NotebookText, PenLine, Pencil, Plus, RefreshCw, Search, Settings, Share2, Smartphone, Trash2, UserRound, FolderOpen, ClipboardList, KeyRound, Users } from 'lucide-react';
 import { api, setUnauthorizedHandler } from './api/client';
 import { Menu } from './components/Menu';
 import { ToastProvider } from './components/Toast';
@@ -13,6 +13,8 @@ import { startPath } from './lib/startPage';
 import { clearToken, displayName, getToken, getUser, initialOf, setUser, useUser } from './lib/settings';
 import { clearPersonalTheme, refreshPrefs, refreshSiteTheme, startTheme } from './lib/theme';
 import { MeetingsPage } from './pages/MeetingsPage';
+import { im, type Connection } from './lib/messages';
+import { MessagesPage } from './pages/MessagesPage';
 import { JobsPage } from './pages/JobsPage';
 import { DevicesPage } from './components/TransferDialog';
 import { HomePage } from './pages/HomePage';
@@ -134,6 +136,32 @@ export function App() {
 
 function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
   const section = route.parts[0] ?? '';
+  // 未启用个人消息时保留原来的「应用」入口。
+  const [unread, setUnread] = useState<number>();
+  const inMessages = section === 'messages';
+  useEffect(() => {
+    if (inMessages) return;
+    const controller = new AbortController();
+    let timer = 0;
+    async function poll() {
+      try {
+        if (document.hidden) return;
+        const status = await im<Connection>('status', {}, controller.signal);
+        if (status.state !== 'connected') {
+          setUnread(status.state === 'disabled' ? undefined : 0);
+          return;
+        }
+        const data = await im<{ unread: { messages: number } }>('notifications', { limit: 1, unread: true }, controller.signal);
+        setUnread(data.unread.messages);
+      } catch {
+        if (!controller.signal.aborted) setUnread(undefined);
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(poll, 60000);
+      }
+    }
+    void poll();
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [inMessages]);
   // 没处理完的分享不再在每次打开时强制跳转：新分享到达时由 startShareBridge 打开保存页，
   // 留下的旧分享在「笔记」顶部常驻入口（PendingSharesBar），想处理时再进。
   useEffect(() => {
@@ -154,6 +182,9 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
 
   let page: React.ReactNode = null;
   switch (section) {
+    case 'messages':
+      page = <MessagesPage onUnread={setUnread} target={route.parts[1]} />;
+      break;
     case 'jobs':
       page = <JobsPage />;
       break;
@@ -214,6 +245,7 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
   }
   const inDetail = !!(
     ((section === 'inbox' || section === 'recent') && route.parts[1]) ||
+    (section === 'messages' && route.parts[1]) ||
     (section === 'space' && route.parts[2]) ||
     (section === 'tag' && route.parts[2]) ||
     (section === 'search' && route.parts[1]) ||
@@ -233,12 +265,12 @@ function Shell({ route, onLogout }: { route: Route; onLogout: () => void }) {
       }}>
         {t('shell.skipToMain')}
       </a>
-      <Sidebar section={section} route={route} />
+      <Sidebar unread={unread} section={section} route={route} />
       <main className="main" id="main" tabIndex={-1}>
         <MemoPage section={section} />
         {page}
       </main>
-      <BottomNav section={section} />
+      <BottomNav unread={unread} section={section} />
       <DropOverlay />
       <ReceivingPill />
     </div>
@@ -286,7 +318,7 @@ function SyncBadge() {
 
 const countText = (n: number, more = false) => (more || n > 99 ? '99+' : String(n));
 
-function Sidebar({ section, route }: { section: string; route: Route }) {
+function Sidebar({ section, route, unread }: { unread?: number; section: string; route: Route }) {
   const { spaces, tags, inbox } = useData();
   const shares = useShares();
   const actions = useSpaceActions();
@@ -294,6 +326,9 @@ function Sidebar({ section, route }: { section: string; route: Route }) {
   const outbox = useOutbox();
   const nav: { key: string; label: string; icon: React.ReactNode; to: string; count?: string; badge?: number; kbd?: string }[] = [
     { key: 'home', label: t('home.title'), icon: <House size={16} aria-hidden />, to: '/home' },
+    ...(unread === undefined ? [] : [
+      { key: 'messages', badge: unread || undefined, label: t('im.title'), icon: <MessageCircle size={16} aria-hidden />, to: '/messages' },
+    ]),
     { key: 'apps', label: t('home.apps'), icon: <LayoutGrid size={16} aria-hidden />, to: '/apps' },
     { key: 'recent', label: t('nav.recent'), icon: <NotebookText size={16} aria-hidden />, to: '/recent', count: inbox && inbox.count ? countText(inbox.count, inbox.more) : undefined },
     { key: 'memo', label: t('nav.memo'), icon: <PenLine size={16} aria-hidden />, to: '/memo', badge: outbox.items.length || undefined },
@@ -462,7 +497,8 @@ function UserFoot({ active }: { active: boolean }) {
   );
 }
 
-function BottomNav({ section }: { section: string }) {
+function BottomNav({ section, unread }: { unread?: number; section: string }) {
+  const apps = ['apps', 'meetings', 'jobs', 'devices'];
   // 待整理的数量只在「笔记」页的筛选里显示，底栏不再常亮角标
   const outbox = useOutbox();
   const pending = outbox.items.length;
@@ -481,7 +517,7 @@ function BottomNav({ section }: { section: string }) {
   const memoOn = section === 'memo';
   return (
     <nav className="tabbar" aria-label={t('nav.main')}>
-      {side({ key: ['home'], label: t('home.title'), icon: <House size={22} aria-hidden />, to: '/home' })}
+      {side({ key: unread === undefined ? ['home'] : ['home', ...apps], label: t('home.title'), icon: <House size={22} aria-hidden />, to: '/home' })}
       {side({ key: ['recent', 'inbox', 'spaces', 'space', 'tag', 'files', 'search'], label: t('home.library'), icon: <NotebookText size={22} aria-hidden />, to: '/recent' })}
       {/* 速记是最常用的动作：放在正中做主按钮；离线待同步的条数跟着它 */}
       <a className={`tab tab-compose ${memoOn ? 'is-on' : ''}`} href={href('/memo')} aria-current={memoOn ? 'page' : undefined} aria-label={pending ? t('nav.composePending', { count: pending }) : t('nav.compose')}
@@ -491,7 +527,9 @@ function BottomNav({ section }: { section: string }) {
           {pending > 0 && <span className="badge badge-warn" aria-hidden>{pending}</span>}
         </span>
       </a>
-      {side({ key: ['apps', 'meetings', 'jobs', 'devices'], label: t('home.apps'), icon: <LayoutGrid size={22} aria-hidden />, to: '/apps' })}
+      {unread === undefined
+        ? side({ key: apps, label: t('home.apps'), icon: <LayoutGrid size={22} aria-hidden />, to: '/apps' })
+        : side({ key: ['messages'], badge: unread ? countText(unread) : undefined, label: t('im.title'), icon: <MessageCircle size={22} aria-hidden />, to: '/messages' })}
       {side({ key: ['settings', 'reqs', 'teams', 'vault', 'shared'], label: t('profile.me'), icon: <UserRound size={22} aria-hidden />, to: '/settings' })}
     </nav>
   );

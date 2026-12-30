@@ -55,6 +55,7 @@ pub const SESSION_TTL_DAYS: i64 = 90;
 pub const BODY_LIMIT: usize = MAX_ATTACHMENT_BYTES + 256 * 1024;
 
 pub struct AppState {
+    pub(crate) messages: crate::personal::messages::Sessions,
     pub(crate) devices: crate::transfer::Devices,
     pub db: DbRef,
     pub config: Arc<Config>,
@@ -1805,6 +1806,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         Arc::new(crate::vaultkey::load(&config.vault_key_file, &c)?)
     };
     let st: St = Arc::new(AppState {
+        messages: Default::default(),
         devices: Default::default(),
         vault,
         db: deps.db,
@@ -1917,6 +1919,8 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
         .route("/attachments", post(upload_attachment))
         .route("/attachments/{id}", get(get_attachment_file))
         .route("/files", get(crate::files::list_files))
+        .route("/messages/callback", get(crate::personal::messages::callback))
+        .route("/messages/{action}", post(crate::personal::messages::handle))
         .route("/me/apps", get(crate::personal::directory))
         .route("/files/{id}/work", post(crate::personal::handoff))
         .route("/work/capabilities", get(crate::personal::capabilities))

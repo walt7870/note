@@ -242,6 +242,21 @@ systemctl reload openresty
    重复执行 `sso-link` 是改绑；停用账号（`user disable`）后统一登录同样返回 403。
 4. 安全前提：note-server 只监听 `127.0.0.1`；任何能以本机回环地址访问 18940 端口的进程都能伪造身份头，所以不要在该机器上给不受信任的程序开放本地访问，也不要把 `/note/api/v1/auth/sso` 经任何不置空 `X-Auth-*` 的反代暴露出去。
 
+## 个人 Flow 消息（可选）
+
+默认关闭。先完成统一账号绑定，再在 Note 服务端配置以下环境变量。
+
+| 变量 | 取值 |
+| --- | --- |
+| `NOTE_FLOW_IM_ORIGIN` | 个人 Flow 的 HTTPS 源，仅协议、域名和可选端口 |
+| `NOTE_FLOW_IM_CALLBACK_ORIGIN` | 用户浏览器访问 Note 的 HTTPS 源，服务端自动追加站点路径与 `/api/v1/messages/callback` |
+| `NOTE_FLOW_IM_TENANT` | Note 中已绑定的个人统一登录租户键 |
+| `NOTE_FLOW_IM_ACCOUNTS` | 可选，外部用户 ID 到 Flow 成员 ID 的 JSON 字典。设置后仅允许字典中的账号。省略时两个 ID 必须相同 |
+
+在个人 Flow 的 `FLOW_OAUTH_WEB_HOSTS` 中加入 Note 回调主机名。用户在「消息」里通过 OAuth 和 PKCE 授权 Flow，Note 核对成员身份后仅开放消息接口。每个登录会话独立授权，令牌保存在单个服务进程内，重启或连续 12 小时无消息接口请求后需重新连接。多实例部署需将回调和该会话的请求路由到同一进程。
+
+启用发送要求个人 Flow 的 `message_send` 支持布尔参数 `inbox_only` 并保证只写站内会话。缺少该能力时只能查看和标记已读。附件使用短期签名地址，存储服务需允许网页与移动端来源的跨域 PUT 和 GET。首次验收可用「发给自己」核对会话、附件、转存和断开授权。
+
 ## 安卓界面热更新包
 
 `deploy.sh` 每次都会把 Web 构建打成 `web/dist/app-update/bundle-<id>.zip` 和 `bundle.json`，随发布目录一起原子切换，线上地址 `/note/app-update/bundle.json`（不缓存）。安卓壳 0.4.0 起据此在后台更新界面，坏包会自动回滚。所以**部署 Web 就等于给所有安卓客户端推送界面**，部署前先在浏览器里确认能正常打开。

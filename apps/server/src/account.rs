@@ -704,6 +704,7 @@ pub async fn logout(State(st): State<St>, headers: HeaderMap) -> ApiResult<Respo
     st.db
         .run(move |c| revoke_user_token(c, &uid, &id, None))
         .await?;
+    crate::personal::messages::logout(&st, &auth.token.id).await;
     Ok(no_content())
 }
 

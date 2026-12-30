@@ -156,6 +156,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     <div className="single-page">
       <div className="page-wrap hub">
         <PaneHeader title={t(apps ? 'home.apps' : 'home.title')}>
+          {!apps && <a href="#/apps" className="btn"><LayoutGrid size={16} />{t('home.apps')}</a>}
           {apps ? <a href="#/home" className="btn">{t('home.view')}</a> :
             <a href="#/memo" className="btn btn-primary"><PenLine size={16} />{t('nav.memo')}</a>}
         </PaneHeader>
