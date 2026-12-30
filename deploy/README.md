@@ -251,6 +251,7 @@ systemctl reload openresty
 | `NOTE_FLOW_IM_ORIGIN` | 个人 Flow 的 HTTPS 源，仅协议、域名和可选端口 |
 | `NOTE_FLOW_IM_CALLBACK_ORIGIN` | 用户浏览器访问 Note 的 HTTPS 源，服务端自动追加站点路径与 `/api/v1/messages/callback` |
 | `NOTE_FLOW_IM_TENANT` | Note 中已绑定的个人统一登录租户键 |
+| `NOTE_FLOW_IM_SOCKET` | 可选，个人 Flow 站内投递服务的 Unix 套接字。启用后，主服务需允许发送，本机服务还需通过同一成员授权核验并声明仅站内投递能力。发送失败时不转发到其他渠道 |
 | `NOTE_FLOW_IM_ACCOUNTS` | 可选，外部用户 ID 到 Flow 成员 ID 的 JSON 字典。设置后仅允许字典中的账号。省略时两个 ID 必须相同 |
 
 在个人 Flow 的 `FLOW_OAUTH_WEB_HOSTS` 中加入 Note 回调主机名。用户在「消息」里通过 OAuth 和 PKCE 授权 Flow，Note 核对成员身份后仅开放消息接口。每个登录会话独立授权，令牌保存在单个服务进程内，重启或连续 12 小时无消息接口请求后需重新连接。多实例部署需将回调和该会话的请求路由到同一进程。

@@ -1,16 +1,16 @@
 {
-  "version": "0.11.1",
-  "android_version_code": 15,
+  "version": "0.12.0",
+  "android_version_code": 16,
   "notes": [
-    "任务和结果页可定位原文件，改名或移动后仍能在所在文件夹中高亮显示",
-    "从任务中心回到领取任务的 Work 会话，切换会话时保护已有草稿",
-    "手动保存与自动回传共用一份结果，删除后旧领取码和回执失效",
-    "快传收齐文件即可保存，等待回执时断网也能保留下载"
+    "接入个人 Flow 消息，可查看会话、未读消息和系统通知，支持断开授权",
+    "开启站内投递后可单聊、群聊、发给自己和引用回复",
+    "聊天内容可存为笔记，收到的附件可选择目录保存到文件",
+    "手机底栏增加消息入口，应用目录可从首页打开"
   ],
   "notes_en": [
-    "Locate the original file from tasks and results, even after moving or renaming it",
-    "Return to the Work chat that claimed a task and protect drafts when switching chats",
-    "Manual saves and callbacks share a result. Old claims and callbacks expire when the result is deleted",
-    "Save a complete transfer even if the connection drops while acknowledging receipt"
+    "Connect personal Flow to view conversations, unread messages and notifications, or disconnect at any time",
+    "With inbox-only delivery enabled, send direct and group messages, message yourself and quote replies",
+    "Save messages as notes and choose a folder for incoming attachments",
+    "Open Messages from the mobile tab bar and Apps from Home"
   ]
 }

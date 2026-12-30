@@ -49,6 +49,7 @@ struct Grant {
 }
 struct Flow {
     http: Client,
+    inbox: Option<Client>,
     base: String,
     callback: String,
     tenant: String,
@@ -130,6 +131,18 @@ impl Flow {
             .map_err(|_| offline())?;
         Ok(Some(Self {
             http,
+            inbox: st
+                .env
+                .non_empty("NOTE_FLOW_IM_SOCKET")
+                .map(|path| {
+                    super::directory_client(path)?
+                        .no_proxy()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .timeout(Duration::from_secs(18))
+                        .build()
+                        .map_err(|_| offline())
+                })
+                .transpose()?,
             base,
             tenant,
             callback: format!("{site}{}/messages/callback", st.api_prefix),
@@ -259,11 +272,15 @@ impl Flow {
             .send()
             .await;
     }
-    async fn rpc(&self, token: &str, method: &str, params: Value) -> ApiResult<Value> {
+    async fn rpc(&self, token: &str, method: &str, params: Value, inbox: bool) -> ApiResult<Value> {
+        let req = match self.inbox.as_ref().filter(|_| inbox) {
+            Some(client) => client.post("http://localhost/gateway"),
+            None => self
+                .http
+                .post(format!("{}/api/mcp-auth/gateway", self.base)),
+        };
         let result = response(
-            self.http
-                .post(format!("{}/api/mcp-auth/gateway", self.base))
-                .bearer_auth(token)
+            req.bearer_auth(token)
                 .header("accept", "application/json, text/event-stream")
                 .header("content-type", "application/json")
                 .body(json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string()),
@@ -277,6 +294,7 @@ impl Flow {
                 token,
                 "tools/call",
                 json!({"name":alias(name),"arguments":args}),
+                name == "message_send",
             )
             .await?;
         if res["_meta"].get("flow/review").is_some() {
@@ -309,14 +327,27 @@ impl Flow {
         if user["account"]["id"] != account || user["account"]["enabled"] != true {
             return Err(refused());
         }
-        let list = self.rpc(&g.token, "tools/list", json!({})).await?;
+        let list = self.rpc(&g.token, "tools/list", json!({}), false).await?;
         let tools = list["tools"].as_array().ok_or_else(offline)?;
         if !tools.iter().any(|t| t["name"] == alias("message_chats")) {
             return Err(refused());
         }
-        g.writable = tools.iter().any(|t| {
-            t["name"] == alias("message_send")
-                && t["inputSchema"]["properties"]["inbox_only"]["type"] == "boolean"
+        if !tools.iter().any(|t| t["name"] == alias("message_send")) {
+            g.writable = false;
+            return Ok(());
+        }
+        let gateway = if self.inbox.is_some() {
+            self.rpc(&g.token, "tools/list", json!({}), true)
+                .await
+                .unwrap_or(Value::Null)
+        } else {
+            list
+        };
+        g.writable = gateway["tools"].as_array().is_some_and(|tools| {
+            tools.iter().any(|t| {
+                t["name"] == alias("message_send")
+                    && t["inputSchema"]["properties"]["inbox_only"]["type"] == "boolean"
+            })
         });
         Ok(())
     }
