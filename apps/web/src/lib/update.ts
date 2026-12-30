@@ -34,9 +34,12 @@ export function inShell(): boolean {
   return Capacitor.isNativePlatform() || !!tauri();
 }
 
-/** 当前壳的版本号；拿不到时返回 null（例如 Tauri 未授予 app 版本权限）。 */
+/** Android 热更新不会改变系统的 APK 版本，按已运行的较新版本判断是否还需升级。 */
 export async function currentVersion(kind: ShellKind): Promise<string | null> {
-  if (kind === 'android') return (await App.getInfo()).version;
+  if (kind === 'android') {
+    const installed = (await App.getInfo()).version;
+    return isNewer(__APP_VERSION__, installed) ? __APP_VERSION__ : installed;
+  }
   // 等价于 @tauri-apps/api/app 的 getVersion()，不引入依赖；需要 Tauri 端开启 core:app:allow-version
   const v = await tauri()!.invoke('plugin:app|version');
   return typeof v === 'string' ? v : null;

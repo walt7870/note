@@ -108,7 +108,7 @@ export function ClientsSection() {
   const webUrl = shell ? (/^https:\/\//.test(m?.web_url ?? '') ? m!.web_url! : WEB_URL) : window.location.origin + window.location.pathname;
 
   const cards: { key: DevicePlatform | 'ext'; node: ReactNode; wide?: boolean }[] = [];
-  if (m && apkHref) {
+  if (m && apkHref && shellKind() !== 'android') {
     const apk = m.apk!;
     const showQr = platform !== 'android';
     cards.push({
@@ -355,15 +355,17 @@ function ShellStatus() {
     setBundleCheck(b.status);
     setChecking(false);
   };
-  const inst = useApkInstall(result?.status === 'newer' ? result.apk : undefined);
+  const ready = !!pendingBundle || bundleCheck === 'ready';
+  const upgrade = !(kind === 'android' && ready) && result?.status === 'newer' ? result : null;
+  const inst = useApkInstall(upgrade?.apk);
   return (
     <div className="client-shell" role="group" aria-label={t('settings.clients.shell.label')}>
       <CheckCircle2 size={18} aria-hidden className="client-shell-ic" />
       <div className="client-shell-text">
         <strong>{!inShell() ? t('update.webTitle') : version ? t('settings.clients.shell.titleVersion', { version }) : t('settings.clients.shell.title')}</strong>
-        {result?.status === 'latest' && <span>{t('settings.clients.shell.latest')}</span>}
-        {result?.status === 'newer' && <span className="is-new">{t('settings.clients.shell.newer', { latest: result.latest, current: result.current })}</span>}
-        {result?.status === 'failed' && <span className="is-error">{t('settings.clients.shell.failed')}</span>}
+        {!ready && bundleCheck !== 'failed' && result?.status === 'latest' && <span>{t('settings.clients.shell.latest')}</span>}
+        {upgrade && <span className="is-new">{t('settings.clients.shell.newer', { latest: upgrade.latest, current: upgrade.current })}</span>}
+        {!ready && result?.status === 'failed' && <span className="is-error">{t('settings.clients.shell.failed')}</span>}
         {inst.st.state === 'error' && <span className="is-error">{inst.st.text}</span>}
         {inst.st.state === 'launched' && <span>{t('settings.clients.shell.launched')}</span>}
         {bundle && (
@@ -374,13 +376,13 @@ function ShellStatus() {
           </span>
         )}
         {!bundle && <span>{t('settings.clients.shell.bundle', { label: bundleLabel(__BUILD_ID__) })}</span>}
-        {bundleCheck === 'failed' && <span className="is-error">{t('update.uiCheckFailed')}</span>}
+        {!ready && bundleCheck === 'failed' && result?.status !== 'failed' && <span className="is-error">{t('update.uiCheckFailed')}</span>}
         {applyFailed && <span className="is-error">{t('update.applyFailed')}</span>}
-        {(pendingBundle || bundleCheck === 'ready') && <span>{inShell() ? t('settings.clients.shell.bundleReady') : t('update.webReady')}</span>}
-        {!pendingBundle && bundleCheck === 'latest' && <span>{t('settings.clients.shell.bundleLatest')}</span>}
+        {ready && <span>{inShell() ? t('settings.clients.shell.bundleReady') : t('update.webReady')}</span>}
+        {!ready && !result && bundleCheck === 'latest' && <span>{t('settings.clients.shell.bundleLatest')}</span>}
       </div>
       <div className="client-shell-actions">
-        {result?.status === 'newer' &&
+        {upgrade &&
           (inst.can && !(inst.st.state === 'error' && inst.st.fallback) ? (
             <InstallButton inst={inst} className="btn btn-primary" />
           ) : (
@@ -390,10 +392,10 @@ function ShellStatus() {
             </ExtLink>
           ))}
         {pendingBundle && <button type="button" className="btn btn-primary" onClick={() => void applyBundleNow().catch(() => setApplyFailed(true))}>{t('update.bundleBar.now')}</button>}
-        <button type="button" className="btn" onClick={() => void check()} disabled={checking} aria-busy={checking}>
+        {!pendingBundle && !upgrade && <button type="button" className="btn" onClick={() => void check()} disabled={checking} aria-busy={checking}>
             <RefreshCw size={14} aria-hidden className={checking ? 'spin' : undefined} />
             {checking ? t('settings.clients.shell.checking') : t('settings.clients.shell.check')}
-        </button>
+        </button>}
       </div>
     </div>
   );

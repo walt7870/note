@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpCircle, Download, RefreshCw, Sparkles, X } from 'lucide-react';
 import { checkForUpdate, desktopPendingUpdate, dismissUpdate, downloadPage, installDesktopUpdate, openDownloadPage, shellKind, inShell, type UpdateInfo } from '../lib/update';
-import { applyBundleNow, hasAppUpdate, installApk, usePendingBundle } from '../lib/appUpdate';
+import { applyBundleNow, checkBundle, hasAppUpdate, installApk, usePendingBundle } from '../lib/appUpdate';
 import { t } from '../i18n';
 
 type InstallState = { state: 'idle' } | { state: 'busy'; progress: number | null } | { state: 'error'; text: string; fallback: boolean } | { state: 'launched' };
@@ -47,9 +47,10 @@ export function InstallButton({ inst, className = 'btn btn-primary btn-small' }:
   );
 }
 
-/** 原生壳里有新版本时出现；每个版本关闭一次后不再出现。浏览器里永远不渲染。 */
-export function UpdateBanner() {
+/** 安卓优先应用已验证的界面包，只有当前壳无法获取新版界面时才提示安装。 */
+export function UpdateBanner({ hideAndroid = false }: { hideAndroid?: boolean }) {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const pending = usePendingBundle();
   const inst = useApkInstall(info?.apk);
 
   useEffect(() => {
@@ -61,7 +62,15 @@ export function UpdateBanner() {
         setInfo({ kind: 'android', current: '0.1.0', latest: '0.2.0', notes: ['Drag to reorder the doc tree; customizable appearance'] });
         return;
       }
-      void checkForUpdate().then((r) => alive && setInfo(r));
+      void checkForUpdate().then(async (update) => {
+        if (!alive || !update) return;
+        if (update.kind === 'android' && hasAppUpdate()) {
+          // 原生后台检查比安装包检查晚启动，不能先闪出下载按钮。
+          const bundle = await checkBundle();
+          if (bundle.status !== 'latest') return;
+        }
+        if (alive) setInfo(update);
+      });
     }, 1500);
     return () => {
       alive = false;
@@ -70,8 +79,9 @@ export function UpdateBanner() {
   }, []);
 
   const desktop = useDesktopPending();
+  if (hideAndroid && inst.st.state === 'idle') return null;
   if (desktop) return <DesktopBar version={desktop} />;
-  if (!info) return <BundleBar />;
+  if (!info || (pending && info.kind === 'android' && inst.st.state === 'idle')) return <BundleBar />;
   const close = () => {
     dismissUpdate(info.latest);
     setInfo(null);

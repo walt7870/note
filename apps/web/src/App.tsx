@@ -36,7 +36,7 @@ import { PublicSharePage } from './pages/PublicSharePage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TagPage } from './pages/TagPage';
-import { inShell, shouldOpenLanding, siteHref } from './lib/update';
+import { inShell, shellKind, shouldOpenLanding, siteHref } from './lib/update';
 import { t } from './i18n';
 import { useSpaceActions } from './pages/spaceActions';
 
@@ -118,7 +118,7 @@ export function App() {
   }
   return (
     <ToastProvider>
-      <UpdateBanner />
+      <UpdateBanner hideAndroid={route.path === '/settings/clients' && shellKind() === 'android'} />
       <Shell
         route={route}
         onLogout={() => {
