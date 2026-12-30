@@ -1,16 +1,16 @@
 {
-  "version": "0.12.0",
-  "android_version_code": 16,
+  "version": "0.13.0",
+  "android_version_code": 17,
   "notes": [
-    "接入个人 Flow 消息，可查看会话、未读消息和系统通知，支持断开授权",
-    "开启站内投递后可单聊、群聊、发给自己和引用回复",
-    "聊天内容可存为笔记，收到的附件可选择目录保存到文件",
-    "手机底栏增加消息入口，应用目录可从首页打开"
+    "快传支持扫码或从相册识别配对码，登录同一账号即可配对指定设备",
+    "文件优先局域网直传，跨网可由 Note 中转，调整传输设置时保留配对",
+    "优化手机首页的应用和速记入口，文件操作集中到一行，改善窄屏标题显示",
+    "安卓扫码需要安装新版 APK，首次扫码时申请相机权限，合并同版本更新提示"
   ],
   "notes_en": [
-    "Connect personal Flow to view conversations, unread messages and notifications, or disconnect at any time",
-    "With inbox-only delivery enabled, send direct and group messages, message yourself and quote replies",
-    "Save messages as notes and choose a folder for incoming attachments",
-    "Open Messages from the mobile tab bar and Apps from Home"
+    "Pair two devices on the same account by scanning a Transfer QR code or choosing a picture of it",
+    "Transfer directly over LAN or use the Note relay across networks. Changing transfer settings keeps devices paired",
+    "Refined Home shortcuts, file actions and narrow-screen titles on mobile",
+    "Install the new APK for Android camera scanning. Camera access is requested on first scan, and duplicate update prompts are combined"
   ]
 }
