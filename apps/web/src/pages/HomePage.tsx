@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRightLeft, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, Monitor, Check, ChevronRight, ClipboardList, FolderOpen,
-  Globe, Inbox, KeyRound, LayoutGrid, Link2, NotebookText, PenLine, Pin, RefreshCw, Search, Users,
+  Globe, House, Inbox, KeyRound, LayoutGrid, Link2, NotebookText, PenLine, Pin, RefreshCw, Search, Users,
   type LucideIcon,
 } from 'lucide-react';
 import { Tasks } from './JobsPage';
@@ -137,7 +137,7 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     const content = <>
       <span className="hub-symbol"><Icon size={20} aria-hidden /></span>
       <span className="hub-label">{item.name}{apps && item.description && <small>{item.description}</small>}</span>
-      {item.id === 'inbox' && !!inbox?.count && <span className="hub-count">{inbox.count}{inbox.more ? '+' : ''}</span>}
+      {item.id === 'inbox' && !!inbox?.count && <span className="hub-count">{inbox.count > 99 ? '99+' : inbox.count + (inbox.more ? '+' : '')}</span>}
       {remote && <ArrowUpRight size={14} className="hub-arrow" aria-hidden />}
     </>;
     return (
@@ -156,9 +156,14 @@ export function HomePage({ apps = false }: { apps?: boolean }) {
     <div className="single-page">
       <div className="page-wrap hub">
         <PaneHeader title={t(apps ? 'home.apps' : 'home.title')}>
-          {!apps && <a href="#/apps" className="btn"><LayoutGrid size={16} />{t('home.apps')}</a>}
-          {apps ? <a href="#/home" className="btn">{t('home.view')}</a> :
-            <a href="#/memo" className="btn btn-primary"><PenLine size={16} />{t('nav.memo')}</a>}
+          {apps ? <a href="#/home" className="btn hub-nav"><House size={16} aria-hidden />{t('home.view')}</a> : <>
+            <a href="#/apps" className="btn hub-nav"><LayoutGrid size={16} aria-hidden />{t('home.apps')}</a>
+            <a href="#/memo" className="btn btn-primary hub-nav">
+              <PenLine size={16} aria-hidden />
+              <span className="hide-xs">{t('nav.memo')}</span>
+              <span className="show-compact">{t('nav.memoShort')}</span>
+            </a>
+          </>}
         </PaneHeader>
         {apps ? <>
           <label className="hub-search">

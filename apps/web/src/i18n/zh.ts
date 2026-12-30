@@ -1544,6 +1544,7 @@ const zh = {
   // 速记
   'memo.title': '速记',
   'memo.sub': '想到什么先记下，稍后再整理。',
+  'memo.touchHint': '回车保存，标签会保留到下一条。',
   'memo.inputLabel': '速记内容',
   'memo.placeholder': '想到什么，记下来…',
   'memo.tooManyImages': '一条速记最多 {max} 张图片，多出的 {count} 张没有添加',

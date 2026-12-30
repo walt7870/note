@@ -1573,6 +1573,7 @@ const en: Record<Key, string> & Partial<Record<`${Key}_one`, string>> = {
 
   'memo.title': 'Quick note',
   'memo.sub': 'Jot it down now and organize it later.',
+  'memo.touchHint': 'Enter saves. Tags carry over to the next note.',
   'memo.inputLabel': 'Quick note text',
   'memo.placeholder': 'Jot something down…',
   'memo.tooManyImages': 'A quick note can have up to {max} images. {count} extra images weren’t added.',

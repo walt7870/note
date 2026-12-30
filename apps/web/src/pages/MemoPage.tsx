@@ -355,12 +355,13 @@ export function MemoPage({ section }: { section: string }) {
             </button>
           </div>
         )}
-        <p className="hint memo-hint">
+        <p className="hint memo-hint hide-xs">
           {rich('memo.keyHint', {
             enter: <kbd className="kbd">{t('memo.key.enter')}</kbd>,
             shift: <kbd className="kbd">{t('memo.key.shift')}</kbd>,
           })}
         </p>
+        <p className="hint memo-hint show-compact">{t('memo.touchHint')}</p>
         <div aria-live="polite">
           {result && (
             <p className={`memo-result memo-${result.tone}`} role={result.tone === 'error' ? 'alert' : undefined}>

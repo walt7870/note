@@ -2,7 +2,7 @@ import { useStorageLocation } from './StorageLocation';
 import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { QrCode } from './QrCode';
-import { FileUp, Laptop, Link2, QrCode as QrIcon, ScanLine, Send, Smartphone, X } from 'lucide-react';
+import { FileUp, Laptop, LayoutGrid, Link2, QrCode as QrIcon, ScanLine, Send, Smartphone, X } from 'lucide-react';
 import { TransferScanner } from './TransferScanner';
 import { navigate, useRoute } from '../lib/router';
 import { FolderBrowser, useFolderListing } from './FolderBrowser';
@@ -158,7 +158,7 @@ function TransferProgress({ progress, strict, accept, cancel }: {
 export function DevicesPage() {
   return <div className="single-page">
     <div className="page-wrap hub device-center">
-      <PaneHeader title={t('devices.title')}><a className="btn" href="#/apps">{t('home.apps')}</a></PaneHeader>
+      <PaneHeader title={t('devices.title')}><a className="btn hub-nav" href="#/apps"><LayoutGrid size={16} aria-hidden />{t('home.apps')}</a></PaneHeader>
       <TransferDialog page />
     </div>
   </div>;

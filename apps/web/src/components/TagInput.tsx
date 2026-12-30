@@ -34,7 +34,7 @@ export function TagInput({ value, onChange, label = t('tag.input.label'), compac
       <input
         className="tag-input-field"
         aria-label={label}
-        placeholder={value.length ? t('tag.input.more') : t('tag.input.placeholder')}
+        placeholder={compact || value.length ? t('tag.input.more') : t('tag.input.placeholder')}
         value={text}
         list={listId}
         onChange={(e) => {
