@@ -23,6 +23,23 @@ run_note() {
   fi
 }
 
+# Publish only non-sensitive status. Write as the service user, including on failure.
+report() {
+  local result=$?
+  trap - EXIT
+  if [[ -d "$BACKUP_DIR" ]]; then
+    local passed=false
+    if [[ "$result" == 0 ]]; then passed=true; fi
+    run_note bash -ec '
+      umask 077
+      tmp=$(mktemp "$1/.snapshot.XXXXXXXX")
+      printf "{\"passed\":%s,\"at\":%s}\\n" "$2" "$(date +%s)" > "$tmp"
+      mv -f "$tmp" "$1/snapshot.json"
+    ' report "$BACKUP_DIR" "$passed"
+  fi
+  exit "$result"
+}
+trap report EXIT
 [[ -x "$BIN" ]] || { echo "找不到 $BIN" >&2; exit 1; }
 [[ -s "$DATA_DIR/note.db" ]] || { echo "数据库缺失或为空，已停止备份" >&2; exit 1; }
 [[ "$KEEP_DAYS" =~ ^[0-9]+$ ]] || { echo "保留天数无效" >&2; exit 1; }
@@ -32,5 +49,5 @@ run_note "$BIN" backup "$BACKUP_DIR/$NAME"
 run_note gzip -9 "$BACKUP_DIR/$NAME"
 run_note gzip -t "$BACKUP_DIR/$NAME.gz"
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'note-*.db.gz' -mtime +"$KEEP_DAYS" -delete
-echo "$(date -Is) 数据库快照完成 $BACKUP_DIR/$NAME.gz"
+echo "$(date '+%Y-%m-%dT%H:%M:%S%z') 数据库快照完成 $BACKUP_DIR/$NAME.gz"
 echo "范围仅含 SQLite。图片附件、本地及对象存储文件、配置、签名密钥、密钥箱密钥需分别备份。"

@@ -2,6 +2,7 @@
 from contextlib import closing
 import gzip
 import hashlib
+import json
 import os
 from pathlib import Path
 import pwd
@@ -82,6 +83,8 @@ def exercise(root):
         db.commit()
 
     run(backup)
+    snapshot = json.loads((data / "backups/snapshot.json").read_text())
+    assert snapshot["passed"] and snapshot["at"] > 0
     archive = bundle / "note.db.gz"
     shutil.copyfile(next((data / "backups").glob("*.db.gz")), archive)
     script = [sys.executable, deploy / "restore-drill.py"]
@@ -90,7 +93,11 @@ def exercise(root):
     run(seal)
     assert "已存在" in run(seal, False)
     before = archive.read_bytes()
-    print(run(check).strip())
+    report = root / "restore-success.json"
+    print(run(check + ["--report", report]).strip())
+    summary = json.loads(report.read_text())
+    assert summary["passed"] and summary["locations"] == 3 and summary["samples"] == 5
+    assert set(summary) == {"passed", "at", "schema", "locations", "samples"}
     assert archive.read_bytes() == before
 
     for missing in (archive, keys / "signing-secret", keys / "vault-key",
@@ -107,6 +114,9 @@ def exercise(root):
     signing.write_bytes(saved)
     path = bundle / "objects/s3/u/U/sample"
     path.write_bytes(b"xx")
+    failed = root / "restore-failed.json"
+    run(check + ["--report", failed], False)
+    assert json.loads(failed.read_text())["passed"] is False
     assert "SHA-256" in run(check, False)
     path.write_bytes(b"s3")
     archive.write_bytes(before[:20])

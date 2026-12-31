@@ -630,6 +630,29 @@ fn usage_json(c: &Connection, st: &St, uid: &str) -> ApiResult<Value> {
     }))
 }
 
+/// Only expose allowlisted fields from operator reports. A missing or malformed report is unknown.
+async fn backup_report(path: std::path::PathBuf) -> Value {
+    let Ok(meta) = tokio::fs::symlink_metadata(&path).await else {
+        return Value::Null;
+    };
+    if !meta.is_file() || meta.len() > 4096 {
+        return Value::Null;
+    }
+    let Ok(bytes) = tokio::fs::read(path).await else {
+        return Value::Null;
+    };
+    let Ok(data) = serde_json::from_slice::<Value>(&bytes) else {
+        return Value::Null;
+    };
+    let (Some(passed), Some(at)) = (data["passed"].as_bool(), data["at"].as_i64()) else {
+        return Value::Null;
+    };
+    if at <= 0 || at > crate::jsutil::now_ms() / 1000 + 300 {
+        return Value::Null;
+    }
+    json!({"passed":passed,"at":at,"samples":data["samples"].as_u64(),"locations":data["locations"].as_u64()})
+}
+
 /// 只返回按存储位置汇总的用量，避免向管理端传递文件名、对象键和连接配置。
 pub async fn admin_storage(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     authenticate(&st, &headers, "admin").await?;
@@ -660,9 +683,13 @@ pub async fn admin_storage(State(st): State<St>, headers: HeaderMap) -> ApiResul
             stores.push(json!({"backend":id, "name":node.name, "bytes":0, "count":0}));
         }
     }
+    let backups = st.config.data_dir.join("backups");
+    let snapshot = backup_report(backups.join("snapshot.json")).await;
+    let drill = backup_report(backups.join("restore-check.json")).await;
     Ok(ok_json(
         200,
         &json!({
+            "snapshot":snapshot, "drill":drill,
             "stores": stores,
             "default_backend": files.cfg.default_backend.as_str(),
             "default_quota": files.cfg.default_quota,

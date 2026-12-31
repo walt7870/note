@@ -508,3 +508,96 @@ async fn limits_and_legacy_dsh() {
     assert_eq!(dsh.data["receipt"], pending["receipt"]);
     assert!(dsh.data.get("token").is_none());
 }
+
+#[tokio::test]
+async fn knowledge_is_live_and_owner_scoped() {
+    let env = TestEnv::new(Opts::default()).await;
+    let (_, sources) = fixture(&env).await;
+    let list = env.get("/me/knowledge").await;
+    assert_eq!(list.status, 200);
+    assert_eq!(list.data["items"].as_array().unwrap().len(), 2);
+    assert!(!list.data.to_string().contains("original"));
+    let uid = env.create_user("another@example.test", "member");
+    let other = env.token_for(&uid, &["read"]);
+    for (i, kind, expected) in [(0, "n", "original"), (1, "f", "sample")] {
+        let id = sources[i]["id"].as_str().unwrap();
+        let path = format!("/me/knowledge?id={kind}:{id}&content=1");
+        let own = env.get(&path).await;
+        assert_eq!(own.data["items"][0]["document"]["text"], expected);
+        let foreign = env.req_as(Some(&other), "GET", &path, None).await;
+        assert_eq!(foreign.data["items"], json!([]));
+    }
+    let id = sources[0]["id"].as_str().unwrap();
+    env.req("DELETE", &format!("/notes/{id}"), None).await;
+    assert_eq!(
+        env.get(&format!("/me/knowledge?id=n:{id}")).await.data["items"],
+        json!([])
+    );
+    assert_eq!(
+        env.req_as(None, "GET", "/me/knowledge", None).await.status,
+        401
+    );
+}
+
+#[tokio::test]
+async fn artifact_links_use_only_configured_private_details() {
+    let env = TestEnv::new(Opts {
+        env: Some(
+            [(
+                "NOTE_FLOW_ARTIFACT_ORIGIN".into(),
+                "https://flow.example.test".into(),
+            )]
+            .into(),
+        ),
+        ..Default::default()
+    })
+    .await;
+    let (token, sources) = fixture(&env).await;
+    let pending = create(&env, &token, &sources).await;
+    let grant = receive(&env, &pending).await;
+    let url = "https://flow.example.test/#artifacts?id=art_0123456789abcdef0123456789abcdef";
+    assert_eq!(report(&env, &grant, event(1, 1, "sent")).await.status, 200);
+    assert_eq!(
+        report(&env, &grant, event(2, 1, "running")).await.status,
+        200
+    );
+    let mut done = event(3, 1, "completed");
+    done["result"] = json!(format!(
+        "[查看]({url})\n{url}\nhttps://flow.example.test/#artifacts?share=private\nhttps://wrong.test/#artifacts?id=art_11111111111111111111111111111111"
+    ));
+    assert_eq!(report(&env, &grant, done.clone()).await.status, 200);
+    assert_eq!(report(&env, &grant, done).await.status, 200);
+    let id = grant["job"].as_str().unwrap();
+    let job = item(&env, &token, id).await;
+    assert_eq!(job["artifacts"], json!([url]));
+    env.req(
+        "DELETE",
+        &format!("/notes/{}", job["result"].as_str().unwrap()),
+        None,
+    )
+    .await;
+    assert_eq!(item(&env, &token, id).await["artifacts"], json!([]));
+}
+
+#[tokio::test]
+async fn admin_backup_status_filters_unknown_fields_and_rejects_invalid_data() {
+    let env = TestEnv::new(Opts::default()).await;
+    let dir = env.st.config.data_dir.join("backups");
+    std::fs::create_dir_all(&dir).unwrap();
+    let raw = json!({"passed":true,"at":123,"extra":"private marker"});
+    std::fs::write(dir.join("snapshot.json"), raw.to_string()).unwrap();
+    std::fs::write(dir.join("restore-check.json"), b"corrupt").unwrap();
+    let uid = env.create_user("member@example.test", "member");
+    let other = env.token_for(&uid, &["read"]);
+    let response = env
+        .req_as(Some(&other), "GET", "/admin/storage", None)
+        .await;
+    assert_eq!(response.status, 403);
+    let login = env.login("owner@example.com", PASSWORD).await;
+    let admin = env
+        .req_as(login.data["token"].as_str(), "GET", "/admin/storage", None)
+        .await;
+    assert_eq!(admin.data["snapshot"]["passed"], true);
+    assert!(admin.data["drill"].is_null());
+    assert!(!admin.text.contains("private marker"));
+}

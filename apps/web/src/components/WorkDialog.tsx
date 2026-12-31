@@ -109,7 +109,7 @@ export function WorkDialog({ file, note = false, close, initial }: Props) {
   }
 
   const prompt = handoff?.receipt ? [
-    task.trim(), handoff.download ? t('work.download') : t('work.content'),
+    handoff.task || task.trim(), handoff.download ? t('work.download') : t('work.content'),
     handoff.download ? resolveAssetUrl(handoff.download) : handoff.content,
     t('work.sendBack'), 'POST ' + buildUrl('/work/result'),
     'Authorization: Bearer ' + handoff.receipt, 'Content-Type: text/plain; charset=utf-8',

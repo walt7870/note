@@ -56,6 +56,7 @@ pub static MESSAGES: &[(&str, &str)] = &[
         "应用目录暂不可用",
         "App directory is currently unavailable.",
     ),
+    ("若已生成网页作品，请附上实际的 Flow 作品详情链接。不要创建公开分享或附上临时预览凭据。链接格式", "If you created a web project, include its actual Flow details URL. Keep it private and omit preview tokens. URL format"),
     ("无效数据", "Invalid data."),
     ("笔记正文合计超过 128 KB，请减少资料", "Note text exceeds 128 KB. Choose fewer sources."),
     ("请选择 1 至 20 份不同的资料", "Choose 1 to 20 distinct sources."),

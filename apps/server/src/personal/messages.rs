@@ -70,7 +70,7 @@ fn invalid() -> ApiError {
     bad_request("请检查消息内容和收件人")
 }
 
-fn origin(s: &str) -> ApiResult<String> {
+pub(super) fn origin(s: &str) -> ApiResult<String> {
     let u = Url::parse(s).map_err(|_| offline())?;
     let local = u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"));
     if (!local && u.scheme() != "https")

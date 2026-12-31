@@ -303,7 +303,16 @@ export interface FileItem {
 export const fileViews = ['recent', 'image', 'video', 'audio', 'document', 'other', 'largest'] as const;
 export type FileView = typeof fileViews[number];
 
+export interface BackupReport {
+  passed: boolean;
+  at: number;
+  samples: number | null;
+  locations: number | null;
+}
+
 export interface StorageOverview {
+  snapshot?: BackupReport | null;
+  drill?: BackupReport | null;
   stores: { backend: string | null; name?: string; bytes: number; count: number }[];
   default_backend: 'local' | 's3';
   default_quota: number;
