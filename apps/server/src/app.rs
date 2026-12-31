@@ -1867,6 +1867,7 @@ pub fn build_app(deps: AppDeps) -> Result<(Router, St), String> {
             get(crate::account::get_me).patch(crate::account::patch_me),
         )
         .route("/me/password", post(crate::account::change_password))
+        .route("/me/knowledge", get(crate::personal::knowledge::catalog))
         .route("/me/storage", get(crate::account::get_my_storage))
         .route(
             "/me/tokens",

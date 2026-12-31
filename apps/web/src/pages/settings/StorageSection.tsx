@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, RefreshCw } from 'lucide-react';
 import { api, errorMessage, request } from '../../api/client';
-import type { AdminUser } from '../../api/types';
+import type { AdminUser, BackupReport, StorageOverview } from '../../api/types';
 import { locationName, useStorageLocation } from '../../components/StorageLocation';
 import { ListState } from '../../components/Split';
-import { fmtBytes, t } from '../../i18n';
+import { fmtBytes, fmtDateTime, t } from '../../i18n';
 import { displayName, isAdmin } from '../../lib/settings';
 import { onUploadDone } from '../../lib/files';
 import { StorageBar, StorageMeter } from './AccountSection';
@@ -94,11 +94,42 @@ export function PersonalStorage() {
       ))}
       <a className="storage-row" href="#/files?view=largest">{t('storage.largest')}<ChevronRight size={16} /></a>
     </div>
+    {isAdmin() && <PersonalBackup />}
     <h2>{t('settings.account.imageStorage')}</h2>
     <StorageMeter />
     <FlowLibrary />
     {isAdmin() && <a className="text-link" href="#/settings/storage-admin">{t('storage.admin')}</a>}
   </section>;
+}
+
+function BackupStatus({ kind, report }: { kind: 'snapshot' | 'drill'; report?: BackupReport | null }) {
+  const stale = report && kind === 'snapshot' && Date.now() / 1000 - report.at > 36 * 3600;
+  const state = !report ? 'unknown' : !report.passed ? 'failed' : stale ? 'overdue' : 'passed';
+  return <div className="storage-row">
+    <span>{t(`backup.${kind}`)}
+      {report && <small>{fmtDateTime(new Date(report.at * 1000))}</small>}
+      {kind === 'drill' && report?.passed && report.samples != null && report.locations != null &&
+        <small>{t('backup.coverage', { count: report.samples, locations: report.locations })}</small>}
+    </span>
+    <span className={state === 'failed' || state === 'overdue' ? 'text-danger' : ''}>{t(`backup.${state}`)}</span>
+  </div>;
+}
+
+function BackupSummary({ overview }: { overview: StorageOverview }) {
+  return <>
+    <h2>{t('backup.title')}</h2>
+    <div className="storage-rows">
+      <BackupStatus kind="snapshot" report={overview.snapshot} />
+      <BackupStatus kind="drill" report={overview.drill} />
+    </div>
+    <p className="hint">{t('backup.scope')}</p>
+  </>;
+}
+
+function PersonalBackup() {
+  const { data, error, refresh } = useStorage(api.storageOverview);
+  if (!data) return <ListState loading={!error} error={error} onRetry={refresh} />;
+  return <BackupSummary overview={data} />;
 }
 
 const loadAdmin = () => Promise.all([api.storageOverview(), api.listUsers()]);
@@ -128,6 +159,7 @@ export function AdminStorage() {
       <div className="storage-row"><span>{t('storage.reserve')}</span>{fmtBytes(overview.min_free_bytes)}</div>
       <div className="storage-row"><span>{t('storage.max')}</span>{fmtBytes(overview.max_file_bytes)}</div>
     </div>
+    <BackupSummary overview={overview} />
     <h2>{t('settings.users.fileQuota')}</h2>
     <p className="hint">{t('storage.defaultQuota', { total: fmtBytes(overview.default_quota) })}</p>
     <div className="storage-rows">

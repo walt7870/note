@@ -30,6 +30,7 @@ interface Job {
   revoked: boolean;
   sources: { id: string; kind: 'note' | 'file'; name: string | null }[];
   turns: Turn[];
+  artifacts?: string[];
   canStop?: boolean;
   disconnected?: boolean;
   stopRequested?: boolean;
@@ -154,6 +155,11 @@ export function Tasks({ compact = false }: { compact?: boolean }) {
             </section>)}
           </details>}
           <div className="job-actions">
+            {job.artifacts?.map((url, index, urls) => (
+              <a className="btn" href={url} key={url} target="_blank" rel="noopener noreferrer">
+                {t('jobs.artifact')}{urls.length > 1 && ' ' + (index + 1)} <ArrowUpRight size={15} />
+              </a>
+            ))}
             {job.canStop && <button className="btn" disabled={busy || job.stopRequested}
               onClick={() => setStopping(job)}>{t(job.stopRequested ? 'jobs.stopPending' : 'jobs.stop')}</button>}
             {job.result && <a className="btn btn-primary" href={'#/recent/' + job.result}>{t(job.turns.length > 1 ? 'jobs.firstResult' : 'jobs.view')}</a>}

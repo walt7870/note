@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 pub mod events;
+pub mod knowledge;
 pub mod messages;
 const WINDOW: i64 = 12 * 3600;
 const LIMIT: i64 = 7 * 86400;
@@ -159,6 +160,23 @@ struct Job {
     id: String,
 }
 
+fn artifact_origin(st: &St) -> Option<String> {
+    let origin = st
+        .env
+        .non_empty("NOTE_FLOW_ARTIFACT_ORIGIN")
+        .or_else(|| st.env.non_empty("NOTE_FLOW_IM_ORIGIN"))?;
+    messages::origin(&origin).ok()
+}
+
+fn work_instruction(st: &St, mut task: Option<String>) -> Option<String> {
+    if let (Some(text), Some(origin)) = (&mut task, artifact_origin(st)) {
+        text.push('\n');
+        text.push_str(&crate::i18n::tr_current("若已生成网页作品，请附上实际的 Flow 作品详情链接。不要创建公开分享或附上临时预览凭据。链接格式"));
+        text.push_str(&format!(" {origin}/#artifacts?id=art_…"));
+    }
+    task
+}
+
 fn delivery(
     st: &St,
     job: &Job,
@@ -174,7 +192,7 @@ fn delivery(
     let mut response = json!({
         "job":job.id, "name":name, "expires":exp,
         "download":if job.note {None}else{Some(download(st,job,exp))},
-        "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":task,
+        "content":content, "receipt":format!("{payload}.{exp}.{sig}"), "task":work_instruction(st,task),
     });
     if pending {
         response["code"] = json!(crate::attachments::sign_until(
@@ -631,7 +649,7 @@ fn load_pending(
         return Err(denied());
     }
     if preview {
-        return Ok(json!({"sources":sources,"task":instruction}));
+        return Ok(json!({"sources":sources,"task":work_instruction(st,instruction)}));
     }
     if formal {
         let mut random = [0u8; 32];
@@ -641,7 +659,7 @@ fn load_pending(
         c.execute("UPDATE work_jobs SET claimed=?,expires=?,claim_hash=NULL,instruction=NULL,work_device=?,token_hash=? WHERE id=?",
             rusqlite::params![now,expires,chat.map(|v|&v.device),crate::auth::sha256_hex(&token),id])?;
         return Ok(
-            json!({"job":id,"token":token,"expires":expires,"sources":sources,"task":instruction}),
+            json!({"job":id,"token":token,"expires":expires,"sources":sources,"task":work_instruction(st,instruction)}),
         );
     }
     if sources.len() > 1 {
@@ -750,15 +768,29 @@ pub async fn revoke(
 
 pub async fn jobs(State(st): State<St>, headers: HeaderMap) -> ApiResult<Response> {
     let uid = session(&st, &headers).await?.user.id;
-    let items = st.db.run(move |c| list_jobs(c, &uid)).await?;
+    let links = artifact_origin(&st).map(|origin| {
+        let prefix = regex::escape(&origin);
+        regex::Regex::new(&format!(
+            r#"(?:^|[\s(<])({prefix}/#artifacts\?id=art_[0-9a-f]{{32}})(?:$|[\s)>，。])"#
+        ))
+        .expect("escaped origin")
+    });
+    let items = st
+        .db
+        .run(move |c| list_jobs(c, &uid, links.as_ref()))
+        .await?;
     Ok(private(json!({"items":items})))
 }
 
-fn list_jobs(c: &rusqlite::Connection, uid: &str) -> ApiResult<Vec<Value>> {
+fn list_jobs(
+    c: &rusqlite::Connection,
+    uid: &str,
+    links: Option<&regex::Regex>,
+) -> ApiResult<Vec<Value>> {
     let mut query = c.prepare(
             "SELECT j.id,s.source_id,s.kind='note',j.target,j.space_id,j.created,j.expires,j.claimed,j.revoked,
                 COALESCE(n.title,f.name),r.id,j.session_id,s.revision,n.version,j.claim_hash IS NOT NULL,
-                j.work_device,j.work_chat,j.completed,j.token_hash IS NOT NULL,j.stop_requested
+                j.work_device,j.work_chat,j.completed,j.token_hash IS NOT NULL,j.stop_requested,r.body_md
             FROM work_jobs j JOIN work_job_sources s ON s.job_id=j.id AND s.position=0
             LEFT JOIN notes n ON s.kind='note' AND n.id=s.source_id AND n.user_id=j.user_id AND n.status!='trash'
             LEFT JOIN files f ON s.kind='file' AND f.id=s.source_id AND f.user_id=j.user_id AND f.status='ready'
@@ -819,6 +851,23 @@ fn list_jobs(c: &rusqlite::Connection, uid: &str) -> ApiResult<Vec<Value>> {
         } else {
             "generated"
         };
+        // Use the live result note for the first turn, including legacy Markdown callbacks.
+        let mut artifacts = Vec::new();
+        if let Some(pattern) = links {
+            let first = r.get_ref(20)?.as_str().unwrap_or_default();
+            let later = turns
+                .iter()
+                .filter(|t| t["turn"] != 1 && t["state"] == "completed")
+                .filter_map(|t| t["result"].as_str());
+            for text in std::iter::once(first).chain(later) {
+                for capture in pattern.captures_iter(text) {
+                    let url = capture[1].to_owned();
+                    if !artifacts.contains(&url) && artifacts.len() < 12 {
+                        artifacts.push(url);
+                    }
+                }
+            }
+        }
         let latest = turns.last();
         let active = formal
             && status == "claimed"
@@ -826,7 +875,7 @@ fn list_jobs(c: &rusqlite::Connection, uid: &str) -> ApiResult<Vec<Value>> {
         let last = latest.and_then(|v| v["updated"].as_i64()).or(claimed);
         let disconnected = active && last.is_some_and(|v| now - v >= 180);
         items.push(json!({
-                "id":id,"sources":sources,"turns":turns,"disconnected":disconnected,
+                "id":id,"artifacts":artifacts,"sources":sources,"turns":turns,"disconnected":disconnected,
                 "canStop":active && latest.is_some(),"stopRequested":r.get::<_,bool>(19)?,
                 "source":r.get::<_,String>(1)?,"note":r.get::<_,bool>(2)?,
                 "target":r.get::<_,String>(3)?,"space":r.get::<_,Option<String>>(4)?,

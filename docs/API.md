@@ -85,9 +85,10 @@ interface TreeNode { id: string; title: string; kind: Kind; sort_order: number; 
 | `POST /attachments` | write | multipart，字段 `file`，可带 `note_id`；只接受图片，单张最大 20 MB，每条笔记最多 50 张（409 `too_many_attachments`），超出图片空间 413 `quota_exceeded`；同一用户同一原图挂在同一笔记时返回已有记录。返回附件对象（见下） |
 | `GET /attachments/:id` | read 或签名 | 返回对外显示的文件（已去掉定位）；`?v=thumb` 缩略图、`?v=preview` 预览图（没有时退回显示文件）；`?v=orig` 原图，只认令牌、不认签名，以附件形式下载。`url` 字段自带短期签名参数 `?sig=`，方便 `<img>` 直接引用。正文里保存不带签名的路径 `/note/api/v1/attachments/<id>`（`GET /notes/:id` 原样返回），这种请求带 read 令牌即可访问；签名错误或过期且无令牌时 401；`state` 不是 `ready` 的附件签名访问返回 404 |
 | `GET /me/apps` | 登录会话 | 通过唯一的统一身份映射返回授权目录 `{state, apps}`。未配置返回 disabled，映射缺失或有歧义返回 unlinked |
+| `GET /me/knowledge` | read | 仅本人笔记、关联附件和就绪文件。每页最多 200 项，按末项 id 传 after 取下一页。传 id 核对版本，加 content=1 读取正文及相对链接，文本文件取前 512 KiB。已删除或无权访问的条目返回空列表 |
 | `GET /work/capabilities` | 登录会话 | `cloud` 取自服务端配置的 `NOTE_WORK_CONFIG_URL`（个人 Work 的 `/amphion-work/api/config`）。未配置或未启用为 false，读取失败为 null。仅 true 时可新建云端任务，用户权限及在线工作区由 Work 校验 |
 | `POST /files/:id/work` | 登录会话 | 传 `{space_id?, task?, target?, note?}`，target 为 work、cloud 或 dsh（已配对的电脑），note 为 true 时以笔记正文（最多 128 KiB）代替文件。返回 `{job, download, content, receipt, expires}`，传 task 时另含一次性 code。下载与回传限 30 分钟，expires 为 Unix 秒 |
-| `GET /work/jobs` | 登录会话 | 返回本人最近 100 条任务的来源、请求的执行位置、状态、结果 ID 和有效期。已领取只代表工作台取得任务 |
+| `GET /work/jobs` | 登录会话 | 返回本人最近 100 条任务的来源、请求的执行位置、状态、结果 ID 和有效期。已领取只代表工作台取得任务。artifacts 从首轮结果笔记和后续完成轮次的正文提取，最多 12 条。配置 NOTE_FLOW_ARTIFACT_ORIGIN 或沿用 NOTE_FLOW_IM_ORIGIN 后识别该来源的 /#artifacts?id=art_… 详情链接，由 Flow 校验打开权限 |
 | `POST /work/jobs/:id/resume` | 登录会话 | 本人恢复未领取的任务，核实原始会话、时限和资料版本 |
 | `POST /work/jobs/:id/revoke` | 登录会话 | 撤销领取、下载与回传权限，保留已保存的结果 |
 | `POST /work/claim` | 个人工作台 | 纯文本提交 code，校验 Origin、原登录会话及有效期，领取后失效。服务重启后可在有效期内接续，实际执行位置需在 Work 会话中确认 |

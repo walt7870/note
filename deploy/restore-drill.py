@@ -284,6 +284,7 @@ def drill(args, work):
     images = sum(kind == "attachments" for kind, *_ in samples)
     print(f"演练通过，目标 v{target}，quick_check 和外键正常，"
           f"抽样下载附件 {images}、文件 {len(samples)-images}，SHA-256 一致")
+    return {"samples": len(samples), "locations": len(nodes), "schema": target}
 
 
 def main():
@@ -293,13 +294,22 @@ def main():
     parser.add_argument("--keys", type=Path, required=True)
     parser.add_argument("--bin", type=Path)
     parser.add_argument("--samples", type=int, default=3, help="每类及每个文件位置的抽样数")
+    parser.add_argument("--report", type=Path, help="在指定的新文件保存演练摘要，不含路径、文件名和凭据")
     args = parser.parse_args()
+    if args.report and args.action != "check":
+        parser.error("仅 check 支持 --report")
     if args.samples < 1 or (args.action == "check" and not args.bin):
         parser.error("抽样数必须为正，check 需要 --bin")
     os.umask(0o077)
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    with tempfile.TemporaryDirectory(prefix="note-drill-") as temp:
-        drill(args, Path(temp).resolve())
+    summary = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="note-drill-") as temp:
+            summary = drill(args, Path(temp).resolve())
+    finally:
+        if args.report:
+            with args.report.open("x", encoding="utf-8") as out:
+                json.dump({"passed": summary is not None, "at": int(time.time()), **(summary or {})}, out)
 
 
 if __name__ == "__main__":
